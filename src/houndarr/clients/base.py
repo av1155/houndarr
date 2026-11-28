@@ -330,7 +330,7 @@ class ArrClient(ABC):
     async def _get_json_list(self, path: str, label: str, **params: str) -> list[Any]:
         """GET *path* and return its JSON list, wrapping every failure as a typed error.
 
-        *label* prefixes each error message (``"queue details"``, ``"get_tags"``).
+        *label* prefixes each error message (``"queue details"``, ``"tag list"``).
 
         Raises:
             ClientHTTPError: The server returned a non-2xx status.
@@ -487,12 +487,12 @@ class ArrClient(ABC):
             ClientValidationError: The response was not JSON or did not
                 match the :class:`ArrTag` list shape.
         """
-        result = await self._get_json_list(self._TAG_PATH, "get_tags")
+        result = await self._get_json_list(self._TAG_PATH, "tag list")
         try:
             tags = [ArrTag.model_validate(row) for row in result]
         except ValidationError as exc:
             raise ClientValidationError(
-                f"get_tags: malformed payload from {self._TAG_PATH}"
+                f"tag list: malformed payload from {self._TAG_PATH}"
             ) from exc
         return {tag.label.lower(): tag.id for tag in tags}
 
@@ -643,12 +643,12 @@ class ArrClient(ABC):
         if warn_key in _sort_echo_warned:
             return
         _sort_echo_warned.add(warn_key)
+        reported = f"{reported_key} {direction}" if isinstance(direction, str) else reported_key
         logger.warning(
-            "Wanted list %s came back sorted by %s %s instead of %s %s; "
-            "Chronological order is not oldest-first",
+            "Wanted list %s came back sorted by %s instead of %s %s, so the Chronological "
+            "search order will not run oldest-first",
             redact_url_credentials(self._base_url + path),
-            reported_key,
-            direction,
+            reported,
             self._WANTED_SORT_KEY,
             _WANTED_SORT_DIRECTION,
         )

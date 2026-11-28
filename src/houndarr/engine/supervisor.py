@@ -53,10 +53,11 @@ _CHURN_WARN_AFTER = 6  # refreshes in a row, about an hour at the refresh cadenc
 _WANTED_KINDS: tuple[WantedKind, ...] = ("missing", "cutoff")
 RunNowStatus = Literal["accepted", "not_found", "disabled", "key_unreadable"]
 KEY_UNREADABLE_ERROR = (
-    "API key can't be decrypted with the current master key; enter it again in Settings"
+    "API key cannot be decrypted with the current master key; "
+    "enter it again under Settings > Instances > Edit"
 )
 _UNREACHABLE_PREFIX = "Could not reach "
-_NOT_RECHECKED = "; its last error is not rechecked yet: "
+_NOT_RECHECKED = ", but its last error has not been rechecked yet: "
 # Stands in for a row under an outage that could not be read.
 _UNREADABLE_ROW = NewestLogRow(action="", cycle_id=None, message=None)
 # A database hiccup around the health rows must not end an instance's loop.
@@ -541,7 +542,7 @@ class Supervisor:
                 # subclasses directly, so both branches land on the
                 # same ``search_log`` row shape.
                 logger.error(
-                    "Supervisor: unhandled error in search loop for %r: %s",
+                    "Supervisor: search cycle for %r failed: %s",
                     instance.core.name,
                     exc,
                 )
@@ -593,7 +594,9 @@ class Supervisor:
             after = await fetch_newest_log_row(instance.core.id)
         except _DB_ERRORS:
             logger.warning(
-                "Supervisor: could not read %r's newest log row", instance.core.name, exc_info=True
+                "Supervisor: could not read the newest search_log row for %r",
+                instance.core.name,
+                exc_info=True,
             )
             return outcome
         error = SearchAction.error.value
@@ -647,7 +650,7 @@ class Supervisor:
                 instance, reachable, cycle_id=cycle_id, cycle_trigger=cycle_trigger
             )
             return
-        earlier = (unchecked.message or SearchAction.error.value).split(_NOT_RECHECKED, 1)[-1]
+        earlier = (unchecked.message or "unknown error").split(_NOT_RECHECKED, 1)[-1]
         message = f"{reachable}{_NOT_RECHECKED}{earlier}"
         logger.warning("Supervisor: %s", redact_url_credentials(message))
         await self._write_health_row(
@@ -660,7 +663,7 @@ class Supervisor:
             return await fetch_newest_log_row_under_errors(instance.core.id, _UNREACHABLE_PREFIX)
         except _DB_ERRORS:
             logger.warning(
-                "Supervisor: could not read %r's log row under its outage",
+                "Supervisor: could not read the search_log row from before the outage for %r",
                 instance.core.name,
                 exc_info=True,
             )
@@ -672,7 +675,9 @@ class Supervisor:
             return await fetch_newest_log_row(instance.core.id)
         except _DB_ERRORS:
             logger.warning(
-                "Supervisor: could not read %r's newest log row", instance.core.name, exc_info=True
+                "Supervisor: could not read the newest search_log row for %r",
+                instance.core.name,
+                exc_info=True,
             )
             return None
 
@@ -689,7 +694,9 @@ class Supervisor:
                 current = await get_instance(instance.core.id, master_key=self._master_key)
             except _DB_ERRORS:
                 logger.warning(
-                    "Supervisor: could not re-read %r", instance.core.name, exc_info=True
+                    "Supervisor: could not re-read %r from the database",
+                    instance.core.name,
+                    exc_info=True,
                 )
                 return
             if current is None or not current.core.enabled or not current.core.api_key_unreadable:
@@ -739,7 +746,9 @@ class Supervisor:
             )
         except _DB_ERRORS:
             logger.warning(
-                "Supervisor: could not write %r's health row", instance.core.name, exc_info=True
+                "Supervisor: could not write a status row to search_log for %r",
+                instance.core.name,
+                exc_info=True,
             )
 
     def cycle_end_timestamps(self) -> dict[int, str]:

@@ -323,10 +323,10 @@ async def _resolve_tag_filter_ids(
     except ClientTransportError:
         raise
     except (ClientError, httpx.InvalidURL) as exc:
-        noun = "pass" if len(labelled) == 1 else "passes"
+        *head, last = labelled
+        passes = f"{', '.join(head)} and {last} passes" if head else f"{last} pass"
         message = (
-            f"tag filter unavailable, skipping the {', '.join(labelled)} {noun} "
-            f"this cycle: {describe_exception(exc)}"
+            f"tag filter unavailable, skipping the {passes} this cycle: {describe_exception(exc)}"
         )
         logger.warning("[%s] %s", instance.core.name, message)
         await _write_log(
@@ -354,7 +354,7 @@ async def _resolve_tag_filter_ids(
     unknown = sorted(label for label in instance_wide if label not in label_to_id)
     for kind in labelled:
         unknown.extend(
-            f"{label} ({kind} exclude)"
+            f"{label} ({kind.capitalize()} Tag Exclude)"
             for label in sorted(set(policy.pass_exclude(kind)))
             if label not in label_to_id and label not in instance_wide
         )
@@ -2153,7 +2153,7 @@ async def _run_instance_search_impl(
             instance.core.id
         ):
             if report.upgrade_deferred:
-                message = "Run now finished: the upgrade list could not be read, try again shortly"
+                message = "Run now finished: the upgrade pool could not be read; try again shortly"
             elif _enabled_kinds(instance):
                 message = "Run now finished: no wanted items to evaluate"
             else:

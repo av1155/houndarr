@@ -34,7 +34,9 @@ alt="The Houndarr Add Instance form showing search, cutoff, and upgrade configur
 
 The same form opens when you click **Edit** on an existing row, with
 the current values pre-populated. The API key stays masked until you
-overwrite it.
+overwrite it. If the stored key cannot be decrypted, the field starts
+empty and the dialog asks for the key again; see
+[Backup and Restore](/docs/guides/backup-and-restore#what-happens-when-the-master-key-is-lost).
 
 <Image
 img={require('@site/static/img/screenshots/houndarr-edit-instance-form.png')}
@@ -202,7 +204,8 @@ anything until the field is fixed.
 If the *arr answers the `/tag` request with an error, each enabled pass
 with labels to apply (from these two fields or its own
 [per-pass exclude](#per-pass-exclude)) is skipped for that cycle, and
-one `tag filter (fetch failed)` info row names the skipped passes.
+one `tag filter (fetch failed)` info row is written; its message, in
+the container log and `/api/logs`, names the skipped passes.
 Passes without labels run as usual, and the cycle is then logged as an
 error. An *arr that can't be reached at all is handled like any other
 connection failure.
@@ -316,7 +319,7 @@ quality profiles and custom format scoring.
 - Default: `90`
 - Range: `7` to `3650`
 
-### Upgrade Cap
+### Upgrade Hourly Cap
 
 - Default: `1`
 - Range: `0` to `10000`
@@ -396,7 +399,8 @@ Restricts scheduled cycles to one or more time-of-day windows.
 - Manual `Run Now` always runs, even outside the window. The gate
   applies to scheduled cycles only.
 - When the gate fires, the cycle logs one `outside allowed time
-window` info row and sleeps normally. See
+window` info row, unless the instance's newest row is an error, and
+sleeps normally. See
   [Skip Reasons: outside allowed time window](/docs/reference/skip-reasons#outside-allowed-time-window).
 
 ## Recommended starting profile
@@ -422,7 +426,7 @@ window` info row and sleeps normally. See
 | Upgrade Batch            | `1` (hard cap: 5)                          |
 | Upgrade Cooldown         | `90` (min: 7)                              |
 | Upgrade Series Window    | `5` (range 1-100, Sonarr/Whisparr v2 only) |
-| Upgrade Cap              | `1` (hard cap: 5)                          |
+| Upgrade Hourly Cap       | `1` (hard cap: 5)                          |
 
 ## Status control
 

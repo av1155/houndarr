@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import re
 from collections.abc import AsyncGenerator
 
 import pytest
@@ -1147,6 +1149,33 @@ def test_logs_page_accepts_instance_id_query_param(app: TestClient) -> None:
     assert b"checked" in body
     # The action filter dropdown should surface the requested action.
     assert b'value="error" selected' in body
+
+
+async def _insert_system_error(instance_id: int, message: str) -> None:
+    async with get_db() as conn:
+        await conn.execute(
+            "INSERT INTO search_log (instance_id, cycle_trigger, action, message)"
+            " VALUES (?, 'system', 'error', ?)",
+            (instance_id, message),
+        )
+        await conn.commit()
+
+
+def test_logs_page_shows_a_system_error_row_when_hide_system_is_off(app: TestClient) -> None:
+    """The dashboard's error links pass hide_system=false, so a refresh's error shows (#943)."""
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    message = "is reachable again, but its last error has not been rechecked yet: HTTP 401"
+    asyncio.run(_insert_system_error(1, message))
+
+    default = app.get("/logs?instance_id=1&action=error")
+    linked = app.get("/logs?instance_id=1&action=error&hide_system=false")
+
+    assert message not in default.text
+    assert message in linked.text
+    hide_system = re.search(r'<input\s+id="filter-hide-system"[^>]*>', linked.text)
+    assert hide_system is not None
+    assert "checked" not in hide_system.group(0)
 
 
 def test_logs_page_unknown_filter_falls_back_to_unfiltered(app: TestClient) -> None:

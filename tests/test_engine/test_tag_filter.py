@@ -296,8 +296,8 @@ class TestResolveTagFilterIds:
     @pytest.mark.parametrize(
         "exc",
         [
-            ClientHTTPError("get_tags: HTTP 500 from /api/v3/tag"),
-            ClientValidationError("get_tags: non-JSON body from /api/v3/tag"),
+            ClientHTTPError("tag list: HTTP 500 from /api/v3/tag"),
+            ClientValidationError("tag list: non-JSON body from /api/v3/tag"),
             httpx.InvalidURL("bad url"),
         ],
         ids=["http", "validation", "invalid-url"],
@@ -327,7 +327,7 @@ class TestResolveTagFilterIds:
         assert rows[0]["action"] == "info"
         assert rows[0]["reason"] == "tag filter (fetch failed)"
         assert rows[0]["message"] == (
-            f"tag filter unavailable, skipping the cutoff, upgrade passes this cycle: {exc}"
+            f"tag filter unavailable, skipping the cutoff and upgrade passes this cycle: {exc}"
         )
         assert rows[0]["cycle_id"] == "c1"
         assert rows[0]["cycle_trigger"] == "run_now"
@@ -335,7 +335,7 @@ class TestResolveTagFilterIds:
     @pytest.mark.parametrize(
         "exc",
         [
-            ClientHTTPError("get_tags: HTTP 503 from /api/v3/tag"),
+            ClientHTTPError("tag list: HTTP 503 from /api/v3/tag"),
             httpx.InvalidURL("bad url"),
         ],
         ids=["http", "invalid-url"],
@@ -367,7 +367,7 @@ class TestResolveTagFilterIds:
             (
                 "info",
                 "tag filter (fetch failed)",
-                f"tag filter unavailable, skipping the missing, cutoff passes this cycle: {exc}",
+                f"tag filter unavailable, skipping the missing and cutoff passes this cycle: {exc}",
             )
         ]
 
@@ -376,13 +376,13 @@ class TestResolveTagFilterIds:
         scoped = _with_policy(
             make_instance(cutoff_enabled=True), TagFilterPolicy(missing_exclude=("uncut",))
         )
-        adapter = self._stub_adapter(raises=ClientHTTPError("get_tags: HTTP 500 from /api/v3/tag"))
+        adapter = self._stub_adapter(raises=ClientHTTPError("tag list: HTTP 500 from /api/v3/tag"))
         await _resolve_tag_filter_ids(scoped, adapter, cycle_id="c1", cycle_trigger="scheduled")
 
         rows = await get_log_rows()
         assert [r["message"] for r in rows] == [
             "tag filter unavailable, skipping the missing pass this cycle: "
-            "get_tags: HTTP 500 from /api/v3/tag"
+            "tag list: HTTP 500 from /api/v3/tag"
         ]
 
     @pytest.mark.asyncio()
@@ -483,7 +483,7 @@ class TestResolveTagFilterIds:
         assert [(r["reason"], r["message"]) for r in rows] == [
             (
                 "tag filter (unknown label)",
-                "tag filter: unknown label(s) on Test Instance: no-upgarde (cutoff exclude)",
+                "tag filter: unknown label(s) on Test Instance: no-upgarde (Cutoff Tag Exclude)",
             )
         ]
 
@@ -546,7 +546,8 @@ class TestResolveTagFilterIds:
         rows = await get_log_rows()
         assert [r["message"] for r in rows] == [
             "tag filter: unknown label(s) on Test Instance: zz-typo, "
-            "aa-typo (cutoff exclude), aa-typo (upgrade exclude), mm-typo (upgrade exclude)"
+            "aa-typo (Cutoff Tag Exclude), aa-typo (Upgrade Tag Exclude), "
+            "mm-typo (Upgrade Tag Exclude)"
         ]
 
     @pytest.mark.asyncio()

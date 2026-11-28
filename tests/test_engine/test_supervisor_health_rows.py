@@ -31,10 +31,11 @@ INSTANCE = make_instance(instance_id=1)
 OUTAGE = f"Could not reach {INSTANCE.core.url}"
 REACHABLE = f"{INSTANCE.core.name!r} ({INSTANCE.core.url}) is reachable again"
 HEALTHY = f"{INSTANCE.core.name!r} is healthy again"
-REJECTED = "get_tags: HTTP 401 from /api/v3/tag"
+REJECTED = "tag list: HTTP 401 from /api/v3/tag"
 POOL_REJECTED = "upgrade pool fetch failed: HTTP 401 from /api/v3/series"
 QUEUE_FULL = "Download queue has 10 items, limit is 5"
-STILL_FAILING = f"{REACHABLE}; its last error is not rechecked yet: {POOL_REJECTED}"
+NOT_RECHECKED = ", but its last error has not been rechecked yet: "
+STILL_FAILING = f"{REACHABLE}{NOT_RECHECKED}{POOL_REJECTED}"
 HOURLY_CAP = "hourly limit reached"
 
 Step = Callable[..., Awaitable[int]]
@@ -409,6 +410,18 @@ async def test_adjacent_outage_rows_still_carry_the_error_under_them(
 
     assert (await _messages())[-1] == ("error", STILL_FAILING)
     assert await _failing_on(settings=True, dashboard=True)
+
+
+@pytest.mark.asyncio()
+async def test_a_covered_error_with_no_message_is_carried_as_unknown(
+    seeded_instances: None,
+) -> None:
+    sup = Supervisor(master_key=MASTER_KEY)
+    await _write("error", cycle_id="c0")
+    await _cycle(sup, unreachable)
+    await _cycle(sup, backpressure)
+
+    assert (await _messages())[-1] == ("error", f"{REACHABLE}{NOT_RECHECKED}unknown error")
 
 
 @pytest.mark.asyncio()

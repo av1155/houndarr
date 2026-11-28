@@ -6,7 +6,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -149,8 +149,8 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
         if unreadable:
             logger.warning(
                 "%d instance API key(s) cannot be decrypted with %s: %s. Those instances "
-                "do not search until you restore the original key file and restart, or "
-                "enter each key again under Settings > Edit.",
+                "do not search until you put the original key file back at that path and "
+                "restart, or enter each API key again under Settings > Instances > Edit.",
                 len(unreadable),
                 settings.master_key_path,
                 ", ".join(unreadable),
@@ -189,7 +189,11 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
             periodic_rate_limit_sweep(), name="rate-limit-sweep-loop"
         )
 
-        yield  # Application runs here
+        # A second Ctrl-C makes uvicorn skip the lifespan shutdown, so the event
+        # loop cancels the lifespan here at exit; a raised cancel is logged by
+        # Starlette and uvicorn as an ERROR traceback (#942).
+        with suppress(asyncio.CancelledError):
+            yield  # Application runs here
 
         logger.info("Houndarr shutting down")
     finally:

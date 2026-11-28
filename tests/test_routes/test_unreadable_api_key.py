@@ -28,8 +28,11 @@ from tests.conftest import csrf_headers
 
 OTHER_KEY: bytes = Fernet.generate_key()
 LOST, LOST_PAUSED = 1, 2
-KEY_ERROR = "API key can't be decrypted with the current master key; enter it again in Settings"
-EDIT_ALERT = "The stored API key can't be decrypted. Enter it again."
+KEY_ERROR = (
+    "API key cannot be decrypted with the current master key; "
+    "enter it again under Settings > Instances > Edit"
+)
+EDIT_ALERT = "The stored API key cannot be decrypted. Enter it again."
 _FORM = {
     "name": "Lost Sonarr",
     "type": "sonarr",

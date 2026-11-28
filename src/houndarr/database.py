@@ -1633,7 +1633,7 @@ async def _migrate_to_v22(db: aiosqlite.Connection) -> None:
 
 
 _V23_RESET_WARNING = (
-    "Schema v23: reset %s to %d on %d instance(s); the stored value was outside %d-%d: %s"
+    "Schema v23: reset %s to %d on %d instance(s) whose stored value was outside %d-%d: %s"
 )
 _V23_RESET_MARKER_SQL = (
     "INSERT INTO settings (key, value) VALUES ('v23_range_reset_complete', '1')"
@@ -1775,8 +1775,8 @@ async def _rebuild_instances_v23(db: aiosqlite.Connection) -> None:
         _warn_range_reset_v23("upgrade_series_window_size", 5, 1, 100, window_resets)
     if order_resets:
         logger.warning(
-            "Schema v23: reset search_order to chronological on %d instance(s);"
-            " the stored value was neither chronological nor random: %s",
+            "Schema v23: reset search_order to chronological on %d instance(s)"
+            " whose stored value was neither chronological nor random: %s",
             len(order_resets),
             ", ".join(order_resets),
         )
@@ -1787,7 +1787,7 @@ async def _rebuild_instances_v23(db: aiosqlite.Connection) -> None:
         )
     if orphan_logs:
         logger.warning(
-            "Schema v23: cleared the instance on %d search_log row(s)"
+            "Schema v23: cleared instance_id on %d search_log row(s)"
             " whose instance no longer exists",
             orphan_logs,
         )
@@ -1837,19 +1837,24 @@ async def _reset_out_of_range_settings_v23(db: aiosqlite.Connection) -> None:
         if changed:
             resets.append((column, default, low, high, changed))
     # As on save, the interval's 1-hour minimum applies only while the window is on.
-    changed = await _reset_column_v23(
+    interval_resets = await _reset_column_v23(
         db,
         "missing_hot_retry_interval_hrs",
         2,
         "missing_hot_retry_window_hrs > 0 AND missing_hot_retry_interval_hrs < 1",
     )
-    if changed:
-        resets.append(("missing_hot_retry_interval_hrs", 2, 1, 8760, changed))
     await db.execute(_V23_RESET_MARKER_SQL)
     await db.commit()
 
     for reset in resets:
         _warn_range_reset_v23(*reset)
+    if interval_resets:
+        logger.warning(
+            "Schema v23: reset missing_hot_retry_interval_hrs to 2 on %d instance(s) whose"
+            " interval was below 1 while the hot retry window was on: %s",
+            len(interval_resets),
+            ", ".join(interval_resets),
+        )
 
 
 async def _column_exists(db: aiosqlite.Connection, table_name: str, column_name: str) -> bool:

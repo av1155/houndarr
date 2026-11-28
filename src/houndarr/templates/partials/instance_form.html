@@ -769,7 +769,6 @@
                 id="instance-test-connection-btn"
                 data-test-connection-btn="true"
                 hx-post="{{ base_path }}/settings/instances/test-connection"
-                hx-include="#{{ form_id }} [name='type'],#{{ form_id }} [name='url'],#{{ form_id }} [name='api_key']{% if is_edit %},#{{ form_id }} [name='instance_id']{% endif %}"
                 hx-target="#instance-connection-status"
                 hx-swap="innerHTML"
                 class="btn btn-soft btn-neutral px-4 py-2.5 text-sm font-medium sm:w-[10.5rem]">

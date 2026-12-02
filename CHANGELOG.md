@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `incomplete; keeping those cooldowns` is also logged once when a wanted list's page reads do not add up on six snapshot refreshes in a row. (#897)
 - With `Queue Limit` set, a queue status that is not JSON logs `queue status check failed; proceeding with search` instead of failing the cycle. (#833)
 - An instance whose \*arr answers with an error such as HTTP 401 after an outage stays failing instead of logging `is reachable again`. (#908)
-- After an error other than `Could not reach`, a clean cycle logs `'<name>' is healthy again` and clears the dashboard card, even on an empty backlog. (#908)
+- After any error but `Could not reach` or an API key error, a clean cycle, even an empty one, logs `'<name>' is healthy again` and clears the dashboard. (#908)
 - `Could not reach <url>` stays the newest row through an outage, across restarts and log purges; `is reachable again` follows only once the \*arr answers. (#908)
 - `outside allowed time window`, `queue backpressure (N/M)` and `tag filter (unknown label)` rows no longer land on top of an open error and hide it. (#908)
 - An error from before an outage stays open when the \*arr returns before a search pass rechecks it, logged as `its last error has not been rechecked yet`. (#908)

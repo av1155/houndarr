@@ -102,13 +102,15 @@ Common causes:
   first section above.
 - `API key cannot be decrypted with the current master key; enter it again under Settings > Instances > Edit`:
   `houndarr.masterkey` was lost or replaced, so the instance does not
-  search until its key is entered again or the original key file is
-  back. See
+  search until its key is entered again, or the original key file is
+  back and Houndarr restarts. See
   [Backup and Restore](/docs/guides/backup-and-restore#what-happens-when-the-master-key-is-lost).
 
 An error that repeats every cycle needs fixing. Once a cycle runs
-cleanly again after any error but `Could not reach`, Houndarr logs
-`'<name>' is healthy again` and the dashboard clears the instance.
+cleanly again after any error but `Could not reach` or the API key
+one, Houndarr logs `'<name>' is healthy again` and the dashboard
+clears the instance. When the key can be read again, Houndarr logs
+`'<name>' API key can be decrypted again` instead.
 
 ## Houndarr exits right after it starts
 

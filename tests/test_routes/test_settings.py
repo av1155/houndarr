@@ -703,7 +703,7 @@ def test_create_instance_rejects_invalid_cutoff_controls(app: TestClient) -> Non
     form = {**_VALID_FORM, "cutoff_batch_size": "0", "cutoff_cooldown_days": "-1"}
     resp = app.post("/settings/instances", data=form, headers=csrf_headers(app))
     assert resp.status_code == 422
-    assert b"Cutoff batch size" in resp.content
+    assert b"Cutoff Batch must" in resp.content
 
 
 def test_create_instance_rejects_invalid_hot_retry_controls(app: TestClient) -> None:
@@ -715,7 +715,7 @@ def test_create_instance_rejects_invalid_hot_retry_controls(app: TestClient) -> 
     }
     resp = app.post("/settings/instances", data=form, headers=csrf_headers(app))
     assert resp.status_code == 422
-    assert b"Missing hot retry interval" in resp.content
+    assert b"Hot Retry Interval (hrs) must" in resp.content
 
 
 def test_create_instance_rejects_negative_hot_retry_window(app: TestClient) -> None:
@@ -723,7 +723,7 @@ def test_create_instance_rejects_negative_hot_retry_window(app: TestClient) -> N
     form = {**_VALID_FORM, "missing_hot_retry_window_hrs": "-1"}
     resp = app.post("/settings/instances", data=form, headers=csrf_headers(app))
     assert resp.status_code == 422
-    assert b"Missing hot retry window" in resp.content
+    assert b"Hot Retry Window (hrs) must" in resp.content
 
 
 def test_update_instance_rejects_invalid_hot_retry_controls(app: TestClient) -> None:
@@ -739,7 +739,7 @@ def test_update_instance_rejects_invalid_hot_retry_controls(app: TestClient) -> 
     }
     resp = app.post("/settings/instances/1", data=form, headers=csrf_headers(app))
     assert resp.status_code == 422
-    assert b"Missing hot retry interval" in resp.content
+    assert b"Hot Retry Interval (hrs) must" in resp.content
 
 
 def _assert_settings_refusal(resp: Response, message: str) -> None:
@@ -761,12 +761,20 @@ def _assert_connection_refusal(resp: Response, message: str) -> None:
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("upgrade_series_window_size", "0", "Upgrade series window must be at least 1."),
-        ("upgrade_series_window_size", "101", "Upgrade series window must be 100 or less."),
-        ("sleep_interval_mins", "0", "Sleep minutes must be at least 1."),
-        ("batch_size", "251", "Batch size must be 250 or less."),
-        ("sleep_interval_mins", str(2**63), "Sleep minutes must be 525600 or less."),
-        ("queue_limit", str(-(2**63) - 1), "Queue limit must be 0 or greater."),
+        (
+            "upgrade_series_window_size",
+            "0",
+            "Upgrade Series Window (per cycle) must be at least 1.",
+        ),
+        (
+            "upgrade_series_window_size",
+            "101",
+            "Upgrade Series Window (per cycle) must be 100 or less.",
+        ),
+        ("sleep_interval_mins", "0", "Sleep (minutes) must be at least 1."),
+        ("batch_size", "251", "Batch Size must be 250 or less."),
+        ("sleep_interval_mins", str(2**63), "Sleep (minutes) must be 525600 or less."),
+        ("queue_limit", str(-(2**63) - 1), "Queue Limit must be 0 or greater."),
     ],
 )
 def test_create_and_update_reject_out_of_range_numbers(
@@ -851,8 +859,8 @@ _SAVE_ROUTES = (
         ("search_order", "sideways", "Invalid search order."),
         ("sonarr_search_mode", "sideways", "Invalid Sonarr search mode."),
         ("upgrade_sonarr_search_mode", "sideways", "Invalid Sonarr search mode."),
-        ("tag_filter_include", "x" * 65, "Tag filter include: each label must be"),
-        ("tag_filter_upgrade_exclude", "x" * 65, "Upgrade tag exclude: each label must be"),
+        ("tag_filter_include", "x" * 65, "Tag Filter · Include: each label must be"),
+        ("tag_filter_upgrade_exclude", "x" * 65, "Upgrade Tag Exclude: each label must be"),
     ],
 )
 def test_refused_setting_keeps_the_tested_connection(
@@ -1306,15 +1314,15 @@ _TOO_MANY_LABELS = ",".join(f"t{i}" for i in range(33))
         (
             "tag_filter_include",
             _TOO_LONG_LABEL,
-            "Tag filter include: each label must be 64 characters or fewer.",
+            "Tag Filter · Include: each label must be 64 characters or fewer.",
         ),
-        ("tag_filter_include", _TOO_MANY_LABELS, "Tag filter include: at most 32 tags allowed."),
+        ("tag_filter_include", _TOO_MANY_LABELS, "Tag Filter · Include: at most 32 tags allowed."),
         (
             "tag_filter_exclude",
             _TOO_LONG_LABEL,
-            "Tag filter exclude: each label must be 64 characters or fewer.",
+            "Tag Filter · Exclude: each label must be 64 characters or fewer.",
         ),
-        ("tag_filter_exclude", _TOO_MANY_LABELS, "Tag filter exclude: at most 32 tags allowed."),
+        ("tag_filter_exclude", _TOO_MANY_LABELS, "Tag Filter · Exclude: at most 32 tags allowed."),
     ],
 )
 def test_instance_wide_tag_filter_errors_unchanged(
@@ -1483,7 +1491,7 @@ def test_create_rejects_invalid_per_pass_tag_exclude(
     )
     assert resp.status_code == 422
     assert resp.text == (
-        f'<span class="text-xs text-red-400">{kind.capitalize()} tag exclude: {problem}</span>'
+        f'<span class="text-xs text-red-400">{kind.capitalize()} Tag Exclude: {problem}</span>'
     )
     assert app.get("/settings/instances/1/edit").status_code == 404
 
@@ -1504,7 +1512,7 @@ def test_update_rejects_invalid_per_pass_tag_exclude(app: TestClient, kind: str)
     )
     assert resp.status_code == 422
     assert resp.text == (
-        f'<span class="text-xs text-red-400">{kind.capitalize()} tag exclude: '
+        f'<span class="text-xs text-red-400">{kind.capitalize()} Tag Exclude: '
         "each label must be 64 characters or fewer.</span>"
     )
     assert _input_value(app.get("/settings/instances/1/edit").text, name) == "keep-me"

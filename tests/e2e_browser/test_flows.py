@@ -533,7 +533,7 @@ def test_save_refusal_for_edited_details_is_dropped(
         _wait_for_htmx_idle(page)
 
         expect(status).to_contain_text(changed)
-        expect(status).not_to_contain_text("Cooldown days")
+        expect(status).not_to_contain_text("Cooldown (days)")
         expect(add_form.locator("#instance-submit-btn")).to_be_disabled()
     finally:
         page.unroute(pattern)
@@ -636,7 +636,7 @@ def test_refused_setting_keeps_save_enabled(
     assert resp_info.value.status == 422, resp_info.value.status
     _wait_for_htmx_idle(page)
     expect(page.locator("#instance-connection-status")).to_contain_text(
-        "Cooldown days must be 3650 or less."
+        "Cooldown (days) must be 3650 or less."
     )
     expect(save).to_be_enabled()
     expect(save).to_be_focused()
@@ -889,6 +889,106 @@ def test_run_now_clicked_again_stays_running_until_its_own_response(
         for route in calls[1:]:
             with suppress(Exception):
                 route.fulfill(**accepted)
+        page.unroute(pattern)
+
+
+_EXPECTED_409_CONSOLE_NOISE = [
+    r"Failed to load resource: the server responded with a status of 409",
+    r"Response Status Error Code 409",
+]
+_EXPECTED_404_CONSOLE_NOISE = [
+    r"Failed to load resource: the server responded with a status of 404",
+    r"Response Status Error Code 404",
+]
+
+
+def _add_instance_and_open_its_card(
+    page: Page, houndarr_url: str, mock_sonarr_url: str, instance_name: str
+) -> Locator:
+    """Add a Sonarr instance, open the dashboard, return its Run now button."""
+    page.goto(f"{houndarr_url}/settings")
+    add_form = _open_filled_add_form(page, mock_sonarr_url, instance_name)
+    _test_connection_and_wait_for_success(
+        page, add_form, add_form.locator("button[data-test-connection-btn]")
+    )
+    _submit_form(add_form)
+    expect(page.locator("#instance-tbody")).to_contain_text(instance_name, timeout=10_000)
+    page.goto(f"{houndarr_url}/")
+    card = page.locator(".dash-card").filter(
+        has=page.locator(".dash-card__name", has_text=instance_name)
+    )
+    button = card.locator('[data-run-now-btn="true"]')
+    expect(button).to_be_enabled()
+    return button
+
+
+@pytest.mark.integration
+def test_run_now_refusal_shows_the_reason(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """Run now on an instance disabled in another tab shows the server's 409 reason (#941).
+
+    The card keeps its button enabled until the dashboard's next poll, which
+    is held here so the click always reaches the server.
+    """
+    for p in _EXPECTED_409_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    instance_name = f"E2E Refused {uuid.uuid4().hex[:8]}"
+    button = _add_instance_and_open_its_card(page, houndarr_url, mock_sonarr_url, instance_name)
+
+    held: list[Route] = []
+    status_pattern = re.compile(r"/api/status")
+    page.route(status_pattern, lambda route: held.append(route))
+    try:
+        other = page.context.new_page()
+        other.goto(f"{houndarr_url}/settings")
+        toggle = (
+            other.locator("#instance-tbody tr")
+            .filter(has_text=instance_name)
+            .locator('button[hx-post*="/toggle-enabled"]')
+        )
+        toggle.click()
+        expect(toggle).to_have_text(re.compile(r"Enable", re.I), timeout=5_000)
+        other.close()
+
+        with page.expect_response(lambda r: r.url.endswith("/run-now")) as resp_info:
+            button.click()
+        assert resp_info.value.status == 409, resp_info.value.status
+        expect(page.locator("#toast")).to_have_text("Instance is disabled")
+    finally:
+        page.unroute(status_pattern)
+        for route in held:
+            with suppress(Exception):
+                route.continue_()
+
+
+@pytest.mark.integration
+def test_run_now_failure_without_a_reason_keeps_the_generic_toast(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """Only a 409 with a JSON ``detail`` replaces the generic text, never a 404's or plain text."""
+    for p in _EXPECTED_409_CONSOLE_NOISE + _EXPECTED_404_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    instance_name = f"E2E Generic {uuid.uuid4().hex[:8]}"
+    button = _add_instance_and_open_its_card(page, houndarr_url, mock_sonarr_url, instance_name)
+    label = button.locator("[data-run-now-label]")
+
+    responses = [
+        {"status": 409, "content_type": "text/plain", "body": "Conflict"},
+        {"status": 404, "content_type": "application/json", "body": '{"detail":"Not Found"}'},
+    ]
+    pattern = re.compile(r"/api/instances/\d+/run-now$")
+    page.route(pattern, lambda route: route.fulfill(**responses.pop(0)))
+    try:
+        for status in (409, 404):
+            expect(label).to_have_text("Run now")
+            button.click()
+            expect(page.locator("#toast")).to_have_text(
+                f"Request failed (HTTP {status}). Reload the page and try again."
+            )
+    finally:
         page.unroute(pattern)
 
 

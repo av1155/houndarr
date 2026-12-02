@@ -24,10 +24,10 @@ binge-added the same day, or a back catalogue imported in one go.
 Without shuffling, those items appear as a clustered wall in the
 logs.
 
-For the upgrade pass, Random replaces the id-sort-plus-offset
-rotation with a plain shuffle of the upgrade pool. The persisted
-offset is still maintained so switching back to Chronological
-resumes from a sane position.
+For the upgrade pass, Random shuffles the upgrade pool instead of
+walking it from the saved offset. That offset stays where it is, so
+switching back to Chronological resumes from it; see
+[Offset-based rotation](/docs/reference/instance-settings#offset-based-rotation).
 
 ## Chronological
 

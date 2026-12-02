@@ -765,14 +765,10 @@
       {% endif %}
 
       <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
-        {# Only the three connection fields (plus instance_id in edit mode) go
-           to /settings/instances/test-connection; search-policy fields would
-           pollute the probe payload and break the connection-only validation. #}
         <button type="button"
                 id="instance-test-connection-btn"
                 data-test-connection-btn="true"
                 hx-post="{{ base_path }}/settings/instances/test-connection"
-                hx-include="#{{ form_id }} [name='type'],#{{ form_id }} [name='url'],#{{ form_id }} [name='api_key']{% if is_edit %},#{{ form_id }} [name='instance_id']{% endif %}"
                 hx-target="#instance-connection-status"
                 hx-swap="innerHTML"
                 class="btn btn-soft btn-neutral px-4 py-2.5 text-sm font-medium sm:w-[10.5rem]">

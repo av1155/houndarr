@@ -28,7 +28,7 @@ from .conftest import (
     make_instance,
 )
 
-_TAG_500 = "get_tags: HTTP 500 from /api/v3/tag"
+_TAG_500 = "tag list: HTTP 500 from /api/v3/tag"
 
 
 def _radarr_all_passes(tag_filter: TagFilterPolicy) -> Instance:
@@ -343,7 +343,7 @@ async def test_tag_fetch_failure_with_instance_wide_label_skips_every_pass_and_f
         (
             "info",
             "tag filter (fetch failed)",
-            "tag filter unavailable, skipping the missing, cutoff, upgrade passes this cycle: "
+            "tag filter unavailable, skipping the missing, cutoff and upgrade passes this cycle: "
             f"{_TAG_500}",
         )
     ]
@@ -435,7 +435,7 @@ async def test_tag_non_json_body_skips_labelled_pass(seeded_instances: None) -> 
     rows = await get_log_rows()
     assert [r["message"] for r in rows if r["action"] == "info"] == [
         "tag filter unavailable, skipping the cutoff pass this cycle: "
-        "get_tags: non-JSON body from /api/v3/tag"
+        "tag list: non-JSON body from /api/v3/tag"
     ]
 
 

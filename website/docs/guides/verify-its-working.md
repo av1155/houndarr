@@ -56,7 +56,8 @@ activity:
   everything that happened in one run.
 - `cycle_trigger`: one of `scheduled` (normal timer), `run_now`
   (manual button press), or `system` (supervisor lifecycle events
-  like startup).
+  like startup); empty on the `API key cannot be decrypted` and
+  `API key can be decrypted again` rows.
 - `search_kind`: `missing`, `cutoff`, or `upgrade` for item-level
   rows; empty for system rows.
 

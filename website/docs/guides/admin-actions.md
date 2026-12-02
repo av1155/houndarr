@@ -132,10 +132,9 @@ next cycle.
 A single info row is written to the Activity log so you can tell when
 the reset happened.
 
-The reset applies to every instance or to none. If it fails, nothing
-changes, the panel shows an error, and the cause is in the container
-logs. After a successful reset the instance table shows the new values
-right away.
+If the reset fails, no instance changes: the panel shows an error and
+the container logs have the cause. After a successful reset the
+instance table shows the new values right away.
 
 ### Clear all logs
 

@@ -69,12 +69,13 @@ overrides:
   # supersedes the earlier GHSA-mx8g-39q3-5c79 <5.2.5 floor.
   # Transitive via @docusaurus/core; only active during `pnpm start`.
   webpack-dev-server: ">=5.2.6 <6"
-  # CVE-2026-48779 (GHSA-96hv-2xvq-fx4p): ws >=8.0.0 <8.21.0 allows a
-  # memory-exhaustion DoS from a flood of tiny WebSocket fragments;
-  # supersedes the earlier CVE-2026-45736 <8.20.1 floor. Transitive
-  # via @docusaurus/core > webpack-dev-server and
-  # webpack-bundle-analyzer.
-  ws: ">=8.21.0"
+  # GHSA-37g9-w4hg-h9qr (CVE-2026-140009): ws >=8.0.0 <8.23.0 allows a
+  # memory-exhaustion DoS through unbounded automatic pong responses;
+  # fixed in 8.23.0. Supersedes the earlier >=8.21.0 floor for
+  # CVE-2026-48779 (GHSA-96hv-2xvq-fx4p, a flood of tiny WebSocket
+  # fragments). Transitive via @docusaurus/core > webpack-dev-server
+  # and webpack-bundle-analyzer.
+  ws: ">=8.23.0"
   # GHSA-pqg4-j6r4-53mv (CVE-2026-102422): shell-quote <1.11.0 lets a
   # line terminator inside a token through quote(), enabling command
   # injection when the output is handed to a shell; fixed in 1.11.0.
@@ -116,11 +117,16 @@ overrides:
   # through a crafted sourceMappingURL comment during compilation.
   # Transitive via @docusaurus/core > @docusaurus/babel.
   "@babel/core": ">=7.29.1 <8"
-  # GHSA-64mm-vxmg-q3vj: http-proxy-middleware <2.0.10 matches its
-  # router by host+path substring, letting a crafted Host header reach
-  # an unintended backend. Transitive via @docusaurus/core >
-  # webpack-dev-server; only active during `pnpm start`.
-  http-proxy-middleware: ">=2.0.10 <3"
+  # GHSA-hvp5-3mrg-q5hg (CVE-2026-140102): http-proxy-middleware
+  # <2.0.12 crashes on an `Upgrade` request to a path outside
+  # `pathFilter` followed by a TCP reset (ws: true); fixed in 2.0.12.
+  # Also covers GHSA-vp89-2qrg-8fwc (CVE-2026-140103, a second request
+  # smuggled when fixRequestBody runs before the body arrives), fixed
+  # in 2.0.11. Supersedes the earlier >=2.0.10 floor for
+  # GHSA-64mm-vxmg-q3vj (a crafted Host header reaching an unintended
+  # backend). Transitive via @docusaurus/core > webpack-dev-server;
+  # only active during `pnpm start`.
+  http-proxy-middleware: ">=2.0.12 <3"
   # GHSA-4528-x5fx-h6hg (CVE-2026-118772): joi <17.13.9 splits
   # string().email({ multiple: true }) input in quadratic time, a DoS,
   # fixed in 17.13.9. Supersedes the earlier >=17.13.6 floor for the
@@ -176,14 +182,21 @@ overrides:
   # webpack-dev-server > express; only active during `pnpm start`.
   # Held to the 1.x line that express 4 declares.
   body-parser: ">=1.20.9 <2"
-  # websocket-driver <0.7.5 carries two advisories, both fixed in
-  # 0.7.5: GHSA-xv26-6w52-cph6 (CVE-2026-54466, message corruption by
-  # abusing protocol length headers) and GHSA-mp7j-qc5w-4988
-  # (CVE-2026-54490, resource-limit bypass via message compression).
-  # Transitive via @docusaurus/core > webpack-dev-server > sockjs >
-  # faye-websocket; only active during `pnpm start`. Held to the 0.7
-  # line because sockjs 0.3.24 declares ^0.7.4.
-  websocket-driver: ">=0.7.5 <0.8"
+  # websocket-driver <0.8.1 carries five advisories. Fixed in 0.8.0:
+  # GHSA-v36f-rjg3-3v46 (CVE-2026-140004, message corruption and DoS
+  # from a crafted client message), GHSA-9g4r-f5gq-qjrr
+  # (CVE-2026-140005, DoS from a single pong frame) and
+  # GHSA-c4gv-fww2-jp3r (CVE-2026-140003, DoS from a malformed
+  # Sec-WebSocket-Key1 header). Fixed in 0.8.1: GHSA-v674-7268-hvqh
+  # (CVE-2026-140002) and GHSA-7487-9gcw-9w8w (CVE-2026-140001), memory
+  # exhaustion from buffering data after close or zero-length fragments.
+  # Supersedes the earlier >=0.7.5 floor for GHSA-xv26-6w52-cph6 and
+  # GHSA-mp7j-qc5w-4988. Transitive via @docusaurus/core >
+  # webpack-dev-server > sockjs > faye-websocket; only active during
+  # `pnpm start`. No 0.7 release carries the fixes, so this lifts sockjs
+  # 0.3.24 past its ^0.7.4 range; 0.8.0 only turned the draft-75/76
+  # protocols off by default.
+  websocket-driver: ">=0.8.1 <0.9"
   # brace-expansion 1.x carries three DoS advisories, all fixed on the
   # v1 maintenance line by 1.1.21: GHSA-6j4f-fj2g-mc7p
   # (CVE-2026-102276, uncontrolled recursion in parseCommaParts,
@@ -261,6 +274,15 @@ overrides:
   # @docusaurus/core past its ^1.0.2 range; 2.0 only dropped Node 18,
   # and Docusaurus loads it through import() for its SSG worker pool.
   tinypool: ">=2.1.2 <3"
+  # GHSA-ghv9-86vm-4v8m (CVE-2026-137199): cross-spawn <7.1.0 allows
+  # command injection on Windows when it spawns a batch file; fixed in
+  # 7.1.0. Transitive via @docusaurus/core > execa, which declares
+  # ^7.0.3.
+  cross-spawn: ">=7.1.0 <8"
+  # GHSA-6jpm-p5cq-9q44 (CVE-2026-140012): terser <5.51.3 leaks an input
+  # source map's sourcesContent, revealing the input source code; fixed
+  # in 5.51.3. Transitive via the Docusaurus webpack minifiers.
+  terser: ">=5.51.3 <6"
 
 # pnpm 11 replaces `onlyBuiltDependencies` with an explicit allow-map.
 # Each entry permits the named package's install scripts to run;

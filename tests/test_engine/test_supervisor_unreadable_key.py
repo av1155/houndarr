@@ -25,7 +25,10 @@ from houndarr.services.instances import Instance, get_instance, update_instance
 
 MASTER_KEY: bytes = Fernet.generate_key()
 OTHER_KEY: bytes = Fernet.generate_key()
-KEY_ERROR = "API key can't be decrypted with the current master key; enter it again in Settings"
+KEY_ERROR = (
+    "API key cannot be decrypted with the current master key; "
+    "enter it again under Settings > Instances > Edit"
+)
 READABLE, LOST, LOST_PAUSED = 1, 2, 3
 
 

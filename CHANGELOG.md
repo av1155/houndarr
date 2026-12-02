@@ -89,7 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Run now` refused for a disabled instance or an API key that cannot be decrypted shows that reason in a toast instead of `Request failed (HTTP 409)`. (#941)
 - A second Ctrl-C while Houndarr shuts down logs `Houndarr shutting down` instead of an ERROR traceback; only a request it cuts off still logs one. (#942)
 - The dashboard's `View logs` link and error pill open the Logs page with `Hide system` off, so an error from the snapshot refresh shows. (#943)
-- A lone system error row on the Logs page, such as a failed snapshot refresh, shows expanded with a `1 error` pill instead of collapsed as `system`. (#943)
+- A lone error row outside a search cycle, such as `Could not reach <url>`, opens on the Logs page with a `1 error` pill instead of collapsed as `system`. (#943)
 
 ### Security
 

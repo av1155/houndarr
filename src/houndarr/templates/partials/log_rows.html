@@ -186,7 +186,16 @@
 {%- endif -%}
 {%- endif -%}
 {%- endif -%}
-{%- set trigger_label = 'run now' if first.cycle_trigger == 'run_now' else (first.cycle_trigger or 'scheduled') -%}
+{#- A cycleless row with no trigger came from no cycle, so it names none. -#}
+{%- if first.cycle_trigger == 'run_now' -%}
+{%- set trigger_label = 'run now' -%}
+{%- elif first.cycle_trigger -%}
+{%- set trigger_label = first.cycle_trigger -%}
+{%- elif is_system -%}
+{%- set trigger_label = '' -%}
+{%- else -%}
+{%- set trigger_label = 'scheduled' -%}
+{%- endif -%}
 {%- set started_at = last.timestamp -%}
 {%- set default_expanded = not (is_skip_only or (is_system and error_count == 0)) -%}
 <article class="cycle{% if is_skip_only %} cycle--skip-only{% endif %}{% if is_system %} cycle--system{% endif %}"
@@ -206,8 +215,10 @@
       <span class="cycle__instance"><span class="cycle__instance-dot" aria-hidden="true"></span>{{ instance_name }}</span>
       <div class="cycle__meta">
         <span class="cycle__meta-ts" data-ts="{{ started_at or '' }}">{{ started_at[:19].replace('T', ' ') if started_at else '-' }}</span>
+        {%- if trigger_label %}
         <span class="cycle__meta-sep" aria-hidden="true">·</span>
         <span class="cycle__trigger">{{ trigger_label }}</span>
+        {%- endif %}
       </div>
     </div>
     <span></span>

@@ -14,6 +14,7 @@ from markupsafe import escape
 from houndarr.clients._wire_models import SystemStatus
 from houndarr.clients.base import ArrClient
 from houndarr.database import get_db
+from houndarr.engine.supervisor import KEY_UNREADABLE_ERROR
 from tests.conftest import csrf_headers
 
 # ---------------------------------------------------------------------------
@@ -1152,12 +1153,14 @@ def test_logs_page_accepts_instance_id_query_param(app: TestClient) -> None:
     assert b'value="error" selected' in body
 
 
-async def _insert_system_row(instance_id: int, action: str, message: str) -> None:
+async def _insert_cycleless_row(
+    instance_id: int, action: str, message: str, trigger: str | None = "system"
+) -> None:
     async with get_db() as conn:
         await conn.execute(
             "INSERT INTO search_log (instance_id, cycle_trigger, action, message)"
-            " VALUES (?, 'system', ?, ?)",
-            (instance_id, action, message),
+            " VALUES (?, ?, ?, ?)",
+            (instance_id, trigger, action, message),
         )
         await conn.commit()
 
@@ -1173,7 +1176,7 @@ def test_logs_page_shows_a_system_error_row_when_hide_system_is_off(app: TestCli
     _login(app)
     app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
     message = "is reachable again, but its last error has not been rechecked yet: HTTP 401"
-    asyncio.run(_insert_system_row(1, "error", message))
+    asyncio.run(_insert_cycleless_row(1, "error", message))
 
     default = app.get("/logs?instance_id=1&action=error")
     linked = app.get("/logs?instance_id=1&action=error&hide_system=false")
@@ -1191,8 +1194,8 @@ def test_logs_page_opens_a_lone_system_error_as_an_error_card(app: TestClient) -
     app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
     error = "upgrade pool fetch failed: HTTP 500 from /api/v3/series"
     info = "'Sonarr Test' is healthy again"
-    asyncio.run(_insert_system_row(1, "error", error))
-    asyncio.run(_insert_system_row(1, "info", info))
+    asyncio.run(_insert_cycleless_row(1, "error", error))
+    asyncio.run(_insert_cycleless_row(1, "info", info))
 
     body = app.get("/logs?hide_system=false").text
 
@@ -1205,6 +1208,18 @@ def test_logs_page_opens_a_lone_system_error_as_an_error_card(app: TestClient) -
     assert 'data-outcome="info"' in info_card
     assert 'data-expanded="false"' in info_card
     assert 'outcome-pill--info">system</span>' in info_card
+
+
+def test_logs_page_names_no_trigger_for_an_unreadable_key_row(app: TestClient) -> None:
+    """The unreadable-key row has no trigger and no cycle, so its card names no trigger."""
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    asyncio.run(_insert_cycleless_row(1, "error", KEY_UNREADABLE_ERROR, trigger=None))
+
+    card = _card_containing(app.get("/logs").text, str(escape(KEY_UNREADABLE_ERROR)))
+
+    assert 'data-outcome="error"' in card
+    assert 'class="cycle__trigger"' not in card
 
 
 def test_logs_page_unknown_filter_falls_back_to_unfiltered(app: TestClient) -> None:

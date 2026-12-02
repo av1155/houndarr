@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import stat
 from functools import lru_cache
@@ -10,6 +11,8 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 
 __all__ = ["InvalidToken", "MasterKeyError", "decrypt", "encrypt", "ensure_master_key"]
+
+logger = logging.getLogger(__name__)
 
 
 class MasterKeyError(RuntimeError):
@@ -45,7 +48,8 @@ def ensure_master_key(data_dir: str | Path) -> bytes:
             raise MasterKeyError(
                 f"The master key file '{key_path}' is damaged: it does not hold a "
                 "valid key. Restore it from a backup, or delete it so Houndarr "
-                "writes a new one and then enter every instance's API key again."
+                "writes a new one on the next start, then enter each instance's API "
+                "key again under Settings > Instances > Edit."
             ) from exc
         return key
 
@@ -79,6 +83,7 @@ def ensure_master_key(data_dir: str | Path) -> bytes:
     # Enforce 0o600 even if umask is permissive.
     key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
 
+    logger.info("No master key file at %s; generated a new one", key_path)
     return key
 
 

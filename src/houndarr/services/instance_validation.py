@@ -63,7 +63,7 @@ from houndarr.services.url_validation import validate_instance_url
 API_KEY_UNCHANGED = "__UNCHANGED__"
 """Sentinel sent back in the edit form to indicate the stored key is kept."""
 
-STORED_KEY_UNREADABLE_MESSAGE = "The stored API key can't be decrypted. Enter it again."
+STORED_KEY_UNREADABLE_MESSAGE = "The stored API key cannot be decrypted. Enter it again."
 """Shown for a stored key the master key cannot decrypt: in the Edit dialog, and when the
 sentinel would keep it for a connection test or a save."""
 
@@ -202,12 +202,12 @@ def validate_missing_controls(
         ``None`` when every value is valid.
     """
     return _first_out_of_range(
-        ("Batch size", batch_size, 1, _MAX_BATCH_SIZE),
-        ("Sleep minutes", sleep_interval_mins, 1, _MAX_MINUTES),
-        ("Hourly cap", hourly_cap, 0, _MAX_COUNT),
-        ("Cooldown days", cooldown_days, 0, _MAX_DAYS),
-        ("Post-release grace hours", post_release_grace_hrs, 0, _MAX_HOURS),
-        ("Queue limit", queue_limit, 0, _MAX_COUNT),
+        ("Batch Size", batch_size, 1, _MAX_BATCH_SIZE),
+        ("Sleep (minutes)", sleep_interval_mins, 1, _MAX_MINUTES),
+        ("Hourly Cap", hourly_cap, 0, _MAX_COUNT),
+        ("Cooldown (days)", cooldown_days, 0, _MAX_DAYS),
+        ("Post-Release Grace (hrs)", post_release_grace_hrs, 0, _MAX_HOURS),
+        ("Queue Limit", queue_limit, 0, _MAX_COUNT),
     )
 
 
@@ -223,9 +223,9 @@ def validate_cutoff_controls(
         ``None`` when every value is valid.
     """
     return _first_out_of_range(
-        ("Cutoff batch size", cutoff_batch_size, 1, _MAX_BATCH_SIZE),
-        ("Cutoff cooldown days", cutoff_cooldown_days, 0, _MAX_DAYS),
-        ("Cutoff hourly cap", cutoff_hourly_cap, 0, _MAX_COUNT),
+        ("Cutoff Batch", cutoff_batch_size, 1, _MAX_BATCH_SIZE),
+        ("Cutoff Cooldown", cutoff_cooldown_days, 0, _MAX_DAYS),
+        ("Cutoff Cap", cutoff_hourly_cap, 0, _MAX_COUNT),
     )
 
 
@@ -243,13 +243,15 @@ def validate_missing_hot_retry_controls(
         ``None`` when every value is valid.
     """
     out_of_range = _first_out_of_range(
-        ("Missing hot retry window", window_hrs, 0, _MAX_HOURS),
-        ("Missing hot retry interval", interval_hrs, 0, _MAX_HOURS),
+        ("Hot Retry Window (hrs)", window_hrs, 0, _MAX_HOURS),
+        ("Hot Retry Interval (hrs)", interval_hrs, 0, _MAX_HOURS),
     )
     if out_of_range is not None:
         return out_of_range
     if window_hrs > 0 and interval_hrs < 1:
-        return "Missing hot retry interval must be at least 1 hour when the window is enabled."
+        return (
+            "Hot Retry Interval (hrs) must be at least 1 while Hot Retry Window (hrs) is above 0."
+        )
     return None
 
 
@@ -276,8 +278,8 @@ def validate_tag_filter(raw: str, *, field_label: str) -> tuple[str | None, str]
     Args:
         raw: The raw form value (empty string when the operator left
             the field blank).
-        field_label: Name of the form field, such as ``"Tag filter include"``
-            or ``"Cutoff tag exclude"``; prefixes every error message so the
+        field_label: Name of the form field, such as ``"Tag Filter · Include"``
+            or ``"Cutoff Tag Exclude"``; prefixes every error message so the
             operator can spot which field tripped the bound.
 
     Returns:
@@ -327,10 +329,10 @@ def validate_upgrade_controls(
         ``None`` when every value is valid.
     """
     return _first_out_of_range(
-        ("Upgrade batch size", upgrade_batch_size, 1, _MAX_BATCH_SIZE),
-        ("Upgrade cooldown days", upgrade_cooldown_days, 7, _MAX_DAYS),
-        ("Upgrade hourly cap", upgrade_hourly_cap, 0, _MAX_COUNT),
-        ("Upgrade series window", upgrade_series_window_size, 1, _MAX_SERIES_WINDOW),
+        ("Upgrade Batch", upgrade_batch_size, 1, _MAX_BATCH_SIZE),
+        ("Upgrade Cooldown (days)", upgrade_cooldown_days, 7, _MAX_DAYS),
+        ("Upgrade Hourly Cap", upgrade_hourly_cap, 0, _MAX_COUNT),
+        ("Upgrade Series Window (per cycle)", upgrade_series_window_size, 1, _MAX_SERIES_WINDOW),
     )
 
 

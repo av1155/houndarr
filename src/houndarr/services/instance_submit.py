@@ -204,16 +204,16 @@ def _validate_form(
     # Keyword arguments evaluate in order, so the first failing field wins.
     return _FormCanonical(
         allowed_time_window=format_ranges(parse_time_window(allowed_time_window)),
-        tag_filter_include=_canonical_tag_labels(tag_filter_include, "Tag filter include"),
-        tag_filter_exclude=_canonical_tag_labels(tag_filter_exclude, "Tag filter exclude"),
+        tag_filter_include=_canonical_tag_labels(tag_filter_include, "Tag Filter · Include"),
+        tag_filter_exclude=_canonical_tag_labels(tag_filter_exclude, "Tag Filter · Exclude"),
         tag_filter_missing_exclude=_canonical_tag_labels(
-            tag_filter_missing_exclude, "Missing tag exclude"
+            tag_filter_missing_exclude, "Missing Tag Exclude"
         ),
         tag_filter_cutoff_exclude=_canonical_tag_labels(
-            tag_filter_cutoff_exclude, "Cutoff tag exclude"
+            tag_filter_cutoff_exclude, "Cutoff Tag Exclude"
         ),
         tag_filter_upgrade_exclude=_canonical_tag_labels(
-            tag_filter_upgrade_exclude, "Upgrade tag exclude"
+            tag_filter_upgrade_exclude, "Upgrade Tag Exclude"
         ),
     )
 

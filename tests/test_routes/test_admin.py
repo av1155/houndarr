@@ -232,7 +232,7 @@ def test_reset_instances_failure_returns_danger_flash_and_changes_nothing(
 
     assert resp.status_code == 422
     assert 'data-admin-flash-tone="danger"' in resp.text
-    assert "nothing was changed" in resp.text
+    assert "Policy reset failed, so no instance was changed." in resp.text
     assert "hx-swap-oob" not in resp.text
     settings_page = app.get("/settings")
     assert "99 / " in settings_page.text

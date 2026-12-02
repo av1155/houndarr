@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -534,6 +535,22 @@ def test_dashboard_template_filters_banner_on_disabled_instances() -> None:
         "Expected failingInstances(instances) to be called from both "
         "renderAlert and renderSubheader"
     )
+
+
+def test_dashboard_error_links_show_system_rows() -> None:
+    """The banner's View logs link and the error pill keep system error rows in view (#943).
+
+    The Logs page hides ``system`` rows unless the URL says otherwise, and
+    the snapshot refresh writes the rows that close an outage as system rows.
+    """
+    from pathlib import Path
+
+    script = (
+        Path(__file__).resolve().parents[2] / "src" / "houndarr" / "static" / "js" / "dashboard.js"
+    ).read_text()
+    links = re.findall(r"`\$\{BASE_PATH\}/logs\?[^`]*`", script)
+    assert len(links) == 2, links
+    assert all("action=error&hide_system=false" in link for link in links), links
 
 
 def test_status_v2_active_error_none_when_latest_row_non_error(app: TestClient) -> None:

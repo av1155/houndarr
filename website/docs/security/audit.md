@@ -107,7 +107,9 @@ No code merges without the full suite passing.
 ## CI security pipeline
 
 Houndarr's `main` branch has required CI checks on every pull
-request. Security coverage in the required set:
+request; on a pull request that only changes docs paths (including
+`website/`), the security jobs below report as skipped. Security
+coverage in the required set:
 
 | Check | Purpose |
 |------|---------|

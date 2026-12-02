@@ -44,7 +44,7 @@ async def test_v1_apps_use_the_v1_path() -> None:
 async def test_http_error_wraps_to_client_http_error() -> None:
     respx.get(_SONARR_TAGS).mock(return_value=httpx.Response(503))
     async with SonarrClient(url=_SONARR_URL, api_key="k") as client:
-        with pytest.raises(ClientHTTPError, match=r"^get_tags: HTTP 503 from /api/v3/tag$"):
+        with pytest.raises(ClientHTTPError, match=r"^tag list: HTTP 503 from /api/v3/tag$"):
             await client.get_tags()
 
 
@@ -65,7 +65,7 @@ async def test_non_json_body_wraps_to_client_validation_error() -> None:
     async with SonarrClient(url=_SONARR_URL, api_key="k") as client:
         with pytest.raises(ClientValidationError) as exc_info:
             await client.get_tags()
-    assert str(exc_info.value) == "get_tags: non-JSON body from /api/v3/tag"
+    assert str(exc_info.value) == "tag list: non-JSON body from /api/v3/tag"
     assert isinstance(exc_info.value.__cause__, json.JSONDecodeError)
 
 

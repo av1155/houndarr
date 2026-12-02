@@ -102,13 +102,17 @@ class CycleReport:
     ``reached`` is set once the *arr answered a request: the queue status,
     ``/tag``, a wanted page or the upgrade list, or a status code (other
     than a gateway error) or payload on an upgrade list it could not
-    serve.  ``upgrade_deferred`` is set when the upgrade list could not be
-    read for a reason that is expected to pass, and ``passes_skipped`` when
-    queue backpressure stopped the cycle before any pass ran; neither
+    serve.  ``pass_ran`` is set once a search pass read its list; a cycle
+    that reached the *arr without one, such as a queue status read with
+    every pass off, proves the *arr answers, not that an earlier failure
+    is fixed.  ``upgrade_deferred`` is set when the upgrade list could not
+    be read for a reason that is expected to pass, and ``passes_skipped``
+    when queue backpressure stopped the cycle before any pass ran; neither
     proves that an earlier failure is fixed.
     """
 
     reached: bool = False
+    pass_ran: bool = False
     upgrade_deferred: bool = False
     passes_skipped: bool = False
 
@@ -323,10 +327,10 @@ async def _resolve_tag_filter_ids(
     except ClientTransportError:
         raise
     except (ClientError, httpx.InvalidURL) as exc:
-        noun = "pass" if len(labelled) == 1 else "passes"
+        *head, last = labelled
+        passes = f"{', '.join(head)} and {last} passes" if head else f"{last} pass"
         message = (
-            f"tag filter unavailable, skipping the {', '.join(labelled)} {noun} "
-            f"this cycle: {describe_exception(exc)}"
+            f"tag filter unavailable, skipping the {passes} this cycle: {describe_exception(exc)}"
         )
         logger.warning("[%s] %s", instance.core.name, message)
         await _write_log(
@@ -354,7 +358,7 @@ async def _resolve_tag_filter_ids(
     unknown = sorted(label for label in instance_wide if label not in label_to_id)
     for kind in labelled:
         unknown.extend(
-            f"{label} ({kind} exclude)"
+            f"{label} ({kind.capitalize()} Tag Exclude)"
             for label in sorted(set(policy.pass_exclude(kind)))
             if label not in label_to_id and label not in instance_wide
         )
@@ -1533,8 +1537,9 @@ async def _run_upgrade_pass(
         in_queue_fn: Predicate from :func:`_download_queue_lookup`;
             candidates it reports as already downloading are skipped
             instead of dispatched.  ``None`` disables the check.
-        report: The cycle's :class:`CycleReport`; marked reached once the
-            upgrade list is read, or deferred when it could not be.
+        report: The cycle's :class:`CycleReport`; marked reached and
+            ``pass_ran`` once the upgrade list is read, or deferred when it
+            could not be read for a reason expected to pass.
 
     Returns:
         Count of items searched in this upgrade pass.
@@ -1587,6 +1592,7 @@ async def _run_upgrade_pass(
         return 0
     if report is not None:
         report.reached = True
+        report.pass_ran = True
 
     # Advance series offset for series-based apps (Sonarr/Whisparr v2) by
     # the configured window, so the next slice starts right after this
@@ -2040,6 +2046,7 @@ async def _run_instance_search_impl(
                     ),
                 )
             report.reached = True
+            report.pass_ran = True
             searched += missing_searched
             # In random mode the "next page" returned by the pass is
             # derived from a random pick, not a rotation offset, so
@@ -2090,6 +2097,7 @@ async def _run_instance_search_impl(
                     ),
                 )
             report.reached = True
+            report.pass_ran = True
             logger.info(
                 "[%s] cutoff pass complete: %d searched", instance.core.name, cutoff_searched
             )
@@ -2153,7 +2161,7 @@ async def _run_instance_search_impl(
             instance.core.id
         ):
             if report.upgrade_deferred:
-                message = "Run now finished: the upgrade list could not be read, try again shortly"
+                message = "Run now finished: the upgrade pool could not be read; try again shortly"
             elif _enabled_kinds(instance):
                 message = "Run now finished: no wanted items to evaluate"
             else:

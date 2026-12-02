@@ -399,10 +399,13 @@ async def test_a_partial_supervisor_start_leaves_no_task_running(
 
 
 async def test_a_cancel_while_serving_closes_the_database(
-    opened: list[aiosqlite.Connection], test_settings: AppSettings
+    opened: list[aiosqlite.Connection],
+    test_settings: AppSettings,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     app = app_module.create_app()
     serving = asyncio.Event()
+    caplog.set_level(logging.INFO, logger="houndarr.app")
 
     async def serve() -> None:
         async with app.router.lifespan_context(app):
@@ -416,12 +419,48 @@ async def test_a_cancel_while_serving_closes_the_database(
         # uvicorn skips the lifespan shutdown on a second Ctrl-C and the
         # event loop cancels the lifespan at the yield instead.
         task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
+        await task
 
+        assert "Houndarr shutting down" in caplog.messages
         assert supervisor._snapshot_task is None
         assert app.state.rate_limit_sweep_task.done()
         assert str(test_settings.db_path) not in database._pools
+        _assert_workers_stopped(opened)
+    finally:
+        await supervisor.stop()
+        await _cancel([app.state.rate_limit_sweep_task, app.state.retention_task])
+
+
+async def test_a_cancel_while_serving_reports_a_clean_lifespan_shutdown(
+    opened: list[aiosqlite.Connection], test_settings: AppSettings
+) -> None:
+    """A ``lifespan.shutdown.failed`` message is what uvicorn logs at ERROR, traceback and all."""
+    app = app_module.create_app()
+    started = asyncio.Event()
+    sent: list[str] = []
+
+    async def receive() -> dict[str, str]:
+        if not started.is_set():
+            return {"type": "lifespan.startup"}
+        # uvicorn's forced exit never sends lifespan.shutdown.
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    async def send(message: dict[str, str]) -> None:
+        sent.append(message["type"])
+        if message["type"] == "lifespan.startup.complete":
+            started.set()
+
+    scope = {"type": "lifespan", "asgi": {"version": "3.0", "spec_version": "2.0"}, "state": {}}
+    task = asyncio.create_task(app(scope, receive, send))
+    await started.wait()
+    supervisor = app.state.supervisor
+    try:
+        task.cancel()
+        await asyncio.wait({task})
+
+        assert sent == ["lifespan.startup.complete", "lifespan.shutdown.complete"]
+        assert not task.cancelled()
         _assert_workers_stopped(opened)
     finally:
         await supervisor.stop()
@@ -550,8 +589,28 @@ def _pump(stream: IO[str], sink: queue.Queue[str]) -> None:
         sink.put(line)
 
 
-def _run_cli_until_started(data_dir: Path) -> str:
-    """Run the CLI until uvicorn reports startup, stop it with SIGINT, return its output."""
+def _read_until(
+    marker: str, lines: queue.Queue[str], output: list[str], reader: threading.Thread
+) -> None:
+    """Move lines into *output* until one contains *marker*; fail after 60 s or at EOF."""
+    deadline = time.monotonic() + 60
+    while True:
+        # The reader ends at EOF, once every line of a crashed process is queued.
+        if time.monotonic() > deadline or (not reader.is_alive() and lines.empty()):
+            pytest.fail(f"houndarr never logged {marker!r}:\n{''.join(output)}")
+        with suppress(queue.Empty):
+            line = lines.get(timeout=1)
+            output.append(line)
+            if marker in line:
+                return
+
+
+def _run_cli_and_interrupt(data_dir: Path, *, twice: bool = False) -> tuple[int, str]:
+    """Run the CLI until uvicorn reports startup, stop it with SIGINT, return its exit and output.
+
+    With *twice*, a second SIGINT follows once uvicorn logs ``Shutting down``,
+    which leaves it at least the 0.1 s it sleeps before the lifespan shutdown.
+    """
     lines: queue.Queue[str] = queue.Queue()
     output: list[str] = []
     with subprocess.Popen(
@@ -565,19 +624,15 @@ def _run_cli_until_started(data_dir: Path) -> str:
         assert proc.stdout is not None
         reader = threading.Thread(target=_pump, args=(proc.stdout, lines), daemon=True)
         reader.start()
-        deadline = time.monotonic() + 60
         started = False
         try:
-            while not started:
-                # The reader ends at EOF, once every line of a crashed process is queued.
-                if time.monotonic() > deadline or (not reader.is_alive() and lines.empty()):
-                    pytest.fail(f"houndarr did not start (rc={proc.poll()}):\n{''.join(output)}")
-                with suppress(queue.Empty):
-                    line = lines.get(timeout=1)
-                    output.append(line)
-                    started = "Application startup complete." in line
+            _read_until("Application startup complete.", lines, output, reader)
+            started = True
         finally:
             proc.send_signal(signal.SIGINT)
+            if twice and started:
+                _read_until("Shutting down", lines, output, reader)
+                proc.send_signal(signal.SIGINT)
             try:
                 proc.wait(timeout=30)
             except subprocess.TimeoutExpired:
@@ -587,7 +642,7 @@ def _run_cli_until_started(data_dir: Path) -> str:
         reader.join(timeout=5)
     while not lines.empty():
         output.append(lines.get_nowait())
-    return "".join(output)
+    return proc.returncode, "".join(output)
 
 
 def test_cli_exits_when_the_database_file_is_not_sqlite(tmp_path: Path) -> None:
@@ -621,11 +676,24 @@ def test_cli_starts_when_the_master_key_was_lost(tmp_path: Path) -> None:
     asyncio.run(_seed_instance(tmp_path / "houndarr.db", ensure_master_key(tmp_path)))
     (tmp_path / "houndarr.masterkey").unlink()
 
-    output = _run_cli_until_started(tmp_path)
+    _, output = _run_cli_and_interrupt(tmp_path)
 
     assert "cannot be decrypted with" in output
     assert str(tmp_path / "houndarr.masterkey") in output
     assert (tmp_path / "houndarr.masterkey").is_file()
+    generated = f"No master key file at {tmp_path / 'houndarr.masterkey'}; generated a new one"
+    assert output.count(generated) == 1
+    assert output.index(generated) < output.index("Master key loaded from")
+
+
+def test_cli_ends_quietly_on_a_second_ctrl_c(tmp_path: Path) -> None:
+    returncode, output = _run_cli_and_interrupt(tmp_path, twice=True)
+
+    if "Application shutdown complete." in output:
+        pytest.skip("the second SIGINT arrived after the graceful shutdown had begun")
+    assert returncode == 0, output
+    assert "Traceback" not in output
+    assert "Houndarr shutting down" in output
 
 
 def test_cli_exits_when_the_master_key_file_is_damaged(tmp_path: Path) -> None:

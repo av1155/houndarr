@@ -670,10 +670,7 @@ function initSettingsPage() {
     document.body.addEventListener(
       'htmx:responseError',
       (evt) => {
-        endModalOpen(
-          evt,
-          `Request failed (HTTP ${evt.detail.xhr.status}). Reload the page and try again.`,
-        );
+        endModalOpen(evt, window.houndarrRequestFailedMessage(evt.detail.xhr));
       },
       { signal },
     );
@@ -791,8 +788,8 @@ function initSettingsPage() {
       instances: {
         tone: 'neutral',
         title: 'Reset policy settings?',
-        body: 'Reverts policy settings (missing search, batch, cadence, cooldowns, cutoff, upgrade) to their factory defaults.',
-        keep: 'Your instances, connections, and API keys are kept.',
+        body: 'Reverts policy settings (missing search, batch, cadence, cooldowns, search window and order, cutoff, upgrade) to defaults.',
+        keep: "Connections, API keys, tag filters, and each instance's enabled toggle are kept.",
         cta: 'Reset settings',
         endpoint: `${BASE_PATH}/settings/admin/reset-instances`,
         requiresTyped: false,

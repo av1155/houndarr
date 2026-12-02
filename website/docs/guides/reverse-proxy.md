@@ -125,14 +125,17 @@ Traefik, passing the prefix through:
 
 ```yaml
 labels:
-  - "traefik.http.routers.houndarr.rule=Host(`example.com`) && PathPrefix(`/houndarr`)"
+  - "traefik.http.routers.houndarr.rule=Host(`example.com`) && (Path(`/houndarr`) || PathPrefix(`/houndarr/`))"
 ```
 
-To strip it, add a `StripPrefix` middleware to the same router:
+`PathPrefix` alone matches any path that starts with the string, such
+as `/houndarr-old`, which is why the rule pairs `Path` with the
+slash-ended prefix. To strip it, add a `StripPrefix` middleware to the
+same router:
 
 ```yaml
 labels:
-  - "traefik.http.routers.houndarr.rule=Host(`example.com`) && PathPrefix(`/houndarr`)"
+  - "traefik.http.routers.houndarr.rule=Host(`example.com`) && (Path(`/houndarr`) || PathPrefix(`/houndarr/`))"
   - "traefik.http.middlewares.houndarr-strip.stripprefix.prefixes=/houndarr"
   - "traefik.http.routers.houndarr.middlewares=houndarr-strip"
 ```

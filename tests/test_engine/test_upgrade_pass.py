@@ -574,7 +574,7 @@ async def test_run_now_deferred_upgrade_list_says_so(
 
     rows = await get_log_rows()
     assert [(r["action"], r["message"]) for r in rows] == [
-        ("info", "Run now finished: the upgrade list could not be read, try again shortly"),
+        ("info", "Run now finished: the upgrade pool could not be read; try again shortly"),
     ]
 
 

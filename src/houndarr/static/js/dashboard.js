@@ -262,10 +262,12 @@ function initDashboardPage() {
       // pre-selected in the multi-select filter.  FastAPI reads the
       // repeated query param as a list and the /logs SSR route pre-
       // checks the matching checkboxes in the filter dropdown.
+      // hide_system=false: the snapshot refresh writes its error rows as
+      // system rows, which the Logs page hides by default (#943).
       const qs = failing
         .map((i) => `instance_id=${encodeURIComponent(i.id)}`)
         .join('&');
-      const logsHref = `${BASE_PATH}/logs?${qs}&action=error`;
+      const logsHref = `${BASE_PATH}/logs?${qs}&action=error&hide_system=false`;
       const rows = failing.map(renderAlertRow).join('');
       return `
 <section class="dash-alert" role="alert">
@@ -488,7 +490,7 @@ function initDashboardPage() {
       }
       if (inst.active_error) {
         const count = toNumber(inst.active_error.failures_count) || 1;
-        const href = `${BASE_PATH}/logs?instance_id=${encodeURIComponent(inst.id)}&action=error`;
+        const href = `${BASE_PATH}/logs?instance_id=${encodeURIComponent(inst.id)}&action=error&hide_system=false`;
         return `<a class="dash-pill dash-pill--error" href="${href}"
                   hx-get="${href}" hx-target="#app-content" hx-swap="innerHTML" hx-push-url="true"
                   aria-label="${count} error${count === 1 ? '' : 's'}; view logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>${count} error${count === 1 ? '' : 's'}</a>`;

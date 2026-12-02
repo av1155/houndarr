@@ -65,8 +65,8 @@ async def test_a_swapped_key_warns_once_per_url_and_list(
     assert len(messages) == 3
     assert messages[0] == (
         "Wanted list http://sonarr:8989/api/v3/wanted/cutoff came back sorted by "
-        "series.sortTitle ascending instead of airDateUtc ascending; "
-        "Chronological order is not oldest-first"
+        "series.sortTitle ascending instead of airDateUtc ascending, so the Chronological "
+        "search order will not run oldest-first"
     )
     assert "/api/v3/wanted/missing" in messages[1]
     assert messages[2].startswith("Wanted list http://sonarr-4k:8989/")
@@ -106,8 +106,23 @@ async def test_a_flipped_direction_warns(caplog: pytest.LogCaptureFixture) -> No
             await client.get_cutoff_unmet(page=1, page_size=10)
     assert _warnings(caplog) == [
         "Wanted list http://lidarr:8686/api/v1/wanted/cutoff came back sorted by "
-        "releaseDate descending instead of releaseDate ascending; "
-        "Chronological order is not oldest-first"
+        "releaseDate descending instead of releaseDate ascending, so the Chronological "
+        "search order will not run oldest-first"
+    ]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_another_key_without_a_direction_warns_without_one(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    respx.get(f"{_SONARR}/api/v3/wanted/cutoff").respond(json=_envelope(sortKey="series.sortTitle"))
+    with caplog.at_level(logging.WARNING, logger="houndarr.clients.base"):
+        await _fetch_cutoff()
+    assert _warnings(caplog) == [
+        "Wanted list http://sonarr:8989/api/v3/wanted/cutoff came back sorted by "
+        "series.sortTitle instead of airDateUtc ascending, so the Chronological "
+        "search order will not run oldest-first"
     ]
 
 

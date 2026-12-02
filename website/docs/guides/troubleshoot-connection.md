@@ -106,11 +106,11 @@ Common causes:
   back and Houndarr restarts. See
   [Backup and Restore](/docs/guides/backup-and-restore#what-happens-when-the-master-key-is-lost).
 
-An error that repeats every cycle needs fixing. Once a cycle runs
-cleanly again after any error but `Could not reach` or the API key
-one, Houndarr logs `'<name>' is healthy again` and the dashboard
-clears the instance. When the key can be read again, Houndarr logs
-`'<name>' API key can be decrypted again` instead.
+An error that repeats every cycle needs fixing. Once a cycle's search
+passes run cleanly again after any error but `Could not reach` or
+`API key cannot be decrypted`, Houndarr logs `'<name>' is healthy again`
+and the dashboard clears the instance. When the key can be read again,
+Houndarr logs `'<name>' API key can be decrypted again` instead.
 
 ## Houndarr exits right after it starts
 

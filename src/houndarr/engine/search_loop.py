@@ -102,13 +102,17 @@ class CycleReport:
     ``reached`` is set once the *arr answered a request: the queue status,
     ``/tag``, a wanted page or the upgrade list, or a status code (other
     than a gateway error) or payload on an upgrade list it could not
-    serve.  ``upgrade_deferred`` is set when the upgrade list could not be
-    read for a reason that is expected to pass, and ``passes_skipped`` when
-    queue backpressure stopped the cycle before any pass ran; neither
+    serve.  ``pass_ran`` is set once a search pass read its list; a cycle
+    that reached the *arr without one, such as a queue status read with
+    every pass off, proves the *arr answers, not that an earlier failure
+    is fixed.  ``upgrade_deferred`` is set when the upgrade list could not
+    be read for a reason that is expected to pass, and ``passes_skipped``
+    when queue backpressure stopped the cycle before any pass ran; neither
     proves that an earlier failure is fixed.
     """
 
     reached: bool = False
+    pass_ran: bool = False
     upgrade_deferred: bool = False
     passes_skipped: bool = False
 
@@ -1587,6 +1591,7 @@ async def _run_upgrade_pass(
         return 0
     if report is not None:
         report.reached = True
+        report.pass_ran = True
 
     # Advance series offset for series-based apps (Sonarr/Whisparr v2) by
     # the configured window, so the next slice starts right after this
@@ -2040,6 +2045,7 @@ async def _run_instance_search_impl(
                     ),
                 )
             report.reached = True
+            report.pass_ran = True
             searched += missing_searched
             # In random mode the "next page" returned by the pass is
             # derived from a random pick, not a rotation offset, so
@@ -2090,6 +2096,7 @@ async def _run_instance_search_impl(
                     ),
                 )
             report.reached = True
+            report.pass_ran = True
             logger.info(
                 "[%s] cutoff pass complete: %d searched", instance.core.name, cutoff_searched
             )

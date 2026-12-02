@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+import respx
 
 from houndarr.clients.base import InstanceSnapshot, ReconcileSets
 from houndarr.database import get_db
@@ -25,7 +26,7 @@ from houndarr.engine.supervisor import Supervisor
 from houndarr.errors import ClientHTTPError
 from houndarr.repositories.search_log import fetch_active_error_instance_ids, insert_log_row
 from houndarr.services.metrics import gather_active_errors
-from tests.test_engine.conftest import MASTER_KEY, get_log_rows, make_instance
+from tests.test_engine.conftest import MASTER_KEY, SONARR_URL, get_log_rows, make_instance
 
 INSTANCE = make_instance(instance_id=1)
 OUTAGE = f"Could not reach {INSTANCE.core.url}"
@@ -72,14 +73,14 @@ async def rejected(*_: Any, **__: Any) -> int:
 
 
 async def searched(*_: Any, **kwargs: Any) -> int:
-    _mark(kwargs, reached=True)
+    _mark(kwargs, reached=True, pass_ran=True)
     await _write("searched", cycle_id=kwargs["cycle_id"])
     return 1
 
 
 async def quiet(*_: Any, **kwargs: Any) -> int:
     """A cycle that read the *arr's lists and found nothing to search."""
-    _mark(kwargs, reached=True)
+    _mark(kwargs, reached=True, pass_ran=True)
     return 0
 
 
@@ -100,6 +101,12 @@ async def backpressure(*_: Any, **kwargs: Any) -> int:
     return 0
 
 
+async def queue_only(*_: Any, **kwargs: Any) -> int:
+    """Every pass is off and the queue status answered under the limit, so no pass ran."""
+    _mark(kwargs, reached=True)
+    return 0
+
+
 async def deferred(*_: Any, **kwargs: Any) -> int:
     """The upgrade list read timed out and nothing else answered."""
     _mark(kwargs, upgrade_deferred=True)
@@ -114,7 +121,7 @@ async def deferred_after_contact(*_: Any, **kwargs: Any) -> int:
 
 async def deferred_after_a_pass(*_: Any, **kwargs: Any) -> int:
     """The missing pass read its list and logged a skip; the upgrade list answered 503."""
-    _mark(kwargs, reached=True, upgrade_deferred=True)
+    _mark(kwargs, reached=True, pass_ran=True, upgrade_deferred=True)
     await _write("skipped", cycle_id=kwargs["cycle_id"], message=HOURLY_CAP)
     return 0
 
@@ -301,6 +308,46 @@ async def test_a_backpressure_skip_ends_an_outage_but_no_other_failure(
     assert await _failing_on(settings=True, dashboard=True)
 
 
+@pytest.mark.asyncio()
+async def test_a_cycle_that_runs_no_pass_ends_an_outage_but_no_other_failure(
+    seeded_instances: None,
+) -> None:
+    """With every pass off only the queue status answers, which fixes no earlier 401."""
+    await _loop(Supervisor(master_key=MASTER_KEY), [unreachable, queue_only, queue_only])
+    assert await _messages() == [("error", OUTAGE), ("info", REACHABLE)]
+    assert await _failing_on(settings=False, dashboard=False)
+
+    async with get_db() as conn:
+        await conn.execute("DELETE FROM search_log")
+        await conn.commit()
+    await _loop(Supervisor(master_key=MASTER_KEY), [rejected, queue_only, queue_only])
+    assert await _messages() == [("error", REJECTED)]
+    assert await _failing_on(settings=True, dashboard=True)
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_real_cycle_needs_a_pass_to_close_an_earlier_error(seeded_instances: None) -> None:
+    """The real search loop: a queue status read alone keeps the 401; a pass that runs ends it."""
+    respx.get(f"{SONARR_URL}/api/v3/queue/status").mock(
+        return_value=httpx.Response(200, json={"totalCount": 0})
+    )
+    respx.get(f"{SONARR_URL}/api/v3/wanted/missing").mock(
+        return_value=httpx.Response(
+            200, json={"page": 1, "pageSize": 10, "totalRecords": 0, "records": []}
+        )
+    )
+    await _write("error", cycle_id=None, message=REJECTED)
+    sup = Supervisor(master_key=MASTER_KEY)
+
+    every_pass_off = make_instance(instance_id=1, missing_enabled=False, queue_limit=5)
+    await sup._run_search_cycle(every_pass_off, cycle_trigger="scheduled")
+    assert await _messages() == [("error", REJECTED)]
+
+    await sup._run_search_cycle(make_instance(instance_id=1), cycle_trigger="scheduled")
+    assert await _messages() == [("error", REJECTED), ("info", HEALTHY)]
+
+
 async def _close_by_backpressure(sup: Supervisor) -> None:
     await _cycle(sup, backpressure)
 
@@ -309,11 +356,15 @@ async def _close_by_deferred_list(sup: Supervisor) -> None:
     await _cycle(sup, deferred_after_contact)
 
 
+async def _close_by_queue_read(sup: Supervisor) -> None:
+    await _cycle(sup, queue_only)
+
+
 @pytest.mark.asyncio()
 @pytest.mark.parametrize(
     "close",
-    [_close_by_backpressure, _close_by_deferred_list, _snapshot],
-    ids=["backpressure", "deferred-list", "snapshot"],
+    [_close_by_backpressure, _close_by_deferred_list, _close_by_queue_read, _snapshot],
+    ids=["backpressure", "deferred-list", "queue-read", "snapshot"],
 )
 async def test_an_outage_closed_without_a_clean_pass_keeps_the_error_it_covered(
     seeded_instances: None, close: Callable[[Supervisor], Awaitable[None]]

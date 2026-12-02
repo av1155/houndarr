@@ -581,10 +581,11 @@ class Supervisor:
         A cycle can end on its own error row (an upgrade list the *arr
         refused, a failed dispatch) without raising; that leaves the
         instance failing.  Only a cycle that reached the *arr may close an
-        earlier error, and only one whose passes ran cleanly may close a
-        failure other than an outage: a deferred upgrade list or a
-        backpressure skip proves the *arr answers, not that the failure is
-        fixed.  That holds for an error an outage row covered too,
+        earlier error, and only one in which a pass ran, cleanly, may close
+        a failure other than an outage: a deferred upgrade list, a
+        backpressure skip or a cycle that ran no pass (a queue status read
+        with every pass off) proves the *arr answers, not that the failure
+        is fixed.  That holds for an error an outage row covered too,
         unless the cycle wrote rows over the outage row: those are newer
         than the covered error.  A deferred cycle that nothing answered
         during an outage stays ``unreachable``.
@@ -607,7 +608,7 @@ class Supervisor:
             return CycleOutcome.unreachable
         if not report.reached or before is None or before.action != error:
             return outcome
-        clean = outcome is CycleOutcome.ok and not report.passes_skipped
+        clean = outcome is CycleOutcome.ok and report.pass_ran and not report.passes_skipped
         if _is_unreachable(before):
             await self._close_outage(
                 instance,

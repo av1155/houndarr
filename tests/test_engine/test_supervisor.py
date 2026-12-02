@@ -118,6 +118,7 @@ async def _get_log_rows() -> list[dict[str, Any]]:
 async def _reached_cycle(*_: Any, report: CycleReport, **__: Any) -> int:
     """Stand in for a cycle that read the *arr's lists and searched nothing."""
     report.reached = True
+    report.pass_ran = True
     return 0
 
 
@@ -304,6 +305,7 @@ async def test_recovery_after_connect_error_writes_info_row(
             raise httpx.TransportError("refused")
         if call_count == 2:
             report.reached = True  # success - triggers recovery path
+            report.pass_ran = True
             return 0
         raise asyncio.CancelledError
 
@@ -342,6 +344,7 @@ async def test_no_extra_log_rows_during_retry_sequence(
             raise httpx.TransportError("refused")
         if call_count == 3:
             report.reached = True  # recovery
+            report.pass_ran = True
             return 0
         raise asyncio.CancelledError
 

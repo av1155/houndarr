@@ -27,8 +27,8 @@ function initLogsPage() {
   // filter change that re-renders the feed keeps the user's intent.
   // expandedOverrides wins over the default when both are clear; the
   // default comes from article[data-expanded] which the template
-  // computes per-cycle (open for activity cycles, closed for
-  // skip-only and system).
+  // computes per-cycle (closed for skip-only cycles and for cycleless
+  // rows without an error, open otherwise).
   window.__houndarrLogsExpandedOverrides ||= new Set();
   window.__houndarrLogsCollapsedOverrides ||= new Set();
   const expandedOverrides = window.__houndarrLogsExpandedOverrides;

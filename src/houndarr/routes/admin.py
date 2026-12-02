@@ -107,7 +107,10 @@ async def admin_reset_instances(
         return _flash_response(
             request,
             tone="danger",
-            message="Reset failed, so nothing was changed. See the container logs for details.",
+            message=(
+                "Policy reset failed, so no instance was changed. "
+                "See the container logs for details."
+            ),
             status_code=422,
         )
 

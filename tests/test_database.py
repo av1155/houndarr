@@ -288,12 +288,12 @@ async def test_v23_rebuild_resets_out_of_range_window_and_unknown_search_order(
     assert await get_setting("schema_version") == "23"
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert (
-        "Schema v23: reset upgrade_series_window_size to 5 on 5 instance(s); the stored value"
+        "Schema v23: reset upgrade_series_window_size to 5 on 5 instance(s) whose stored value"
         " was outside 1-100: id 1 'zero' was 0, id 2 'negative' was -5, id 3 'huge' was 1000,"
         " id 7 'text' was 'abc', id 8 'fraction' was 7.5"
     ) in warnings
     assert (
-        "Schema v23: reset search_order to chronological on 2 instance(s); the stored value"
+        "Schema v23: reset search_order to chronological on 2 instance(s) whose stored value"
         " was neither chronological nor random: id 3 'huge' was 'bogus', id 6 'min' was ''"
     ) in warnings
     async with get_db() as conn:
@@ -397,8 +397,10 @@ async def test_v23_rebuild_repairs_orphan_rows_and_logs_counts(
         "upgrade_series_window_size" in m and " 1 instance" in m and "id 1 'kept' was 0" in m
         for m in warnings
     )
-    assert any("2 cooldown row" in m for m in warnings)
-    assert any("1 search_log row" in m for m in warnings)
+    assert "Schema v23: deleted 2 cooldown row(s) whose instance no longer exists" in warnings
+    assert (
+        "Schema v23: cleared instance_id on 1 search_log row(s) whose instance no longer exists"
+    ) in warnings
     assert not any("search_order" in m for m in warnings)
 
 
@@ -644,12 +646,12 @@ async def test_v23_resets_out_of_range_settings_once(
             changed += ", id 6 'i6' was 'abc'"
         count = changed.count("id ")
         assert (
-            f"Schema v23: reset {name} to {default} on {count} instance(s);"
-            f" the stored value was outside {low}-{high}: {changed}"
+            f"Schema v23: reset {name} to {default} on {count} instance(s)"
+            f" whose stored value was outside {low}-{high}: {changed}"
         ) in reset_logs, name
     assert (
-        "Schema v23: reset missing_hot_retry_interval_hrs to 2 on 1 instance(s);"
-        " the stored value was outside 1-8760: id 4 'i4' was 0"
+        "Schema v23: reset missing_hot_retry_interval_hrs to 2 on 1 instance(s) whose"
+        " interval was below 1 while the hot retry window was on: id 4 'i4' was 0"
     ) in reset_logs
 
     async with get_db() as conn:

@@ -1537,8 +1537,9 @@ async def _run_upgrade_pass(
         in_queue_fn: Predicate from :func:`_download_queue_lookup`;
             candidates it reports as already downloading are skipped
             instead of dispatched.  ``None`` disables the check.
-        report: The cycle's :class:`CycleReport`; marked reached once the
-            upgrade list is read, or deferred when it could not be.
+        report: The cycle's :class:`CycleReport`; marked reached and
+            ``pass_ran`` once the upgrade list is read, or deferred when it
+            could not be.
 
     Returns:
         Count of items searched in this upgrade pass.

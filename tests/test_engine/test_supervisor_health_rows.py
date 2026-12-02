@@ -26,7 +26,14 @@ from houndarr.engine.supervisor import Supervisor
 from houndarr.errors import ClientHTTPError
 from houndarr.repositories.search_log import fetch_active_error_instance_ids, insert_log_row
 from houndarr.services.metrics import gather_active_errors
-from tests.test_engine.conftest import MASTER_KEY, SONARR_URL, get_log_rows, make_instance
+from tests.test_engine.conftest import (
+    _COMMAND_RESP,
+    _EPISODE_RECORD,
+    MASTER_KEY,
+    SONARR_URL,
+    get_log_rows,
+    make_instance,
+)
 
 INSTANCE = make_instance(instance_id=1)
 OUTAGE = f"Could not reach {INSTANCE.core.url}"
@@ -38,6 +45,7 @@ QUEUE_FULL = "Download queue has 10 items, limit is 5"
 NOT_RECHECKED = ", but its last error has not been rechecked yet: "
 STILL_FAILING = f"{REACHABLE}{NOT_RECHECKED}{POOL_REJECTED}"
 HOURLY_CAP = "hourly limit reached"
+SEARCH_FAILED = "HTTP 500 from /api/v3/command"
 
 Step = Callable[..., Awaitable[int]]
 
@@ -135,6 +143,14 @@ async def lost_mid_cycle(*_: Any, **kwargs: Any) -> int:
 async def pool_rejected(*_: Any, **kwargs: Any) -> int:
     """The upgrade pass wrote its own error row and the cycle returned."""
     await _write("error", cycle_id=kwargs["cycle_id"], message=POOL_REJECTED)
+    return 0
+
+
+async def failed_then_skipped(*_: Any, **kwargs: Any) -> int:
+    """The missing pass read its list; one search failed, then the next item was skipped."""
+    _mark(kwargs, reached=True, pass_ran=True)
+    await _write("error", cycle_id=kwargs["cycle_id"], message=SEARCH_FAILED)
+    await _write("skipped", cycle_id=kwargs["cycle_id"], message=HOURLY_CAP)
     return 0
 
 
@@ -346,6 +362,69 @@ async def test_a_real_cycle_needs_a_pass_to_close_an_earlier_error(seeded_instan
 
     await sup._run_search_cycle(make_instance(instance_id=1), cycle_trigger="scheduled")
     assert await _messages() == [("error", REJECTED), ("info", HEALTHY)]
+
+
+@pytest.mark.asyncio()
+async def test_a_cycle_that_logged_a_failed_search_closes_no_earlier_error(
+    seeded_instances: None,
+) -> None:
+    """A failed search is no clean pass, even when a later row of the cycle is newest.
+
+    That newer skip row still clears both status surfaces, which read the newest row.
+    """
+    await _loop(Supervisor(master_key=MASTER_KEY), [rejected, failed_then_skipped])
+
+    assert await _messages() == [
+        ("error", REJECTED),
+        ("error", SEARCH_FAILED),
+        ("skipped", HOURLY_CAP),
+    ]
+    assert await _failing_on(settings=False, dashboard=False)
+
+
+@pytest.mark.asyncio()
+async def test_a_failed_search_over_an_outage_closes_it_plainly(seeded_instances: None) -> None:
+    """The cycle's own rows are newer than the 401 the outage covered, so none is carried."""
+    await _loop(Supervisor(master_key=MASTER_KEY), [rejected, unreachable, failed_then_skipped])
+
+    assert await _messages() == [
+        ("error", REJECTED),
+        ("error", OUTAGE),
+        ("error", SEARCH_FAILED),
+        ("skipped", HOURLY_CAP),
+        ("info", REACHABLE),
+    ]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_real_cycle_with_a_failed_search_keeps_an_earlier_error(
+    seeded_instances: None,
+) -> None:
+    """The real search loop: the first search fails and the next one goes through."""
+    second = {**_EPISODE_RECORD, "id": 102, "seriesId": 56, "episodeNumber": 2}
+    respx.get(f"{SONARR_URL}/api/v3/wanted/missing").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "page": 1,
+                "pageSize": 10,
+                "totalRecords": 2,
+                "records": [_EPISODE_RECORD, second],
+            },
+        )
+    )
+    respx.post(f"{SONARR_URL}/api/v3/command").mock(
+        side_effect=[httpx.Response(500), httpx.Response(201, json=_COMMAND_RESP)]
+    )
+    await _write("error", cycle_id=None, message=REJECTED)
+
+    with patch("houndarr.engine.search_loop._INTER_SEARCH_DELAY_SECONDS", 0):
+        await Supervisor(master_key=MASTER_KEY)._run_search_cycle(
+            make_instance(instance_id=1, batch_size=1), cycle_trigger="scheduled"
+        )
+
+    assert [action for action, _ in await _messages()] == ["error", "error", "searched"]
 
 
 async def _close_by_backpressure(sup: Supervisor) -> None:

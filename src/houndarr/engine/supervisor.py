@@ -31,6 +31,7 @@ from houndarr.repositories.search_log import (
     NewestLogRow,
     fetch_newest_log_row,
     fetch_newest_log_row_under_errors,
+    has_error_for_cycle,
 )
 from houndarr.services.cooldown_reconcile import reconcile_cooldowns
 from houndarr.services.instances import (
@@ -483,11 +484,12 @@ class Supervisor:
           unless the newest row already is one.
         - Failed: the cycle's error row stays newest.
         - Reached the *arr after an error: one closing row after the
-          cycle's own rows, which clears the card even on an empty
-          backlog where a healthy cycle writes nothing else.  When an
-          outage ends on a cycle that neither ran its passes cleanly nor
-          wrote rows over it, the closing row is an error that carries
-          forward the error the outage covered.
+          cycle's own rows, written when the cycle ran its passes cleanly
+          and on any cycle that ends an outage.  It clears the card even
+          on an empty backlog where a healthy cycle writes nothing else.
+          When an outage ends on a cycle that neither ran its passes
+          cleanly nor wrote rows over it, the closing row is an error that
+          carries forward the error the outage covered.
 
         Records the cycle-end wallclock in ``_last_cycle_end`` regardless
         of cycle outcome so the dashboard countdown anchors on a signal
@@ -581,14 +583,15 @@ class Supervisor:
         A cycle can end on its own error row (an upgrade list the *arr
         refused, a failed dispatch) without raising; that leaves the
         instance failing.  Only a cycle that reached the *arr may close an
-        earlier error, and only one in which a pass ran, cleanly, may close
-        a failure other than an outage: a deferred upgrade list, a
-        backpressure skip or a cycle that ran no pass (a queue status read
-        with every pass off) proves the *arr answers, not that the failure
-        is fixed.  That holds for an error an outage row covered too,
-        unless the cycle wrote rows over the outage row: those are newer
-        than the covered error.  A deferred cycle that nothing answered
-        during an outage stays ``unreachable``.
+        earlier error, and only one in which a pass ran cleanly may close
+        a failure other than an outage.  A deferred upgrade list, a
+        backpressure skip, a cycle that ran no pass (a queue status read
+        with every pass off) and a cycle that logged a failed search each
+        prove the *arr answers, not that the failure is fixed.  That holds
+        for an error an outage row covered too, unless the cycle wrote rows
+        over the outage row: those are newer than the covered error.  A
+        deferred cycle that nothing answered during an outage stays
+        ``unreachable``.
         """
         outcome = CycleOutcome.deferred if report.upgrade_deferred else CycleOutcome.ok
         try:
@@ -608,7 +611,12 @@ class Supervisor:
             return CycleOutcome.unreachable
         if not report.reached or before is None or before.action != error:
             return outcome
-        clean = outcome is CycleOutcome.ok and report.pass_ran and not report.passes_skipped
+        clean = (
+            outcome is CycleOutcome.ok
+            and report.pass_ran
+            and not report.passes_skipped
+            and not await self._cycle_logged_error(instance, cycle_id)
+        )
         if _is_unreachable(before):
             await self._close_outage(
                 instance,
@@ -669,6 +677,18 @@ class Supervisor:
                 exc_info=True,
             )
             return _UNREADABLE_ROW
+
+    async def _cycle_logged_error(self, instance: Instance, cycle_id: str) -> bool:
+        """Return whether the cycle wrote an error row, or ``True`` when that cannot be read."""
+        try:
+            return await has_error_for_cycle(cycle_id)
+        except _DB_ERRORS:
+            logger.warning(
+                "Supervisor: could not read the search_log rows of %r's cycle",
+                instance.core.name,
+                exc_info=True,
+            )
+            return True
 
     async def _newest_row(self, instance: Instance) -> NewestLogRow | None:
         """Return *instance*'s newest log row, or ``None`` when it cannot be read."""

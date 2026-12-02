@@ -131,7 +131,7 @@ def _refusal(name: str, value: object) -> str:
 
 @pytest.mark.parametrize("name", sorted(_INPUTS))
 def test_a_refused_number_names_the_field_as_the_form_labels_it(name: str) -> None:
-    """The refusal shows next to the field in the dialog, so it uses that field's label (#944)."""
+    """The refusal shows in the dialog's status line, so it names the field by its label (#944)."""
     label = _FORM.labels[str(_INPUTS[name]["id"])]
     message = _refusal(name, int(str(_INPUTS[name]["min"])) - 1)
     assert message.startswith(f"{label} must be "), message

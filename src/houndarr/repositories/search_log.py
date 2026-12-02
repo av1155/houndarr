@@ -260,6 +260,21 @@ async def has_rows_for_cycle(cycle_id: str) -> bool:
     return row is not None
 
 
+async def has_error_for_cycle(cycle_id: str) -> bool:
+    """Return whether any ``error`` row was written for *cycle_id*.
+
+    A failed search does not end its pass, so a later row of the same
+    cycle can be newer than the error.  Rides ``idx_search_log_cycle``.
+    """
+    async with get_db() as db:
+        async with db.execute(
+            "SELECT 1 FROM search_log WHERE cycle_id = ? AND action = 'error' LIMIT 1",
+            (cycle_id,),
+        ) as cur:
+            row = await cur.fetchone()
+    return row is not None
+
+
 async def fetch_latest_missing_reason(
     instance_id: int,
     item_id: int,

@@ -69,12 +69,13 @@ overrides:
   # supersedes the earlier GHSA-mx8g-39q3-5c79 <5.2.5 floor.
   # Transitive via @docusaurus/core; only active during `pnpm start`.
   webpack-dev-server: ">=5.2.6 <6"
-  # CVE-2026-48779 (GHSA-96hv-2xvq-fx4p): ws >=8.0.0 <8.21.0 allows a
-  # memory-exhaustion DoS from a flood of tiny WebSocket fragments;
-  # supersedes the earlier CVE-2026-45736 <8.20.1 floor. Transitive
-  # via @docusaurus/core > webpack-dev-server and
-  # webpack-bundle-analyzer.
-  ws: ">=8.21.0"
+  # GHSA-37g9-w4hg-h9qr (CVE-2026-140009): ws >=8.0.0 <8.23.0 allows a
+  # memory-exhaustion DoS through unbounded automatic pong responses;
+  # fixed in 8.23.0. Supersedes the earlier >=8.21.0 floor for
+  # CVE-2026-48779 (GHSA-96hv-2xvq-fx4p, a flood of tiny WebSocket
+  # fragments). Transitive via @docusaurus/core > webpack-dev-server
+  # and webpack-bundle-analyzer.
+  ws: ">=8.23.0"
   # GHSA-pqg4-j6r4-53mv (CVE-2026-102422): shell-quote <1.11.0 lets a
   # line terminator inside a token through quote(), enabling command
   # injection when the output is handed to a shell; fixed in 1.11.0.

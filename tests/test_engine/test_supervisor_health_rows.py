@@ -154,6 +154,13 @@ async def failed_then_skipped(*_: Any, **kwargs: Any) -> int:
     return 0
 
 
+async def skipped_only(*_: Any, **kwargs: Any) -> int:
+    """The missing pass read its list and every item it reached was over the hourly cap."""
+    _mark(kwargs, reached=True, pass_ran=True)
+    await _write("skipped", cycle_id=kwargs["cycle_id"], message=HOURLY_CAP)
+    return 0
+
+
 async def _messages() -> list[tuple[str, str | None]]:
     return [(r["action"], r["message"]) for r in await get_log_rows()]
 
@@ -383,6 +390,35 @@ async def test_a_cycle_that_logged_a_failed_search_closes_no_earlier_error(
 
 
 @pytest.mark.asyncio()
+@pytest.mark.parametrize("step", [searched, skipped_only], ids=["searched", "skipped"])
+async def test_a_clean_cycle_that_writes_rows_closes_an_earlier_error(
+    seeded_instances: None, step: Step
+) -> None:
+    """Only an error row of the cycle holds the close back, not its other rows."""
+    await _loop(Supervisor(master_key=MASTER_KEY), [rejected, step])
+
+    assert (await _messages())[-1] == ("info", HEALTHY)
+
+
+@pytest.mark.asyncio()
+async def test_an_unreadable_cycle_log_closes_no_earlier_error(seeded_instances: None) -> None:
+    """When the cycle's own rows cannot be read, the cycle does not count as clean."""
+    broken = AsyncMock(side_effect=sqlite3.OperationalError("database is locked"))
+    sup = Supervisor(master_key=MASTER_KEY)
+    with patch.object(supervisor_module, "has_error_for_cycle", broken):
+        for step in (rejected, quiet, pool_rejected, unreachable, quiet):
+            await _cycle(sup, step)
+
+    assert broken.await_count == 2
+    assert await _messages() == [
+        ("error", REJECTED),
+        ("error", POOL_REJECTED),
+        ("error", OUTAGE),
+        ("error", STILL_FAILING),
+    ]
+
+
+@pytest.mark.asyncio()
 async def test_a_failed_search_over_an_outage_closes_it_plainly(seeded_instances: None) -> None:
     """The cycle's own rows are newer than the 401 the outage covered, so none is carried."""
     await _loop(Supervisor(master_key=MASTER_KEY), [rejected, unreachable, failed_then_skipped])
@@ -398,7 +434,7 @@ async def test_a_failed_search_over_an_outage_closes_it_plainly(seeded_instances
 
 @pytest.mark.asyncio()
 @respx.mock
-async def test_a_real_cycle_with_a_failed_search_keeps_an_earlier_error(
+async def test_a_real_cycle_with_a_failed_search_writes_no_healthy_row(
     seeded_instances: None,
 ) -> None:
     """The real search loop: the first search fails and the next one goes through."""

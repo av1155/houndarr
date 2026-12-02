@@ -16,7 +16,8 @@ not sure.
 Symptoms: an `error` row reading `Could not reach <url>` in the
 Logs page, and the instance marked offline on the dashboard.
 Houndarr logs that row once per outage and retries every 30
-seconds; an `is reachable again` row follows once the *arr answers.
+seconds; an `is reachable again` row follows once the *arr answers,
+unless the cycle that reaches it ends on an error such as HTTP 401.
 If the instance was already failing before the outage and Houndarr
 reconnects without searching (a full download queue, a closed search
 window), that row is an `error` ending in
@@ -106,9 +107,9 @@ Common causes:
   back and Houndarr restarts. See
   [Backup and Restore](/docs/guides/backup-and-restore#what-happens-when-the-master-key-is-lost).
 
-An error that repeats every cycle needs fixing. Once a cycle's search
-passes run cleanly again after any error but `Could not reach` or
-`API key cannot be decrypted`, Houndarr logs `'<name>' is healthy again`
+An error that repeats every cycle needs fixing. While the dashboard
+shows any error but `Could not reach` or `API key cannot be decrypted`,
+a cycle whose search passes run cleanly logs `'<name>' is healthy again`
 and the dashboard clears the instance. When the key can be read again,
 Houndarr logs `'<name>' API key can be decrypted again` instead.
 

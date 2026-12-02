@@ -1539,7 +1539,7 @@ async def _run_upgrade_pass(
             instead of dispatched.  ``None`` disables the check.
         report: The cycle's :class:`CycleReport`; marked reached and
             ``pass_ran`` once the upgrade list is read, or deferred when it
-            could not be.
+            could not be read for a reason expected to pass.
 
     Returns:
         Count of items searched in this upgrade pass.

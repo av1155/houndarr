@@ -684,7 +684,7 @@ class Supervisor:
             return await has_error_for_cycle(cycle_id)
         except _DB_ERRORS:
             logger.warning(
-                "Supervisor: could not read the search_log rows of %r's cycle",
+                "Supervisor: could not read the search_log rows of the cycle for %r",
                 instance.core.name,
                 exc_info=True,
             )

@@ -155,7 +155,7 @@ async def test_outside_window_keeps_an_open_error_newest(
         item_type=None,
         action="error",
         cycle_trigger="scheduled",
-        message="get_tags: HTTP 401 from /api/v3/tag",
+        message="tag list: HTTP 401 from /api/v3/tag",
     )
 
     count = await run_instance_search(inst, MASTER_KEY)

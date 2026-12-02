@@ -45,15 +45,15 @@ class TestValidateCutoffControls:
 
     def test_batch_size_below_one_rejected(self) -> None:
         msg = validate_cutoff_controls(0, 0, 0)
-        assert msg == "Cutoff batch size must be at least 1."
+        assert msg == "Cutoff Batch must be at least 1."
 
     def test_cooldown_days_negative_rejected(self) -> None:
         msg = validate_cutoff_controls(1, -1, 0)
-        assert msg == "Cutoff cooldown days must be 0 or greater."
+        assert msg == "Cutoff Cooldown must be 0 or greater."
 
     def test_hourly_cap_negative_rejected(self) -> None:
         msg = validate_cutoff_controls(1, 0, -1)
-        assert msg == "Cutoff hourly cap must be 0 or greater."
+        assert msg == "Cutoff Cap must be 0 or greater."
 
     def test_upper_limits_accepted(self) -> None:
         assert validate_cutoff_controls(250, 3650, 10000) is None
@@ -61,9 +61,9 @@ class TestValidateCutoffControls:
     @pytest.mark.parametrize(
         ("args", "expected"),
         [
-            ((251, 0, 0), "Cutoff batch size must be 250 or less."),
-            ((1, 3651, 0), "Cutoff cooldown days must be 3650 or less."),
-            ((1, 0, 10001), "Cutoff hourly cap must be 10000 or less."),
+            ((251, 0, 0), "Cutoff Batch must be 250 or less."),
+            ((1, 3651, 0), "Cutoff Cooldown must be 3650 or less."),
+            ((1, 0, 10001), "Cutoff Cap must be 10000 or less."),
         ],
     )
     def test_values_above_the_limit_rejected(
@@ -103,18 +103,18 @@ class TestValidateMissingControls:
     @pytest.mark.parametrize(
         ("field", "value", "expected"),
         [
-            ("batch_size", 0, "Batch size must be at least 1."),
-            ("batch_size", 251, "Batch size must be 250 or less."),
-            ("sleep_interval_mins", 0, "Sleep minutes must be at least 1."),
-            ("sleep_interval_mins", 525601, "Sleep minutes must be 525600 or less."),
-            ("hourly_cap", -1, "Hourly cap must be 0 or greater."),
-            ("hourly_cap", 10001, "Hourly cap must be 10000 or less."),
-            ("cooldown_days", -1, "Cooldown days must be 0 or greater."),
-            ("cooldown_days", 3651, "Cooldown days must be 3650 or less."),
-            ("post_release_grace_hrs", -1, "Post-release grace hours must be 0 or greater."),
-            ("post_release_grace_hrs", 8761, "Post-release grace hours must be 8760 or less."),
-            ("queue_limit", -1, "Queue limit must be 0 or greater."),
-            ("queue_limit", 10001, "Queue limit must be 10000 or less."),
+            ("batch_size", 0, "Batch Size must be at least 1."),
+            ("batch_size", 251, "Batch Size must be 250 or less."),
+            ("sleep_interval_mins", 0, "Sleep (minutes) must be at least 1."),
+            ("sleep_interval_mins", 525601, "Sleep (minutes) must be 525600 or less."),
+            ("hourly_cap", -1, "Hourly Cap must be 0 or greater."),
+            ("hourly_cap", 10001, "Hourly Cap must be 10000 or less."),
+            ("cooldown_days", -1, "Cooldown (days) must be 0 or greater."),
+            ("cooldown_days", 3651, "Cooldown (days) must be 3650 or less."),
+            ("post_release_grace_hrs", -1, "Post-Release Grace (hrs) must be 0 or greater."),
+            ("post_release_grace_hrs", 8761, "Post-Release Grace (hrs) must be 8760 or less."),
+            ("queue_limit", -1, "Queue Limit must be 0 or greater."),
+            ("queue_limit", 10001, "Queue Limit must be 10000 or less."),
         ],
     )
     def test_out_of_range_rejected(self, field: str, value: int, expected: str) -> None:
@@ -132,20 +132,20 @@ class TestValidateMissingHotRetryControls:
 
     def test_window_negative_rejected(self) -> None:
         msg = validate_missing_hot_retry_controls(-1, 2)
-        assert msg == "Missing hot retry window must be 0 or greater."
+        assert msg == "Hot Retry Window (hrs) must be 0 or greater."
 
     def test_interval_below_one_rejected_when_window_enabled(self) -> None:
         msg = validate_missing_hot_retry_controls(24, 0)
         assert msg == (
-            "Missing hot retry interval must be at least 1 hour when the window is enabled."
+            "Hot Retry Interval (hrs) must be at least 1 while Hot Retry Window (hrs) is above 0."
         )
 
     @pytest.mark.parametrize(
         ("args", "expected"),
         [
-            ((8761, 2), "Missing hot retry window must be 8760 or less."),
-            ((0, 8761), "Missing hot retry interval must be 8760 or less."),
-            ((0, -1), "Missing hot retry interval must be 0 or greater."),
+            ((8761, 2), "Hot Retry Window (hrs) must be 8760 or less."),
+            ((0, 8761), "Hot Retry Interval (hrs) must be 8760 or less."),
+            ((0, -1), "Hot Retry Interval (hrs) must be 0 or greater."),
         ],
     )
     def test_limits_apply_whether_or_not_the_window_is_on(
@@ -165,24 +165,24 @@ class TestValidateUpgradeControls:
 
     def test_batch_size_below_one_rejected(self) -> None:
         msg = validate_upgrade_controls(0, 7, 0, 5)
-        assert msg == "Upgrade batch size must be at least 1."
+        assert msg == "Upgrade Batch must be at least 1."
 
     def test_cooldown_below_seven_rejected(self) -> None:
         msg = validate_upgrade_controls(1, 6, 0, 5)
-        assert msg == "Upgrade cooldown days must be at least 7."
+        assert msg == "Upgrade Cooldown (days) must be at least 7."
 
     def test_hourly_cap_negative_rejected(self) -> None:
         msg = validate_upgrade_controls(1, 7, -1, 5)
-        assert msg == "Upgrade hourly cap must be 0 or greater."
+        assert msg == "Upgrade Hourly Cap must be 0 or greater."
 
     @pytest.mark.parametrize(
         ("args", "expected"),
         [
-            ((251, 7, 0, 5), "Upgrade batch size must be 250 or less."),
-            ((1, 3651, 0, 5), "Upgrade cooldown days must be 3650 or less."),
-            ((1, 7, 10001, 5), "Upgrade hourly cap must be 10000 or less."),
-            ((1, 7, 0, 0), "Upgrade series window must be at least 1."),
-            ((1, 7, 0, 101), "Upgrade series window must be 100 or less."),
+            ((251, 7, 0, 5), "Upgrade Batch must be 250 or less."),
+            ((1, 3651, 0, 5), "Upgrade Cooldown (days) must be 3650 or less."),
+            ((1, 7, 10001, 5), "Upgrade Hourly Cap must be 10000 or less."),
+            ((1, 7, 0, 0), "Upgrade Series Window (per cycle) must be at least 1."),
+            ((1, 7, 0, 101), "Upgrade Series Window (per cycle) must be 100 or less."),
         ],
     )
     def test_out_of_range_rejected(self, args: tuple[int, int, int, int], expected: str) -> None:
@@ -387,12 +387,12 @@ class TestConnectionResponses:
         assert "Verify first" in bytes(resp.body).decode("utf-8")
 
     def test_guard_response_for_a_setting_keeps_the_connection_state(self) -> None:
-        resp = connection_guard_response("Cooldown days must be 3650 or less.", connection=False)
+        resp = connection_guard_response("Cooldown (days) must be 3650 or less.", connection=False)
         assert resp.status_code == 422
         assert resp.headers.get("HX-Retarget") == "#instance-connection-status"
         assert resp.headers.get("HX-Reswap") == "innerHTML"
         assert "HX-Trigger" not in resp.headers
-        assert "Cooldown days must be 3650 or less." in bytes(resp.body).decode("utf-8")
+        assert "Cooldown (days) must be 3650 or less." in bytes(resp.body).decode("utf-8")
 
     def test_guard_response_escapes_message(self) -> None:
         resp = connection_guard_response("<b>bold</b>")

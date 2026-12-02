@@ -181,7 +181,8 @@ async def reset_all_instance_policy(
                 await supervisor.reconcile_instance(instance.core.id)
             except Exception:
                 logger.exception(
-                    "Policy reset: reconcile failed for instance id=%d", instance.core.id
+                    "Policy reset: could not start or stop the search loop for instance id=%d",
+                    instance.core.id,
                 )
     return len(instances)
 

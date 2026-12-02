@@ -32,16 +32,19 @@ scheduling behavior, not errors.
 | `in hot retry window (Nh)`            | per-item    | Missing item is inside its hot retry window, but the retry interval has not elapsed.                 |
 | `hourly limit reached (N/hr)`         | per-item    | Missing pass hit `Hourly Cap` of `N` for the current hour.                                           |
 | `cutoff hourly limit reached (N/hr)`  | per-item    | Cutoff pass hit `Cutoff Cap` of `N`.                                                                 |
-| `upgrade hourly limit reached (N/hr)` | per-item    | Upgrade pass hit `Upgrade Cap` of `N`.                                                               |
+| `upgrade hourly limit reached (N/hr)` | per-item    | Upgrade pass hit `Upgrade Hourly Cap` of `N`.                                                        |
 | `tag filter (no included tag)`        | per-item    | `Tag Filter · Include` is set and the item does not carry any matching tag.                          |
-| `tag filter (excluded tag)`           | per-item    | The item carries a tag in `Tag Filter · Exclude` or in that pass's own `Tag Exclude` field.          |
+| `tag filter (excluded tag)`           | per-item    | The item carries a tag in `Tag Filter · Exclude` or in the pass's own `Missing Tag Exclude`, `Cutoff Tag Exclude` or `Upgrade Tag Exclude` field. |
 | `already in download queue`           | per-item    | The \*arr already has this item in its download queue (downloading, importing, or delayed).          |
 | `queue backpressure (N/M)`            | cycle-level (info) | Download queue has `N` items, at or above `Queue Limit` of `M`. Entire cycle is skipped.      |
 | `outside allowed time window`         | cycle-level (info) | Current time falls outside every window defined in `Allowed Search Window`. Entire cycle is skipped. Adds `(TZ=<value> not loaded, using UTC)` when `TZ` could not be loaded. |
 
 Cycle-level gates write one `info` row rather than a `skipped` one, and
 the supervisor sleeps until the next cycle; filter by `Action = info`
-to find them. Per-item gates write one row per candidate evaluated,
+to find them. While an instance's newest row is an error, its
+`queue backpressure (N/M)`, `outside allowed time window` and
+`tag filter (unknown label)` rows are left out so they cannot cover
+that error. Per-item gates write one row per candidate evaluated,
 except where the deduplication and context-mode rules below apply.
 
 ## Release-aware retry
@@ -155,21 +158,19 @@ pass each. Every field takes comma-separated tag labels and defaults to
 empty. With all five empty the filter is a no-op and behavior matches
 earlier versions.
 
-The engine resolves labels to numeric tag IDs once per cycle by
-GET-ing each instance's `/tag` endpoint, so a tag deleted and
-re-created under the same label keeps working, while a renamed tag
-needs the field updated. Two cycle-level info rows can appear:
+The engine resolves labels against each instance's `/tag` endpoint
+once per cycle. Two cycle-level info rows can appear:
 
-- `tag filter (unknown label)` lists labels the operator typed that
-  did not resolve to any *arr tag on the current cycle. The remaining
-  labels still apply. A label that only appears in one pass's exclude
-  field is followed by that field, as in `no-upgarde (cutoff exclude)`.
-- `tag filter (fetch failed)` indicates the *arr answered the `/tag`
-  GET with an error for that cycle. Every enabled pass with labels to
-  apply is skipped, since searching it unfiltered could search items
-  you excluded, and the message names those passes. Passes without
-  labels run normally, the cycle then writes an error row, and the next
-  cycle retries the fetch.
+- `tag filter (unknown label)` carries a message, returned by
+  `/api/logs` and printed in the container log, that lists the typed
+  labels matching no *arr tag this cycle; the other labels still apply.
+  A label from a pass's own exclude field names that field, as in
+  `no-upgarde (Cutoff Tag Exclude)`.
+- `tag filter (fetch failed)` means the *arr answered the `/tag`
+  request with an error, so each enabled pass with labels sits the
+  cycle out instead of searching unfiltered. Its message names those
+  passes, passes without labels still run, the cycle then logs an
+  error, and the next cycle tries again.
 
 See [Instance Settings > Tag filter](/docs/reference/instance-settings#tag-filter)
 for the field reference and the per-app tag-source mapping.

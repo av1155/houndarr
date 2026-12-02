@@ -69,8 +69,9 @@ Houndarr still starts. It writes a new `houndarr.masterkey` and logs
 a warning naming that file and each instance whose API key it cannot
 decrypt. Instance names, URLs, types, and settings survive; only the
 API keys are lost. Those instances stop searching. An enabled one
-shows as failing on the dashboard and the Settings page, with
-`API key can't be decrypted with the current master key; enter it again in Settings`
+shows as offline on the dashboard and as `Error` on the Settings page,
+with
+`API key cannot be decrypted with the current master key; enter it again under Settings > Instances > Edit`
 on the dashboard and the Logs page. A disabled one shows the same
 error once you enable it.
 
@@ -82,7 +83,7 @@ keep the new file, since those keys are encrypted with it.
 Otherwise, re-enter the key for each instance:
 
 1. On the Settings page, click **Edit** on the instance. The dialog
-   says the stored API key can't be decrypted and leaves the
+   says the stored API key cannot be decrypted and leaves the
    **API Key** field empty.
 2. Enter the API key from your *arr instance and click
    **Test Connection**.
@@ -95,8 +96,8 @@ When `houndarr.masterkey` exists but does not hold a valid key, for
 example an empty or truncated file from a full disk or a bad copy,
 Houndarr leaves it untouched, logs a CRITICAL line naming the file,
 and exits with code 1. Restore the file from a backup, or delete it
-so Houndarr writes a new one and then re-enter every API key as
-above.
+so Houndarr writes a new one on the next start, then re-enter every
+API key as above.
 
 ## Migrating between hosts
 

@@ -48,6 +48,13 @@
 @source inline("w-[min(94vw,42rem)]");
 @source inline("w-[min(94vw,52rem)]");
 
+/* The instance dialog's connection-test status picks its color in
+   routes/settings/_helpers.py and static/js/settings.js, which the
+   templates-only Docker scan never reads (#939).
+   tests/test_gates/test_css_scan_gate.py fails on the next one. */
+@source inline("text-green-400");
+@source inline("text-red-400");
+
 /* daisyUI v5 component plugin. Runs at Tailwind build time; nothing
    ships to the browser except compiled CSS. themes: false disables
    the built-in theme set because we define our own "station" theme

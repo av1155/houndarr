@@ -38,6 +38,9 @@
 
 (function () {
   const TOAST_VISIBLE_MS = 2400;
+  const TOAST_MAX_VISIBLE_MS = 8000;
+  // Keeps a long message, such as a refusal's reason, up long enough to read.
+  const TOAST_MS_PER_CHAR = 50;
   const TOAST_LEAVE_MS = 240;
   let toastTimer = null;
   let shownToast = null;
@@ -100,6 +103,10 @@
     if (!base || !message) return;
     present(toastFor(base), message);
     if (toastTimer !== null) clearTimeout(toastTimer);
+    const visibleMs = Math.min(
+      TOAST_MAX_VISIBLE_MS,
+      Math.max(TOAST_VISIBLE_MS, message.length * TOAST_MS_PER_CHAR),
+    );
     toastTimer = window.setTimeout(function () {
       shownToast.classList.add('is-leaving');
       toastTimer = window.setTimeout(function () {
@@ -107,10 +114,26 @@
         shownToast.classList.remove('is-leaving');
         toastTimer = null;
       }, TOAST_LEAVE_MS);
-    }, TOAST_VISIBLE_MS);
+    }, visibleMs);
   }
 
   window.houndarrShowToast = showToast;
+
+  // A 409 names the state that refused the request, such as Run now's "Instance is disabled".
+  function requestFailedMessage(xhr) {
+    const contentType = xhr.getResponseHeader('Content-Type') || '';
+    if (xhr.status === 409 && contentType.startsWith('application/json')) {
+      try {
+        const detail = JSON.parse(xhr.responseText).detail;
+        if (typeof detail === 'string' && detail) return detail;
+      } catch {
+        // Not the JSON body our routes send: fall back to the generic message.
+      }
+    }
+    return 'Request failed (HTTP ' + xhr.status + '). Reload the page and try again.';
+  }
+
+  window.houndarrRequestFailedMessage = requestFailedMessage;
 
   document.body.addEventListener('houndarr-toast', function (evt) {
     const payload = evt.detail;
@@ -136,7 +159,7 @@
       detail.shouldSwap = true;
       return;
     }
-    showToast('Request failed (HTTP ' + detail.xhr.status + '). Reload the page and try again.');
+    showToast(requestFailedMessage(detail.xhr));
   });
 
   document.body.addEventListener('htmx:sendError', function (evt) {

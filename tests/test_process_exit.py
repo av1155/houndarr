@@ -681,6 +681,9 @@ def test_cli_starts_when_the_master_key_was_lost(tmp_path: Path) -> None:
     assert "cannot be decrypted with" in output
     assert str(tmp_path / "houndarr.masterkey") in output
     assert (tmp_path / "houndarr.masterkey").is_file()
+    generated = f"No master key file at {tmp_path / 'houndarr.masterkey'}; generated a new one"
+    assert output.count(generated) == 1
+    assert output.index(generated) < output.index("Master key loaded from")
 
 
 def test_cli_ends_quietly_on_a_second_ctrl_c(tmp_path: Path) -> None:

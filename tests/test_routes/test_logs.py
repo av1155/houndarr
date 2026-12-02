@@ -9,6 +9,7 @@ from collections.abc import AsyncGenerator
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
+from markupsafe import escape
 
 from houndarr.clients._wire_models import SystemStatus
 from houndarr.clients.base import ArrClient
@@ -1151,14 +1152,20 @@ def test_logs_page_accepts_instance_id_query_param(app: TestClient) -> None:
     assert b'value="error" selected' in body
 
 
-async def _insert_system_error(instance_id: int, message: str) -> None:
+async def _insert_system_row(instance_id: int, action: str, message: str) -> None:
     async with get_db() as conn:
         await conn.execute(
             "INSERT INTO search_log (instance_id, cycle_trigger, action, message)"
-            " VALUES (?, 'system', 'error', ?)",
-            (instance_id, message),
+            " VALUES (?, 'system', ?, ?)",
+            (instance_id, action, message),
         )
         await conn.commit()
+
+
+def _card_containing(html: str, text: str) -> str:
+    cards = [card for card in html.split('<article class="cycle')[1:] if text in card]
+    assert len(cards) == 1, cards
+    return cards[0]
 
 
 def test_logs_page_shows_a_system_error_row_when_hide_system_is_off(app: TestClient) -> None:
@@ -1166,7 +1173,7 @@ def test_logs_page_shows_a_system_error_row_when_hide_system_is_off(app: TestCli
     _login(app)
     app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
     message = "is reachable again, but its last error has not been rechecked yet: HTTP 401"
-    asyncio.run(_insert_system_error(1, message))
+    asyncio.run(_insert_system_row(1, "error", message))
 
     default = app.get("/logs?instance_id=1&action=error")
     linked = app.get("/logs?instance_id=1&action=error&hide_system=false")
@@ -1176,6 +1183,28 @@ def test_logs_page_shows_a_system_error_row_when_hide_system_is_off(app: TestCli
     hide_system = re.search(r'<input\s+id="filter-hide-system"[^>]*>', linked.text)
     assert hide_system is not None
     assert "checked" not in hide_system.group(0)
+
+
+def test_logs_page_opens_a_lone_system_error_as_an_error_card(app: TestClient) -> None:
+    """A system row has no cycle counts, so its own error marks the card (#943)."""
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    error = "upgrade pool fetch failed: HTTP 500 from /api/v3/series"
+    info = "'Sonarr Test' is healthy again"
+    asyncio.run(_insert_system_row(1, "error", error))
+    asyncio.run(_insert_system_row(1, "info", info))
+
+    body = app.get("/logs?hide_system=false").text
+
+    error_card = _card_containing(body, error)
+    assert 'data-outcome="error"' in error_card
+    assert 'data-expanded="true"' in error_card
+    assert 'outcome-pill__n">1</span> error</span>' in error_card
+    assert "outcome-pill--info" not in error_card
+    info_card = _card_containing(body, str(escape(info)))
+    assert 'data-outcome="info"' in info_card
+    assert 'data-expanded="false"' in info_card
+    assert 'outcome-pill--info">system</span>' in info_card
 
 
 def test_logs_page_unknown_filter_falls_back_to_unfiltered(app: TestClient) -> None:

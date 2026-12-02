@@ -126,8 +126,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # request lands (issue #586).
     set_db_path(str(settings.db_path))
     # Everything below runs under the finally: one open connection keeps the
-    # process alive after a failed startup, and a second Ctrl-C cancels the
-    # lifespan at the yield without running the shutdown.
+    # process alive after a failed startup.
     try:
         await init_db_schema()
 

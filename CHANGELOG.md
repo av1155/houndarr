@@ -87,8 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `Test Connection` result in the instance dialog reads green or red in the Docker image instead of the default text color. (#939)
 - A start without `houndarr.masterkey` logs `No master key file at <path>; generated a new one` before `Master key loaded from <path>`. (#940)
 - `Run now` refused for a disabled instance or an API key that cannot be decrypted shows that reason in a toast instead of `Request failed (HTTP 409)`. (#941)
-- A second Ctrl-C while Houndarr shuts down logs `Houndarr shutting down` instead of an ERROR traceback. (#942)
+- A second Ctrl-C while Houndarr shuts down logs `Houndarr shutting down` instead of an ERROR traceback; only a request it cuts off still logs one. (#942)
 - The dashboard's `View logs` link and error pill open the Logs page with `Hide system` off, so an error from the snapshot refresh shows. (#943)
+- A lone system error row on the Logs page, such as a failed snapshot refresh, shows expanded with a `1 error` pill instead of collapsed as `system`. (#943)
 
 ### Security
 

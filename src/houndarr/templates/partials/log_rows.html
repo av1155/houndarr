@@ -144,9 +144,15 @@
 {%- macro _render_cycle(cycle_id, group, accents) -%}
 {%- set first = group[0] -%}
 {%- set last = group[-1] -%}
+{%- set is_system = cycle_id is none -%}
 {%- set searched_count = first.cycle_searched_count or 0 -%}
 {%- set skipped_count = first.cycle_skipped_count or 0 -%}
+{#- Cycleless rows carry no cycle counts, so their own error rows count instead. -#}
+{%- if is_system -%}
+{%- set error_count = group | selectattr('action', 'equalto', 'error') | list | length -%}
+{%- else -%}
 {%- set error_count = first.cycle_error_count or 0 -%}
+{%- endif -%}
 {%- if error_count > 0 -%}
 {%- set outcome = 'error' -%}
 {%- elif searched_count > 0 -%}
@@ -158,7 +164,6 @@
 {%- endif -%}
 {%- set instance_name = first.instance_name -%}
 {%- set slug = accents.get(instance_name, '') -%}
-{%- set is_system = cycle_id is none -%}
 {%- set is_skip_only = outcome == 'skip-only' -%}
 {%- set skip_reasons = namespace(cooldown=0, unreleased=0, hot_retry=0, grace_hold=0, capped=0, queued=0, other=0, total=0) -%}
 {%- set skip_only_label = 'skipped' -%}
@@ -181,9 +186,18 @@
 {%- endif -%}
 {%- endif -%}
 {%- endif -%}
-{%- set trigger_label = 'run now' if first.cycle_trigger == 'run_now' else (first.cycle_trigger or 'scheduled') -%}
+{#- A cycleless row with no trigger came from no cycle, so it names none. -#}
+{%- if first.cycle_trigger == 'run_now' -%}
+{%- set trigger_label = 'run now' -%}
+{%- elif first.cycle_trigger -%}
+{%- set trigger_label = first.cycle_trigger -%}
+{%- elif is_system -%}
+{%- set trigger_label = '' -%}
+{%- else -%}
+{%- set trigger_label = 'scheduled' -%}
+{%- endif -%}
 {%- set started_at = last.timestamp -%}
-{%- set default_expanded = not (is_skip_only or is_system) -%}
+{%- set default_expanded = not (is_skip_only or (is_system and error_count == 0)) -%}
 <article class="cycle{% if is_skip_only %} cycle--skip-only{% endif %}{% if is_system %} cycle--system{% endif %}"
          data-cycle-id="{{ cycle_id or '' }}"
          data-cycle-trigger="{{ first.cycle_trigger or '' }}"
@@ -201,8 +215,10 @@
       <span class="cycle__instance"><span class="cycle__instance-dot" aria-hidden="true"></span>{{ instance_name }}</span>
       <div class="cycle__meta">
         <span class="cycle__meta-ts" data-ts="{{ started_at or '' }}">{{ started_at[:19].replace('T', ' ') if started_at else '-' }}</span>
+        {%- if trigger_label %}
         <span class="cycle__meta-sep" aria-hidden="true">·</span>
         <span class="cycle__trigger">{{ trigger_label }}</span>
+        {%- endif %}
       </div>
     </div>
     <span></span>

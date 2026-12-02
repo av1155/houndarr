@@ -16,12 +16,16 @@ not sure.
 Symptoms: an `error` row reading `Could not reach <url>` in the
 Logs page, and the instance marked offline on the dashboard.
 Houndarr logs that row once per outage and retries every 30
-seconds; an `is reachable again` row follows once the *arr answers.
+seconds; an `is reachable again` row follows once the *arr answers,
+unless the cycle that reaches it ends on an error such as HTTP 401.
 If the instance was already failing before the outage and Houndarr
 reconnects without searching (a full download queue, a closed search
 window), that row is an `error` ending in
-`its last error is not rechecked yet: <error>`, so the instance keeps
-showing that error until its next search.
+`its last error has not been rechecked yet: <error>`, so the instance
+keeps showing that error until its next search. When the 10-minute
+snapshot refresh writes either row, as it does while the search window
+is closed, it is a `system` row. The dashboard's error links open the
+Logs page with **Hide system** off; otherwise untick it to see the row.
 
 Checks:
 
@@ -93,25 +97,42 @@ Common causes:
 - HTTP 404: the item was removed from the instance between the
   time Houndarr read the wanted list and the time it issued the
   search. Occasional 404s are harmless. A repeating
-  `upgrade pool fetch failed: HTTP 404` points at a wrong URL base
-  instead.
+  `upgrade pool fetch failed: HTTP 404 from <path>` points at a wrong
+  instance URL instead, such as one missing the *arr's own URL base.
 - `Could not reach <url>`: the instance is unreachable. See the
   first section above.
-- `API key can't be decrypted with the current master key; enter it again in Settings`:
+- `API key cannot be decrypted with the current master key; enter it again under Settings > Instances > Edit`:
   `houndarr.masterkey` was lost or replaced, so the instance does not
-  search until its key is entered again. See
+  search until its key is entered again, or the original key file is
+  back and Houndarr restarts. See
   [Backup and Restore](/docs/guides/backup-and-restore#what-happens-when-the-master-key-is-lost).
 
-An error that repeats every cycle needs fixing; a single 404 does
-not. Once a cycle runs cleanly again, Houndarr logs
-`'<name>' is healthy again` and the dashboard clears the instance.
+An error that repeats every cycle needs fixing. While the dashboard
+shows any error but `Could not reach` or `API key cannot be decrypted`,
+a cycle whose search passes run cleanly logs `'<name>' is healthy again`
+and the dashboard clears the instance. When the key can be read again,
+Houndarr logs `'<name>' API key can be decrypted again` instead.
 
 ## Houndarr exits right after it starts
 
-Check the container log for a CRITICAL line. One that names
-`houndarr.masterkey` means the file exists but holds no valid key;
-Houndarr exits with code 1 instead of replacing it. See
-[Backup and Restore](/docs/guides/backup-and-restore#a-damaged-master-key-file).
+Check the end of the container log:
+
+- A CRITICAL line that names `houndarr.masterkey` means the file
+  exists but holds no valid key. Houndarr exits with code 1 instead of
+  replacing it. See
+  [Backup and Restore](/docs/guides/backup-and-restore#a-damaged-master-key-file).
+- A CRITICAL `Configuration error:` line names the setting to fix, such
+  as `HOUNDARR_URL_BASE` or `HOUNDARR_TRUSTED_PROXIES`. Houndarr exits
+  with code 1.
+- `Error: Invalid value for '--log-level'`, or for another option,
+  means an env var such as `HOUNDARR_LOG_LEVEL` holds a value Houndarr
+  does not accept. Houndarr exits with code 2.
+- A traceback that ends in `file is not a database` means `houndarr.db`
+  is not a SQLite database, for example after a bad restore. Houndarr
+  exits with code 1.
+- `Application startup failed. Exiting.` means a later startup step
+  failed; the traceback above it names the step. Houndarr exits with
+  code 3.
 
 ## Dashboard shows "next patrol" but nothing happens
 

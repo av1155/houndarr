@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import stat
 from pathlib import Path
 
@@ -100,6 +101,50 @@ def test_ensure_master_key_removes_a_short_write(
         ensure_master_key(tmp_path)
 
     assert not (tmp_path / "houndarr.masterkey").exists()
+
+
+_GENERATED = "No master key file at {}; generated a new one"
+
+
+def _crypto_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "houndarr.crypto"]
+
+
+def test_ensure_master_key_logs_a_generated_key_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="houndarr.crypto")
+
+    ensure_master_key(tmp_path)
+    ensure_master_key(tmp_path)
+
+    assert _crypto_messages(caplog) == [_GENERATED.format(tmp_path / "houndarr.masterkey")]
+
+
+def test_ensure_master_key_logs_nothing_for_an_existing_key(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "houndarr.masterkey").write_bytes(Fernet.generate_key())
+    caplog.set_level(logging.INFO, logger="houndarr.crypto")
+
+    ensure_master_key(tmp_path)
+
+    assert _crypto_messages(caplog) == []
+
+
+def test_ensure_master_key_logs_nothing_when_the_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def failing_write(fd: int, data: bytes) -> int:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(crypto_module.os, "write", failing_write)
+    caplog.set_level(logging.INFO, logger="houndarr.crypto")
+
+    with pytest.raises(OSError, match="No space left"):
+        ensure_master_key(tmp_path)
+
+    assert _crypto_messages(caplog) == []
 
 
 def test_ensure_master_key_str_path(tmp_path: Path) -> None:

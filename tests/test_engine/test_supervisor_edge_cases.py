@@ -323,6 +323,7 @@ async def test_connection_recovery_logs_info(seeded_instances: None) -> None:
         if call_count == 1:
             raise httpx.TransportError("Connection refused")
         report.reached = True
+        report.pass_ran = True
         return 0
 
     cycle = 0

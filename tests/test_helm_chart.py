@@ -232,6 +232,7 @@ def test_malformed_url_base_fails_with_houndarrs_message(url_base: str) -> None:
     "url_base", ["/apis", "/houndarr/api", "/houndarr", "houndarr/", "/", "/my-app_v1.2~x"]
 )
 def test_unreserved_url_base_renders_unchanged(url_base: str) -> None:
+    assert _url_base_error(_parse_url_base(url_base)) is None
     env = _container_env("--set-string", f"env.urlBase={url_base}")
     assert env["HOUNDARR_URL_BASE"] == url_base
 

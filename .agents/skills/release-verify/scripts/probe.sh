@@ -17,7 +17,8 @@ esac
 log="$RV_ART/logs/probe-$name-$(date -u +%H%M%S).log"
 .venv/bin/python "$@" > "$log" 2>&1
 rc=$?
-echo "probe $name exit $rc ($log), last lines:"
-tail -12 "$log" | sed 's/^/      /'
+echo "probe $name exit $rc ($log), the pass rule's lines (or the last 12 when none match):"
+{ grep -E '^===|eligible=|verdict:|  ok  |NO DISPATCH|FAIL|item-level|model:' "$log" || tail -12 "$log"; } \
+  | sed 's/^/      /'
 echo "probe-$name: $([ "$rc" -eq 0 ] && echo "REVIEW (judge the figures by quick.md)" || echo "FAIL (exit $rc)")"
 exit "$rc"

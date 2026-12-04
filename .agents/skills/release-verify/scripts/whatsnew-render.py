@@ -7,13 +7,15 @@ Run inside the image, with no network:
 so the next release's block renders before the bump. The modal HTML goes to stdout and the
 summary to stderr; the last stderr line reads
     RESULT releases=<n> bullets=<n> li=<n> rendered_with_backslash=<n>
-where rendered_with_backslash counts bullets whose rendered HTML keeps a backslash outside
-inline code (a backslash inside a code span is literal and correct).
+where rendered_with_backslash counts bullets whose rendered text, outside inline code, keeps a
+backslash before ASCII punctuation: an escape the parser left. A backslash inside a code span,
+or before a letter or a space (a Windows path, an escaped backslash so followed), is correct.
 """
 
 import datetime
 import re
 import sys
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -24,6 +26,8 @@ from houndarr.services import changelog as svc
 
 BS = "\\"
 CODE_SPAN = re.compile(r"<code\b[^>]*>.*?</code>", re.DOTALL)
+TAG = re.compile(r"<[^>]*>")
+LEFTOVER_ESCAPE = re.compile(r"\\[!-/:-@\[-`{-~]")
 
 
 class _ListText(HTMLParser):
@@ -39,12 +43,16 @@ class _ListText(HTMLParser):
             self.items.append("")
         elif tag == "code":
             self.code += 1
+        if self.depth:
+            self.items[-1] += " "
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "li":
             self.depth -= 1
         elif tag == "code":
             self.code -= 1
+        if self.depth:
+            self.items[-1] += " "
 
     def handle_data(self, data: str) -> None:
         if self.depth and not self.code:
@@ -110,7 +118,11 @@ def main() -> int:
         raw = [b for s in rel.sections for b in s.bullets]
         bullets += len(raw)
         with_bs = [(b, str(_render_changelog_bullet(b))) for b in raw if BS in b]
-        kept = [(b, r) for b, r in with_bs if BS in CODE_SPAN.sub("", r)]
+        kept = [
+            (b, r)
+            for b, r in with_bs
+            if LEFTOVER_ESCAPE.search(unescape(TAG.sub(" ", CODE_SPAN.sub(" ", r))))
+        ]
         rendered_bs += len(kept)
         print(
             f"v{rel.version}: bullets={len(raw)} raw_with_backslash={len(with_bs)} "
@@ -124,9 +136,10 @@ def main() -> int:
     parser = _ListText()
     parser.feed(html)
     texts = [re.sub(r"\s+", " ", t).strip() for t in parser.items]
-    for t in (t for t in texts if BS in t):
-        i = t.index(BS)
-        print(f"  LI TEXT: ...{t[max(0, i - 40) : i + 30]}...", file=err)
+    for t in texts:
+        if found := LEFTOVER_ESCAPE.search(t):
+            i = found.start()
+            print(f"  LI TEXT: ...{t[max(0, i - 40) : i + 30]}...", file=err)
     print(
         f"RESULT releases={len(releases)} bullets={bullets} li={len(texts)} "
         f"rendered_with_backslash={rendered_bs}",

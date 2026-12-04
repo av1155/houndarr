@@ -6,7 +6,8 @@
 #   bash upgrade-dry.sh run       restore, snapshot, dry run twice, compare, decrypt every key
 # Needs the fixture (fixture-build.sh). About 2 minutes. Last line:
 # upgrade-dry: PASS|FAIL, where differences the rule leaves to judgement print as REVIEW.
-# Exit: 0 PASS (REVIEW items included), 1 FAIL, 2 bad usage, 3 no fixture.
+# Exit: 1 when rv.sh cannot load; 3 without the fixture (checked before the mode); 2 bad usage.
+# run: 0 PASS (REVIEW items included), 1 FAIL. predict: 0 once printed, 1 when the diff fails.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-upgrade}" || exit 1
@@ -56,9 +57,12 @@ rv_snap "$vol" "up-again-$sfx" || exit 1
 
 echo "dry run 1 ($log1), houndarr.database lines:"
 grep -E '^(INFO|WARNING|ERROR|CRITICAL) houndarr\.database' "$log1" | sed 's/^/      /'
-mig1="$(grep -c -F 'Migrated database from schema version' "$log1")"
-fin1="$(grep -c -F 'bootstrap finished' "$log1")"
-tb1="$(grep -c -E 'Traceback|^(ERROR|CRITICAL)' "$log1")"
+mig_line='Migrated database from schema version'
+fin_line='bootstrap finished'
+tb_re='Traceback|^(ERROR|CRITICAL)'
+mig1="$(grep -c -F "$mig_line" "$log1")"
+fin1="$(grep -c -F "$fin_line" "$log1")"
+tb1="$(grep -c -E "$tb_re" "$log1")"
 want_mig=$([ "$from" = "$to" ] && echo 0 || echo 1)
 judge migration-lines "$([ "$mig1" = "$want_mig" ] && [ "$fin1" = 1 ] && [ "$tb1" = 0 ] && echo OK || echo NO)" \
   "migrated x$mig1 (want $want_mig for $from -> $to), bootstrap finished x$fin1, Traceback/ERROR x$tb1"
@@ -92,12 +96,13 @@ else
   judge vs-fresh REVIEW "$(jq -c '.vs_fresh | .column_lists_differ |= map(del(.fresh, .this))' "$cmp1"); explain every difference (full lists in $cmp1)"
 fi
 
-mig2="$(grep -c -F 'Migrated database from schema version' "$log2")"
-fin2="$(grep -c -F 'bootstrap finished' "$log2")"
+mig2="$(grep -c -F "$mig_line" "$log2")"
+fin2="$(grep -c -F "$fin_line" "$log2")"
+tb2="$(grep -c -E "$tb_re" "$log2")"
 again="$(jq -n --slurpfile a "$snap/up-after-$sfx.json" --slurpfile b "$snap/up-again-$sfx.json" -f "$RV_BIN/snap-compare.jq" \
   | jq '.difference_count')"
-judge second-run "$([ "$mig2" = 0 ] && [ "$fin2" = 1 ] && [ "$again" = 0 ] && echo OK || echo NO)" \
-  "migrated x$mig2, bootstrap finished x$fin2, $again difference(s) from the first run's result"
+judge second-run "$([ "$mig2" = 0 ] && [ "$fin2" = 1 ] && [ "$tb2" = 0 ] && [ "$again" = 0 ] && echo OK || echo NO)" \
+  "migrated x$mig2, bootstrap finished x$fin2, Traceback/ERROR x$tb2, $again difference(s) from the first run's result"
 
 keys="$(rv_keys "$vol")"
 keys_rc=$?

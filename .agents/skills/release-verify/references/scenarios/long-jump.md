@@ -67,15 +67,17 @@ jq -n --slurpfile a "$s/lj-direct-dry-1.json" --slurpfile b "$s/lj-direct-dry-2.
   -f "$RV_BIN/snap-compare.jq" > "$l/lj-direct-compare-again.json"
 grep -E '^(INFO|WARNING|ERROR|CRITICAL) houndarr' "$l/lj-direct-dry-1.log"
 grep -cE 'Traceback|^(ERROR|CRITICAL)' "$l/lj-direct-dry-1.log"; grep -c 'bootstrap finished' "$l/lj-direct-dry-1.log"
+grep -cE 'Traceback|^(ERROR|CRITICAL)' "$l/lj-direct-dry-2.log"; grep -c 'bootstrap finished' "$l/lj-direct-dry-2.log"
+jq -c '{difference_count, seq_changed}' "$l/lj-direct-compare-again.json"
 jq -c '{integrity_after, foreign_key_check_after, orphans, seq_changed, tables, settings}' "$l/lj-direct-compare.json"
-rv_keys "$vdd"
+rv_keys "$vdd"; echo "rv_keys exit $?"
 ```
 
 Expect, judged against the code at `RV_SHA`:
 
 - Dry run 1 exits 0 with one `bootstrap finished`, 0 `Traceback`, `ERROR` or `CRITICAL` lines, exactly one `"Migrated database from schema version"` line naming the fixture's schema and `SCHEMA_VERSION`, and every other `houndarr.database` line one that step 2 predicted.
 - `lj-direct-compare.json`: `integrity_after` `["ok"]`, an empty `foreign_key_check_after`, every `orphans.after` count 0. `seq_changed` never lowers `instances` (the AUTOINCREMENT high-water mark survives a rebuild). `search_log` and `cooldowns` keep their counts (an unplanted fixture has no orphans to repair). `instance_diffs` holds only new columns at their defaults and predicted resets, and every renamed or copied value step 2 picked is kept. Every `tables`, `changed_tables`, `indexes`, `triggers` and `settings` entry, and every `vs_fresh` difference, has an explanation.
-- Dry run 2 exits 0 with one `bootstrap finished` and 0 `Traceback`, prints no migration, rebuild, reset or repair line, and `lj-direct-compare-again.json` lists no difference (`difference_count` 0).
+- Dry run 2 exits 0 with one `bootstrap finished` and 0 `Traceback`, `ERROR` or `CRITICAL` lines, prints no migration, rebuild, reset or repair line, and `lj-direct-compare-again.json` lists no difference (`difference_count` 0).
 - `rv_keys`: exit 0, every instance `ok`.
 
 Steps 4 to 9 run only when this scenario's trigger fires (see Runs).
@@ -112,7 +114,7 @@ jq -n --slurpfile a "$s/lj-hop-base.json" --slurpfile b "$s/lj-hop-dry-1.json" \
   --slurpfile fresh "$s/lj-fresh.json" -f "$RV_BIN/snap-compare.jq" > "$l/lj-hop-compare.json"
 rv_dry "$vhd" > "$l/lj-hop-dry-2.log" 2>&1; grep -cF 'Migrated database from schema version' "$l/lj-hop-dry-2.log"
 grep -E '^(INFO|WARNING|ERROR|CRITICAL) houndarr' "$l/lj-hop-dry-1.log"
-rv_keys "$vhd"
+rv_keys "$vhd"; echo "rv_keys exit $?"
 ```
 
 Expect step 3's rules, with the schema step from the previous tag's schema to `SCHEMA_VERSION` (no migration line when they are equal). A rebuild or one-time pass the previous tag already ran does not print again; each plant appears in its reset line. The second dry run prints no migration line.

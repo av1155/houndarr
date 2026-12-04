@@ -101,7 +101,7 @@ The constants below are in `src/houndarr/engine/supervisor.py`; read their value
 - `rv_mcall` goes through `docker exec`, so it works while the mock is disconnected from its network.
 - A check on items a random cycle rarely reaches passes whether or not the feature works. Make the condition cover every item the pass can reach (tag every item with `rv_tag_all`), then prove the control: after `rv_tag_clear` the next Run now sends commands.
 - The mock's seeded release dates rise with id, so a date-order check on a plain mock passes whether or not Houndarr sorts. Start the mock with `--shuffle-dates` for an order check, as engine does.
-- The upgrade-coverage probe (`tests/mock_arr/probe_upgrade_coverage.py`) seeds its mock but not the engine's random order (`random.shuffle` in `engine/search_loop.py`), so its random-order figures vary run to run: 133 to 139 of 150 across runs on main. Judge Sonarr random by quick.md's floor (128 of 150), never against an earlier run's figure, and rerun it with `probe.sh upgrade`, which keeps each sample's log.
+- The upgrade-coverage probe (`tests/mock_arr/probe_upgrade_coverage.py`) seeds its mock but not the engine's random order (`random.shuffle` in `engine/search_loop.py`), so its random-order figures vary run to run: 132 to 139 of 150 across runs on main. Judge Sonarr random by quick.md's floor (128 of 150), never against an earlier run's figure, and rerun it with `probe.sh upgrade`, which keeps each sample's log.
 
 ## Browser tools: which for what
 

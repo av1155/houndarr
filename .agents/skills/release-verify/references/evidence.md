@@ -102,4 +102,4 @@ Closing report to the user, short:
 5. The verdict, its reasons and the verdict file path. The bump stays the user's call.
 6. Cleanup: what was removed and what was kept.
 
-Debrief, last, at `$RV_ART/debrief.md`, written for whoever improves this skill: commands that needed changes (with the working form), traps hit, real timings per check and scenario, gaps no tool closed, what each check caught or only confirmed, and the expectations a scenario corrected. Changes to the skill go through their own issue and PR, never inside a verification run.
+Debrief, last, at `$RV_ART/debrief.md` (by default `~/houndarr-verify/<run>/art/debrief.md`), written for whoever improves this skill: commands that needed changes (with the working form), traps hit, real timings per check and scenario, gaps no tool closed, what each check caught or only confirmed, and the expectations a scenario corrected. Changes to the skill go through their own issue and PR, never inside a verification run.

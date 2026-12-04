@@ -32,10 +32,12 @@ def jinja_env() -> Environment:
         trim_blocks=False,
         lstrip_blocks=False,
     )
-    # Register the custom changelog_bullet filter so partials/changelog_content.html renders.
+    # Register the custom filters partials/changelog_content.html and _macros/instances.html use.
+    from houndarr.errors import redact_url_password
     from houndarr.routes.changelog import _render_changelog_bullet
 
     env.filters["changelog_bullet"] = _render_changelog_bullet
+    env.filters["redact_url_password"] = redact_url_password
     return env
 
 

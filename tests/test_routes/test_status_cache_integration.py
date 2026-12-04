@@ -242,3 +242,32 @@ async def test_run_now_schedules_deferred_reinvalidation(
         assert clear_count["n"] == 2
     finally:
         release_reinvalidation.set()
+
+
+async def _insert_error_row(instance_id: int, message: str) -> None:
+    async with get_db() as conn:
+        await conn.execute(
+            "INSERT INTO search_log (instance_id, action, message) VALUES (?, 'error', ?)",
+            (instance_id, message),
+        )
+        await conn.commit()
+
+
+@pytest.mark.asyncio()
+async def test_cached_active_error_masks_a_password_an_old_release_stored(
+    app: TestClient,
+) -> None:
+    """The cache holds the masked banner text, so a cached poll leaks nothing (#955)."""
+    _login(app)
+    iid = _create_instance(app, "Cache Sonarr C")
+    await _insert_error_row(iid, "Could not reach http://:s3cret@sonarr:8989/sonarr")
+    invalidate_dashboard_cache(cast("FastAPI", app.app).state)
+
+    first = app.get("/api/status")
+    await _insert_error_row(iid, "Could not reach http://admin:p@ss@sonarr:8989/sonarr")
+    cached = app.get("/api/status")
+
+    masked = "Could not reach http://:[secure]@sonarr:8989/sonarr"
+    for resp in (first, cached):
+        assert "s3cret" not in resp.text
+        assert resp.json()["instances"][0]["active_error"]["message"] == masked

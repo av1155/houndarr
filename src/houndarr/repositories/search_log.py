@@ -21,6 +21,7 @@ via :func:`fetch_log_rows`.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,7 +29,31 @@ from typing import Any
 import aiosqlite
 
 from houndarr.database import get_db
-from houndarr.errors import redact_url_credentials
+from houndarr.errors import redact_url_credentials, redact_url_password
+
+# The supervisor's outage rows name the instance URL in these two shapes.
+# Mirrors supervisor._UNREACHABLE_PREFIX; repositories must not import the engine.
+_OUTAGE_PREFIX = "Could not reach "
+# The leading repr()'d name is matched whole, so a URL inside the name is not taken for the URL.
+_RECOVERY_ROW = re.compile(
+    r"""(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*") \((?P<url>\w+://.*?)\) is reachable again"""
+)
+
+
+def mask_stored_text(text: str) -> str:
+    """Return a stored ``reason`` or ``message`` with every URL password masked.
+
+    Releases before insert-time masking stored the password in clear.
+    Free text cannot show where a password with a space in it ends, so
+    the instance URL in an outage row is masked as a URL first.
+    """
+    if text.startswith(_OUTAGE_PREFIX):
+        text = _OUTAGE_PREFIX + redact_url_password(text.removeprefix(_OUTAGE_PREFIX))
+    if match := _RECOVERY_ROW.match(text):
+        start, end = match.span("url")
+        text = text[:start] + redact_url_password(match["url"]) + text[end:]
+    return redact_url_credentials(text)
+
 
 # Columns the fetch query is allowed to filter on.  Declared once so the
 # dynamic WHERE builder in :func:`fetch_log_rows` stays table-driven and
@@ -82,11 +107,14 @@ async def insert_log_row(
         item_label: Human-readable label for the item, or ``None``.
         reason: Structured skip reason for ``action='skipped'`` rows.
         message: Free-form detail for ``action='error'`` / ``'info'``
-            rows.  A ``//user:password@`` credential is masked here
-            rather than at each call site, so a future writer cannot
-            reintroduce the leak; the reconnect rows interpolate
-            ``instance.core.url`` straight into this field.
+            rows.  A ``//user:password@`` credential in ``reason`` or
+            ``message`` is masked here rather than at each call site, so
+            a future writer cannot reintroduce the leak.  Free text cannot
+            show where a password with a space in it ends, so a writer
+            that pastes in the instance URL masks the URL first.
     """
+    if reason is not None:
+        reason = redact_url_credentials(reason)
     if message is not None:
         message = redact_url_credentials(message)
     async with get_db() as db:

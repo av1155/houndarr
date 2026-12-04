@@ -90,7 +90,7 @@ async def test_insert_log_row_full_row_round_trip(seeded_instances: None) -> Non
 async def test_insert_log_row_masks_a_credential_in_the_message(
     seeded_instances: None,
 ) -> None:
-    """The reconnect rows interpolate the instance URL, so the sink has to mask it."""
+    """Any writer can paste a credential URL into a message, so the sink masks it."""
     await repo.insert_log_row(
         instance_id=1,
         item_id=None,
@@ -102,6 +102,107 @@ async def test_insert_log_row_masks_a_credential_in_the_message(
     stored = (await repo.fetch_log_rows(instance_id=1))[0]["message"]
     assert "hunter2" not in stored
     assert stored == "Could not reach http://admin:[secure]@sonarr.lan:8989"
+
+
+@pytest.mark.asyncio()
+async def test_insert_log_row_masks_a_credential_in_the_reason(
+    seeded_instances: None,
+) -> None:
+    """The read path masks ``reason`` too, so the sink masks both columns."""
+    await repo.insert_log_row(
+        instance_id=1,
+        item_id=None,
+        item_type=None,
+        action="skipped",
+        reason="http://me@example.com:hunter2@sonarr.lan:8989",
+    )
+
+    stored = (await repo.fetch_log_rows(instance_id=1))[0]["reason"]
+    assert stored == "http://me@example.com:[secure]@sonarr.lan:8989"
+
+
+_UNCHANGED = [
+    "Could not reach http://sonarr:8989",
+    "'n' (http://sonarr:8989) is reachable again",
+    "upgrade pool fetch failed: HTTP 401 from /api/v3/series",
+    "Could not reach http://admin:[secure]@sonarr:8989",
+]
+# Holds both quote kinds, so repr() escapes the single quote, as {name!r} does.
+_ESCAPED_QUOTE_NAME = repr("""It's "x" (http://old)""")
+
+
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        pytest.param(
+            "Could not reach http://admin:my s3cret@sonarr:8989/sonarr",
+            "Could not reach http://admin:[secure]@sonarr:8989/sonarr",
+            id="outage-space-in-password",
+        ),
+        pytest.param(
+            "'Sonarr (4K)' (http://admin:my s3cret@sonarr:8989) is reachable again",
+            "'Sonarr (4K)' (http://admin:[secure]@sonarr:8989) is reachable again",
+            id="recovery-space-in-password-parenthesised-name",
+        ),
+        pytest.param(
+            "'Sonarr (http://old)' (http://admin:my s3cret@sonarr:8989) is reachable again",
+            "'Sonarr (http://old)' (http://admin:[secure]@sonarr:8989) is reachable again",
+            id="recovery-space-in-password-url-in-name",
+        ),
+        pytest.param(
+            '"It\'s (ftp://x)" (http://admin:my s3cret@sonarr:8989) is reachable again',
+            '"It\'s (ftp://x)" (http://admin:[secure]@sonarr:8989) is reachable again',
+            id="recovery-space-in-password-double-quoted-name",
+        ),
+        pytest.param(
+            f"{_ESCAPED_QUOTE_NAME} (http://admin:my s3cret@sonarr:8989) is reachable again",
+            f"{_ESCAPED_QUOTE_NAME} (http://admin:[secure]@sonarr:8989) is reachable again",
+            id="recovery-space-in-password-escaped-quote-in-name",
+        ),
+        pytest.param(
+            "'n' (http://admin:my s3cret@h:8989) is reachable again, but its last error "
+            "has not been rechecked yet: HTTP 401 from /api/v3/tag",
+            "'n' (http://admin:[secure]@h:8989) is reachable again, but its last error "
+            "has not been rechecked yet: HTTP 401 from /api/v3/tag",
+            id="recovery-carrying-an-error",
+        ),
+        pytest.param(
+            "Could not reach http://:s3cret@sonarr:8989",
+            "Could not reach http://:[secure]@sonarr:8989",
+            id="outage-no-username",
+        ),
+        pytest.param(
+            "Could not reach http://admin:[secure]@ss@sonarr:8989",
+            "Could not reach http://admin:[secure]@sonarr:8989",
+            id="outage-partial-mask-from-1.13.4",
+        ),
+        pytest.param(
+            "Client error '401 Unauthorized' for url 'http://me@example.com:s3cret@h/api'",
+            "Client error '401 Unauthorized' for url 'http://me@example.com:[secure]@h/api'",
+            id="free-text-at-in-username",
+        ),
+        *(pytest.param(text, text, id=f"unchanged-{i}") for i, text in enumerate(_UNCHANGED)),
+    ],
+)
+def test_mask_stored_text_masks_every_password(stored: str, shown: str) -> None:
+    assert repo.mask_stored_text(stored) == shown
+    assert repo.mask_stored_text(shown) == shown
+
+
+def test_mask_stored_text_reads_the_rows_the_supervisor_writes() -> None:
+    """An old row with the URL in clear reads back as the supervisor writes it now."""
+    from houndarr.engine import supervisor
+    from houndarr.errors import redact_url_password
+    from tests.test_engine.conftest import make_instance
+
+    instance = make_instance(url="http://admin:my s3cret@sonarr:8989")
+    outage = f"Could not reach {instance.core.url}"
+    recovery = f"{instance.core.name!r} ({instance.core.url}) is reachable again"
+
+    assert repo.mask_stored_text(outage) == (
+        f"{supervisor._UNREACHABLE_PREFIX}{redact_url_password(instance.core.url)}"
+    )
+    assert repo.mask_stored_text(recovery) == supervisor._reachable_again(instance)
 
 
 @pytest.mark.asyncio()

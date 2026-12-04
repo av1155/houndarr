@@ -9,9 +9,10 @@ caller wrote before rv_run); earlier boots' lines are skipped. Follows
 SIGINT again. api (the default) signals through the Docker API socket, which is
 faster than the CLI: the socket named by DOCKER_HOST when it is unix://, else
 /var/run/docker.sock. cli uses `docker kill -s INT`; api falls back to it when no socket
-exists. Prints UTC-stamped events, whether uvicorn had finished its graceful shutdown before
-the second SIGINT (if so it came too late: repeat on a fresh boot), and every line after the
-first SIGINT, then waits up to 60 s for the log stream to end.
+exists. Prints UTC-stamped events, whether uvicorn started its graceful shutdown anyway
+("Waiting for application shutdown." after SIGINT 1 means the second SIGINT came too late:
+repeat on a fresh boot), and every line after the first SIGINT, then waits up to 60 s for the
+log stream to end.
 
 Exit: 0 when the second SIGINT was delivered in time (API 204 or CLI exit 0) and the stream
 ended, 1 otherwise, 2 on bad arguments or a CONTAINER outside RV_PREFIX. Judge the container's
@@ -168,11 +169,11 @@ def main() -> int:
     follower.wait(timeout=10)
     for marker in SHUTDOWN_MARKERS:
         print(f"before SIGINT 2 the stream had {marker!r}: {any(marker in x for x in before)}")
-    late = found and any("Application shutdown complete." in x for x in before)
+    # uvicorn logs this line only when it starts the graceful lifespan shutdown, which it
+    # skips once a second signal has set force_exit; seeing it means SIGINT 2 came too late.
+    late = found and any("Waiting for application shutdown." in x for x in seen)
     if late:
-        print(
-            "docker-ctrlc: the graceful shutdown finished before SIGINT 2; repeat on a fresh boot"
-        )
+        print("docker-ctrlc: the graceful shutdown started before SIGINT 2; repeat on a fresh boot")
     delivered = second.startswith(("api HTTP 204", "cli rc=0 "))
     if found and not delivered:
         print("docker-ctrlc: SIGINT 2 was not delivered; repeat on a fresh boot")

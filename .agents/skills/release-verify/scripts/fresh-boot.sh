@@ -3,7 +3,8 @@
 # Usage: bash fresh-boot.sh   (port offset 0; about 1.5 minutes)
 # Checks: key lines in order, schema = SCHEMA_VERSION, one-time markers, file modes and owner,
 # uid 1000, healthy, setup 303, no Traceback/ERROR/CRITICAL beside a positive control,
-# then a clean stop. Prints PASS/FAIL per check and a last line fresh-boot: PASS|FAIL.
+# then a clean stop. Prints PASS/FAIL per check (REVIEW when the stored markers differ from the
+# code's) and a last line fresh-boot: PASS|FAIL[, N REVIEW item(s)]. Exit: 0 PASS, 1 FAIL.
 # Every wait is capped and ends early when the container stops.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
@@ -14,8 +15,13 @@ vol="$(rv_n "fresh-$sfx")"
 ctr="$vol"
 base="$(rv_url 0)"
 fails=0
-judge() {  # judge NAME OK|NO OBSERVED
-  if [ "$2" = OK ]; then echo "PASS  $1: $3"; else echo "FAIL  $1: $3"; fails=$((fails + 1)); fi
+review=0
+judge() {  # judge NAME OK|NO|REVIEW OBSERVED
+  case "$2" in
+    OK) echo "PASS  $1: $3" ;;
+    REVIEW) echo "REVIEW  $1: $3"; review=$((review + 1)) ;;
+    *) echo "FAIL  $1: $3"; fails=$((fails + 1)) ;;
+  esac
 }
 
 want_schema="$(awk -F' = ' '/^SCHEMA_VERSION = / {print $2}' "$RV_WT/src/houndarr/database.py")"
@@ -49,8 +55,11 @@ grep -n -F -e 'No instances configured' -e 'no enabled instances configured' "$l
 
 stored="$(rv_q "$ctr" "SELECT value FROM settings WHERE key = 'schema_version'" | jq -r '.[0].value')"
 judge schema-stored "$([ "$stored" = "$want_schema" ] && echo OK || echo NO)" "$stored"
-echo "      markers: $(rv_q "$ctr" "SELECT key, value FROM settings WHERE key LIKE 'v%\_complete' ESCAPE '\\'" | jq -c 'map({(.key): .value}) | add')"
-echo "      markers the code writes: $(grep -o -E "'v[0-9]+_[a-z0-9_]+_complete'" "$RV_WT/src/houndarr/database.py" | sort -u | tr '\n' ' ')"
+markers_set="$(rv_q "$ctr" "SELECT key, value FROM settings WHERE key LIKE 'v%\_complete' ESCAPE '\\'" \
+  | jq -r '.[] | select((.value | tostring) == "1") | .key' | sort -u | tr '\n' ' ')"
+markers_code="$(grep -o -E "'v[0-9]+_[a-z0-9_]+_complete'" "$RV_WT/src/houndarr/database.py" | tr -d "'" | sort -u | tr '\n' ' ')"
+judge markers "$([ -n "$markers_code" ] && [ "$markers_set" = "$markers_code" ] && echo OK || echo REVIEW)" \
+  "stored as 1: ${markers_set:-none}; written by the code: ${markers_code:-none} (on REVIEW, read the fresh-install path to tell which apply)"
 
 modes="$(docker exec "$ctr" stat -c '%a %u:%g %n' /data/houndarr.db /data/houndarr.masterkey)"
 keymode="$(printf '%s\n' "$modes" | awk '/masterkey/ {print $1, $2}')"
@@ -76,4 +85,5 @@ rv_logs "$ctr" fresh-boot
 
 echo "evidence: $log; container $ctr and volume $vol stay until cleanup"
 verdict_printed=1
-echo "fresh-boot: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")"
+echo "fresh-boot: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")$([ "$review" -gt 0 ] && echo ", $review REVIEW item(s) to judge")"
+[ "$fails" -eq 0 ] || exit 1

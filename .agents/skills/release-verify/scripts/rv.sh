@@ -152,6 +152,7 @@ rv_login() {  # rv_login BASE JAR [PASSWORD]: 303
 rv_req() {  # rv_req METHOD BASE JAR URL_PATH [curl args]: prints the status; body in $RV_BODY
   local _rv_method="$1" _rv_base="$2" _rv_jar="$3" _rv_upath="$4"
   shift 4
+  : > "$RV_BODY"
   curl -s -o "$RV_BODY" -w '%{http_code}\n' -b "$_rv_jar" -c "$_rv_jar" -X "$_rv_method" \
     -H "X-CSRF-Token: $(rv_csrf "$_rv_jar")" -H 'HX-Request: true' "$@" "${_rv_base}${_rv_upath}"
 }

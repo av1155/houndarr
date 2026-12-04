@@ -2,7 +2,8 @@
 # Quick tier: just check's five gates, with pytest's skip reasons and a JUnit report, plus the
 # probes the diff fires, run beside it. Usage: bash gates.sh [reconcile] [upgrade] [http]
 # Logs go to $RV_ART/logs/gates-*.log and, through probe.sh, probe-<name>-<HHMMSS>.log. Each probe
-# ends with probe-<name>: REVIEW (judge its figures by quick.md) or FAIL. Last line: just-check: PASS|FAIL.
+# ends with probe-<name>: REVIEW (judge its figures by quick.md) or FAIL.
+# Last line: just-check: PASS|FAIL. Exit: 0 PASS, 1 FAIL.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-gates}" || exit 1
@@ -46,3 +47,4 @@ for entry in $pids; do
   rm -f "$RV_TMP/$RV_AGENT-probe-$name.out"
 done
 echo "just-check: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")"
+[ "$fails" -eq 0 ] || exit 1

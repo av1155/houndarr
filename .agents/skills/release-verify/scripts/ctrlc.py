@@ -6,10 +6,10 @@ LOG is the file the server's stdout and stderr go to; PID is the server process,
 --dev both the reloader and the worker, since a terminal Ctrl-C reaches the whole process
 group. Sends SIGINT to every PID, polls LOG every 1 ms for uvicorn's "Shutting down" (at most
 30 s, ending early once every PID has ended), then sends SIGINT again to the PIDs still alive
-(the window is about 0.1 s). Prints UTC-stamped
-events, the log lines written before the second SIGINT, whether uvicorn had already finished
-its graceful shutdown by then (if so the second signal came too late: repeat the run), and
-waits up to 60 s for every PID to end. A zombie counts as ended: in --dev the exited worker
+(the window is about 0.1 s). Prints UTC-stamped events, the log lines written before the
+second SIGINT, whether uvicorn started its graceful shutdown anyway ("Waiting for application
+shutdown." after SIGINT 1 means the second signal came too late: repeat the run), and waits
+up to 60 s for every PID to end. A zombie counts as ended: in --dev the exited worker
 stays defunct until the reloader exits.
 
 Exit: 0 when the second SIGINT went out and every PID ended, 1 otherwise, 2 on bad arguments.
@@ -45,13 +45,16 @@ def _alive(pid: int) -> bool:
         return False
     # kill -0 succeeds on a zombie, so ask ps for the state; too slow for the 0.1 s window.
     # Fixed argv, no shell: ps from the system PATH with a numeric pid.
-    state = subprocess.run(  # noqa: S603
+    done = subprocess.run(  # noqa: S603
         ["ps", "-o", "stat=", "-p", str(pid)],  # noqa: S607
         capture_output=True,
         text=True,
         check=False,
-    ).stdout.strip()
-    return bool(state) and not state.startswith("Z")
+    )
+    state = done.stdout.strip()
+    if done.returncode != 0 or not state:
+        return _exists(pid)
+    return not state.startswith("Z")
 
 
 def _wait_for_shutdown_line(
@@ -118,15 +121,18 @@ def main() -> int:
         print("  | " + line[:160])
     for marker in SHUTDOWN_MARKERS:
         print(f"before SIGINT 2, log had {marker!r}: {marker in text}")
-    late = found and "Application shutdown complete." in text
 
     end = time.time() + 60
     while time.time() < end and any(_alive(pid) for pid in pids):
         time.sleep(0.05)
     left = [pid for pid in pids if _alive(pid)]
     _stamp(t0, f"ended: {[pid for pid in pids if pid not in left]}; still alive: {left}")
+    # uvicorn logs this line only when it starts the graceful lifespan shutdown, which it
+    # skips once a second signal has set force_exit; seeing it means SIGINT 2 came too late.
+    after = log.read_bytes()[offset:].decode(errors="replace")
+    late = found and "Waiting for application shutdown." in after
     if late:
-        print("ctrlc: the graceful shutdown finished before SIGINT 2; repeat the run")
+        print("ctrlc: the graceful shutdown started before SIGINT 2; repeat the run")
     ok = found and bool(sent) and not left and not late
     print(f"ctrlc: {'DONE' if ok else 'INCOMPLETE'}")
     return 0 if ok else 1

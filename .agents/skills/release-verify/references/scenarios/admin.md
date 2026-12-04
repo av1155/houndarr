@@ -222,7 +222,7 @@ Slow must be enabled before the run (step 3 enabled it again). Each Test Connect
 Expect:
 
 - `test-change`, for the URL, the API key and the Type: right after the change Save is disabled and `verified` is `false`; after the late result lands (HTTP 200, a passing body), the status text, Save and `verified` are as they were right after the change. The late result is dropped because the connection fields changed under it (`connectionFieldsVersion` in `static/js/settings.js`), and nothing turns Save on.
-- `cancelled-save`: no dialog after the cancel; after the late save lands, one dialog is open with the name `typed by rv` and the other instance's title. The late save closes nothing.
+- `cancelled-save`: no dialog after the cancel; after the late save lands, one dialog is open with the name `typed by rv` and the other instance's title. The late save closes nothing; count that part only when `late_save.http` is 200, since a refused save closes nothing anyway (rerun on any other status).
 - `toggle-during-save`: tab B's toggle answers 200 while the save is pending, tab A's save 200, and afterwards the stored `enabled` for Slow is the state tab B set (0 when Slow started enabled) and tab A's row offers `"Enable"`: an Edit save does not write `enabled`. If tab B's toggle landed after tab A's save answered (`b_toggle.at` later than `a_save.at`, the time the save's response arrived), the case did not race: run that part again (`dialog-races.py ... toggle-during-save`) after enabling Slow.
 
 ## 10. Stop and read the log

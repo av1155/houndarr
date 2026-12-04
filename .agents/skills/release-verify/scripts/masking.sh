@@ -5,7 +5,7 @@
 # Adds two instances whose URLs carry a random sentinel password, lets them cycle, cuts the mock
 # off so each writes a Could not reach row, then counts the sentinel (grep -cF) on every surface.
 # Controls: the sentinel is stored in instances.url, both instances wrote a Could not reach row, and
-# httpx lines show [secure]. Last line: masking: PASS|FAIL.
+# httpx lines show [secure]. Last line: masking: PASS|FAIL. Exit: 0 PASS, 1 FAIL.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-mask}" || exit 1
@@ -63,16 +63,21 @@ in_log="$(rv_count "$ctr" "$sentinel")"
 rows="$(rv_q "$ctr" "SELECT * FROM search_log")"
 in_rows="$(printf '%s\n' "$rows" | grep -cF -- "$sentinel")"
 rows_ctl="$(printf '%s\n' "$rows" | grep -cF 'Could not reach')"
-status_code="$(curl -s -o "$RV_BODY" -w '%{http_code}' -b "$jar" "$base/api/status")"
+# A failed fetch must not leave the previous page's body behind for the next count.
+fetch() {
+  : > "$RV_BODY"
+  curl -s -o "$RV_BODY" -w '%{http_code}' -b "$jar" "$base$1"
+}
+status_code="$(fetch /api/status)"
 in_status="$(grep -cF -- "$sentinel" "$RV_BODY")"
 status_names="$(grep -cF 'Mask A' "$RV_BODY")"
-curl -s -o "$RV_BODY" -b "$jar" "$base/logs?hide_system=false"
+logs_code="$(fetch '/logs?hide_system=false')"
 in_logs_page="$(grep -cF -- "$sentinel" "$RV_BODY")"
 logs_rows="$(grep -cF 'Could not reach' "$RV_BODY")"
-curl -s -o "$RV_BODY" -b "$jar" "$base/api/logs?limit=500"
+api_code="$(fetch '/api/logs?limit=500')"
 in_api_logs="$(grep -cF -- "$sentinel" "$RV_BODY")"
 api_rows="$(grep -oF 'Could not reach' "$RV_BODY" | grep -c .)"
-curl -s -o "$RV_BODY" -b "$jar" "$base/settings"
+settings_code="$(fetch /settings)"
 in_settings="$(grep -cF -- "$sentinel" "$RV_BODY")"
 settings_names="$(grep -cF 'Mask A' "$RV_BODY")"
 judge log "$([ "$in_log" = 0 ] && echo OK || echo NO)" "sentinel in the container log: $in_log"
@@ -80,12 +85,12 @@ judge rows "$([ "$in_rows" = 0 ] && [ "$rows_ctl" -ge 1 ] && echo OK || echo NO)
   "sentinel in search_log: $in_rows (control: Could not reach rows in the same read x$rows_ctl)"
 judge api-status "$([ "$in_status" = 0 ] && [ "$status_code" = 200 ] && [ "$status_names" -ge 1 ] && echo OK || echo NO)" \
   "sentinel in /api/status: $in_status (control: HTTP $status_code, Mask A x$status_names)"
-judge logs-page "$([ "$in_logs_page" = 0 ] && [ "$logs_rows" -ge 1 ] && echo OK || echo NO)" \
-  "sentinel in /logs?hide_system=false: $in_logs_page (control: Could not reach on the page x$logs_rows)"
-judge api-logs "$([ "$in_api_logs" = 0 ] && [ "$api_rows" -ge 1 ] && echo OK || echo NO)" \
-  "sentinel in /api/logs: $in_api_logs (control: Could not reach x$api_rows)"
-judge settings-page "$([ "$in_settings" = 0 ] && [ "$settings_names" -ge 1 ] && echo OK || echo NO)" \
-  "sentinel in /settings: $in_settings (control: Mask A x$settings_names)"
+judge logs-page "$([ "$in_logs_page" = 0 ] && [ "$logs_code" = 200 ] && [ "$logs_rows" -ge 1 ] && echo OK || echo NO)" \
+  "sentinel in /logs?hide_system=false: $in_logs_page (control: HTTP $logs_code, Could not reach on the page x$logs_rows)"
+judge api-logs "$([ "$in_api_logs" = 0 ] && [ "$api_code" = 200 ] && [ "$api_rows" -ge 1 ] && echo OK || echo NO)" \
+  "sentinel in /api/logs: $in_api_logs (control: HTTP $api_code, Could not reach x$api_rows)"
+judge settings-page "$([ "$in_settings" = 0 ] && [ "$settings_code" = 200 ] && [ "$settings_names" -ge 1 ] && echo OK || echo NO)" \
+  "sentinel in /settings: $in_settings (control: HTTP $settings_code, Mask A x$settings_names)"
 
 docker network connect --alias mask-mock "$net" "$mock"
 docker stop -t 30 "$ctr" > /dev/null
@@ -93,3 +98,4 @@ rv_logs "$ctr" masking
 echo "evidence: $RV_ART/logs/masking.log; containers $ctr, $mock and network $net stay until cleanup"
 verdict_printed=1
 echo "masking: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")"
+[ "$fails" -eq 0 ] || exit 1

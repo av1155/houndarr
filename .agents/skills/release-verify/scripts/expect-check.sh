@@ -7,10 +7,15 @@
 # Anywhere in the skill's Markdown, a string written as `"text"` (backtick, double quote) is a
 # literal fragment Houndarr's own code must contain; plain backticks are not checked (commands,
 # third-party lines such as uvicorn's). Prints each missing fragment with its file and line.
-# Exit 1 if any is missing.
+# Exit: 0 every fragment found; 1 a fragment missing, or no fragment in the skill folder (or in
+# the default folder when none is named); 2 no Markdown under SKILL_DIR, or no SRC_DIR.
 
 skill="${1:-${RV_SKILL:-$(cd -P -- "$(dirname -- "$0")/.." && pwd)}}"
 src="${2:-${RV_WT:+$RV_WT/}src/houndarr}"
+if [ ! -d "$skill" ] || [ -z "$(find "$skill" -name '*.md' -print -quit)" ]; then
+  echo "expect-check.sh: no Markdown files under $skill" >&2
+  exit 2
+fi
 if [ ! -d "$src" ]; then
   echo "expect-check.sh: no source folder at $src (run it inside the worktree)" >&2
   exit 2

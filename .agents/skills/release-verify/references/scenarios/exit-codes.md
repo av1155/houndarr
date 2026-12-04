@@ -149,7 +149,7 @@ grep -cF 'Houndarr shutting down' "$log"; grep -c Traceback "$log"; grep -c -E '
 lsof -nP -iTCP:"$(rv_port 10)" -sTCP:LISTEN; /bin/ls -a "$RV_TMP/native-ex"
 ```
 
-`ctrlc.py` polls the log every 1 ms and sends the second SIGINT as soon as uvicorn's `Shutting down` appears: the window is about 0.1 s. It prints `INCOMPLETE` and says so when `Application shutdown complete.` came first; start the server again and repeat.
+`ctrlc.py` polls the log every 1 ms and sends the second SIGINT as soon as uvicorn's `Shutting down` appears: the window is about 0.1 s. It prints `INCOMPLETE` and says so when the log shows `Waiting for application shutdown.` after the first SIGINT: uvicorn writes that line only when it starts the graceful shutdown, which a second signal in time prevents. Start the server again and repeat.
 
 Expect: `ctrlc: DONE`; the background notification's `python exit code: 0`; `"Houndarr shutting down"` 1 (the lifespan swallows the cancel the second Ctrl-C causes, so the line still prints; see the comment above its `yield` in `app.py`); 0 `Traceback` and 0 `ERROR:` or `CRITICAL:` lines beside 1 for the control; nothing listening. Record from the listing whether `houndarr.db-wal` or `houndarr.db-shm` is left in the data folder: an observation on every run, classified under the release bar on this run. It is KNOWN only when an open issue describes it (`gh issue view <n> -R av1155/houndarr --json state -q .state`).
 
@@ -205,7 +205,7 @@ docker logs --since "$(rv_since "$c")" "$c" 2>&1 | grep -c -F 'Application start
 rv_logs "$c" ex-sigint
 ```
 
-If `docker-ctrlc.py` reports `INCOMPLETE` because the graceful shutdown finished first, `rv_start "$c"`, wait for this boot's startup (`rv_wait` with `rv_since` as its fourth argument), and repeat with the new `rv_since` time; try `cli` if `api` keeps missing the window.
+If `docker-ctrlc.py` reports `INCOMPLETE` because the graceful shutdown started (`Waiting for application shutdown.` in the stream) or SIGINT 2 was not delivered, `rv_start "$c"`, wait for this boot's startup (`rv_wait` with `rv_since` as its fourth argument), and repeat with the new `rv_since` time; try `cli` if `api` keeps missing the window.
 
 Expect: `docker-ctrlc: DONE`; `exited 0`; `"Houndarr shutting down"` 1; 0 `Traceback` beside 1 for the control. `"Supervisor: all tasks stopped"` appears in some forced exits and not in others (1.14.0 run), so record it without judging it.
 

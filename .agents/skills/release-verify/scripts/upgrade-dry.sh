@@ -107,3 +107,4 @@ judge keys "$([ "$keys_rc" -eq 0 ] && echo OK || echo NO)" "${summary:-rv_keys p
 echo "evidence: $log1, $log2, $cmp1, $snap/up-*-$sfx.json"
 verdict_printed=1
 echo "upgrade-dry: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")$([ "$review" -gt 0 ] && echo ", $review REVIEW item(s) to judge")"
+[ "$fails" -eq 0 ] || exit 1

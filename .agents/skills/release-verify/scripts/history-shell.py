@@ -14,7 +14,8 @@ JSON line per step, then "history-LABEL: PASS|FAIL|INCONCLUSIVE".
 Pass: after login and after every nav, Back, Forward and reload step the page has the header
 nav, the Log out button and #app-content, the path is the one history should restore, the
 content's page key matches it, and the title equals the content's data-page-title; and no
-/api/logs/head request goes out while Settings is shown after Logs was left.
+/api/logs/head request goes out while Settings is shown after Logs was left, beside a control
+of at least one head request while Logs was shown.
 Exit: 0 PASS, 1 FAIL, 2 usage, 3 INCONCLUSIVE (login refused or a step could not run).
 """
 
@@ -82,6 +83,7 @@ class Walk:
         self.console: list[str] = []
         self.steps: list[dict[str, Any]] = []
         self.problems: list[str] = []
+        self.nav_windows: dict[str, tuple[int, int]] = {}
 
     def relative(self, pathname: str) -> str:
         rel = pathname[len(self.prefix) :] if pathname.startswith(self.prefix) else pathname
@@ -159,10 +161,22 @@ class Walk:
             timeout=10000,
         )
         self.page.wait_for_timeout(400)
+        self.nav_windows[key] = (start, len(self.requests))
         self.record(f"nav-{key}", start, route)
 
     def head_polls(self, wait_s: int) -> dict[str, Any]:
         start = len(self.requests)
+        # Control: Logs polls the head as soon as it loads, so its nav step sent one.
+        logs_from, logs_to = self.nav_windows.get(KEYS["/logs"], (0, 0))
+        on_logs = sum(
+            1
+            for _, req in self.requests[logs_from:logs_to]
+            if path_of(req.url).endswith("/api/logs/head")
+        )
+        if not on_logs:
+            self.problems.append(
+                "head poll control: no /api/logs/head request while Logs was shown"
+            )
         self.page.wait_for_timeout(wait_s * 1000)
         polls = [
             stamp
@@ -174,6 +188,7 @@ class Walk:
         return {
             "waited_s": wait_s,
             "on": self.relative(path_of(self.page.url)),
+            "head_polls_while_on_logs": on_logs,
             "head_polls": polls,
         }
 

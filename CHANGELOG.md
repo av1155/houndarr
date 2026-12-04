@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `HOUNDARR_URL_BASE` (Helm `env.urlBase`) serves Houndarr under a sub-path such as `/houndarr`, whether or not the proxy strips the prefix. (#918)
+- `HOUNDARR_URL_BASE` (Helm `env.urlBase`) serves Houndarr under a sub-path such as `/houndarr`, whether or not the proxy strips the prefix; the chart refuses a value Houndarr would refuse at start, such as `/api`. (#918, #956)
 - The container log warns `Wanted list <url> came back sorted by ...` once per instance and list when an \*arr ignores the sort Houndarr asked for. (#852)
 - `Missing Tag Exclude`, `Cutoff Tag Exclude` and `Upgrade Tag Exclude` skip tagged items on one pass each, on top of `Tag Filter · Exclude`. (#833)
 - Schema v22 adds the three per-pass tag exclude columns, empty by default, so existing instances search as before. (#833)
@@ -96,7 +96,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A page reached with Back or Forward is no longer dimmed or unscrollable, and no toast, menu, prompt or dialog left open comes back with it. (#957)
 - Back or Forward while a page is still loading no longer leaves one page's content under another page's address. (#957)
 - The `What's new` dialog shows `*arr` instead of `\*arr`, and drops the backslash from any other escaped character in the release notes. (#953)
-- The Helm chart refuses an `env.urlBase` Houndarr would refuse at start, such as `/api`, with Houndarr's error instead of a pod that restarts in a loop. (#956)
 - Chronological search no longer searches the same first items every cycle when `Cooldown (days)` or `Cutoff Cooldown` is 0 or runs out first. (#954)
 - The dashboard calls an instance offline only when Houndarr cannot reach it; an \*arr error or an unreadable API key reads as needing attention. (#959)
 - A wanted read the \*arr refuses or garbles logs `snapshot refresh failed` or `reconcile fetch failed` once at WARNING, not an ERROR every 10 minutes. (#960)

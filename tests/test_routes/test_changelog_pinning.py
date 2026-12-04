@@ -187,6 +187,14 @@ class TestRenderChangelogBulletEscapes:
             pytest.param(
                 r"[x](/a\"b)", f'<a href="/a&quot;b"{_LINK_ATTRS}>x</a>', id="escaped-quote-in-url"
             ),
+            pytest.param(
+                '[x](/a"b)', f'<a href="/a&quot;b"{_LINK_ATTRS}>x</a>', id="raw-quote-in-url"
+            ),
+            pytest.param(
+                '[x](/a"b) \\*',
+                f'<a href="/a&quot;b"{_LINK_ATTRS}>x</a> *',
+                id="raw-quote-before-escape",
+            ),
         ],
     )
     def test_escape_renders(self, raw: str, expected: str) -> None:

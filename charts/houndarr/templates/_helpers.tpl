@@ -43,11 +43,25 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/*
 env.urlBase normalised the way Houndarr reads HOUNDARR_URL_BASE: a leading
 slash added and one trailing slash dropped.  Empty when served from the root.
+Fails the render with Houndarr's own message on any value Houndarr refuses
+at start (_url_base_error in config.py); the pod would otherwise exit and
+restart in a loop.  Keep the list equal to _URL_BASE_RESERVED_SEGMENTS.
 */}}
 {{- define "houndarr.urlBase" -}}
-{{- $base := .Values.env.urlBase | default "" | trimSuffix "/" -}}
-{{- if and $base (not (hasPrefix "/" $base)) -}}
+{{- $base := .Values.env.urlBase | default "" | toString | trimSuffix "/" -}}
+{{- if $base -}}
+{{- if not (hasPrefix "/" $base) -}}
 {{- $base = printf "/%s" $base -}}
+{{- end -}}
+{{- $segments := rest (splitList "/" $base) -}}
+{{- if or (not (regexMatch "^(/[A-Za-z0-9._~-]+)+$" $base)) (has "." $segments) (has ".." $segments) -}}
+{{- fail (printf "HOUNDARR_URL_BASE must be a path such as '/houndarr' whose segments use only letters, digits, '.', '_', '~' and '-', got '%s'" $base) -}}
+{{- end -}}
+{{- $first := first $segments -}}
+{{- $reserved := list "api" "docs" "login" "logout" "logs" "openapi.json" "settings" "setup" "static" -}}
+{{- if has (lower $first) $reserved -}}
+{{- fail (printf "HOUNDARR_URL_BASE '%s' starts with '/%s', which Houndarr already serves; use another prefix such as '/houndarr'" $base $first) -}}
+{{- end -}}
 {{- end -}}
 {{- $base -}}
 {{- end }}

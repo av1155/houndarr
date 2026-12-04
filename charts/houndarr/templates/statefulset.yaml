@@ -80,6 +80,8 @@ spec:
               value: {{ .Values.env.logRetentionDays | quote }}
             {{- end }}
             {{- if .Values.env.urlBase }}
+            {{- /* Runs the helper's reserved-prefix check whether or not ingress is on. */}}
+            {{- $_ := include "houndarr.urlBase" . }}
             - name: HOUNDARR_URL_BASE
               value: {{ .Values.env.urlBase | quote }}
             {{- end }}

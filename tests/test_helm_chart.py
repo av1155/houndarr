@@ -1,14 +1,19 @@
-"""Helm chart probe rendering (#830).
+"""Helm chart rendering: probes (#830) and the URL base (#918, #956).
 
 Kubernetes gives a probe 1 s when ``timeoutSeconds`` is unset, while the Docker
 HEALTHCHECK allows 10 s, so the chart sets every probe's timings explicitly.
 ``helm upgrade --reuse-values`` keeps the previous chart's values, so the
 template also has to render when a probe block or key is missing.
+
+An ``env.urlBase`` whose first segment Houndarr already serves fails the
+render with Houndarr's own message, since the pod would otherwise exit on
+start; the chart's reserved list has to stay equal to the app's.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,6 +21,8 @@ from typing import Any
 
 import pytest
 import yaml
+
+from houndarr.config import _URL_BASE_RESERVED_SEGMENTS, _parse_url_base, _url_base_error
 
 _CHART = Path(__file__).resolve().parents[1] / "charts" / "houndarr"
 
@@ -42,9 +49,13 @@ _DEFAULT_PROBES: dict[str, dict[str, int]] = {
 }
 
 
-def _render(kind: str, *helm_args: str) -> dict[str, Any]:
+def _helm_template(*helm_args: str) -> subprocess.CompletedProcess[str]:
     cmd = ["helm", "template", "houndarr", str(_CHART), *helm_args]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def _render(kind: str, *helm_args: str) -> dict[str, Any]:
+    result = _helm_template(*helm_args)
     assert result.returncode == 0, result.stderr
     document: dict[str, Any] = next(
         doc for doc in yaml.safe_load_all(result.stdout) if doc is not None and doc["kind"] == kind
@@ -152,6 +163,68 @@ def test_ingress_path_follows_url_base(url_base: str | None, expected: str) -> N
     path = _render("Ingress", *helm_args)["spec"]["rules"][0]["http"]["paths"][0]
     assert path["path"] == expected
     assert path["pathType"] == "Prefix"
+
+
+def _render_error(*helm_args: str) -> str:
+    result = _helm_template(*helm_args)
+    assert result.returncode != 0, result.stdout
+    return result.stderr
+
+
+def _container_env(*helm_args: str) -> dict[str, Any]:
+    container = _render("StatefulSet", *helm_args)["spec"]["template"]["spec"]["containers"][0]
+    return {e["name"]: e.get("value") for e in container["env"]}
+
+
+def test_chart_reserved_url_base_segments_match_houndarr() -> None:
+    helpers = (_CHART / "templates" / "_helpers.tpl").read_text(encoding="utf-8")
+    match = re.search(r'\$reserved := list ((?:"[^"]+" ?)+)', helpers)
+    assert match, "the reserved list moved out of the urlBase helper"
+    segments = re.findall(r'"([^"]+)"', match.group(1))
+    assert len(segments) == len(set(segments))
+    assert set(segments) == _URL_BASE_RESERVED_SEGMENTS
+
+
+@pytest.mark.parametrize(
+    "url_base",
+    [
+        *(f"/{segment}" for segment in sorted(_URL_BASE_RESERVED_SEGMENTS)),
+        "/Settings",
+        "/API",
+        "api/",
+        "/api/foo",
+    ],
+)
+@pytest.mark.parametrize("ingress", [False, True], ids=["no-ingress", "ingress"])
+def test_reserved_url_base_fails_with_houndarrs_message(url_base: str, ingress: bool) -> None:
+    expected = _url_base_error(_parse_url_base(url_base))
+    assert expected is not None
+    helm_args = ["--set-string", f"env.urlBase={url_base}"]
+    if ingress:
+        helm_args += ["--set", "ingress.enabled=true"]
+    assert expected in _render_error(*helm_args)
+
+
+@pytest.mark.parametrize(
+    "url_base", ["/foo bar", "/..", "/.", "//", "//api", "/a/../b", "/hound%arr", "/api?x"]
+)
+def test_malformed_url_base_fails_with_houndarrs_message(url_base: str) -> None:
+    expected = _url_base_error(_parse_url_base(url_base))
+    assert expected is not None
+    assert expected in _render_error("--set-string", f"env.urlBase={url_base}")
+
+
+@pytest.mark.parametrize("url_base", ["/apis", "/houndarr/api", "/houndarr", "houndarr/", "/"])
+def test_unreserved_url_base_renders_unchanged(url_base: str) -> None:
+    env = _container_env("--set-string", f"env.urlBase={url_base}")
+    assert env["HOUNDARR_URL_BASE"] == url_base
+
+
+def test_numeric_url_base_renders() -> None:
+    helm_args = ["--set", "env.urlBase=123", "--set", "ingress.enabled=true"]
+    path = _render("Ingress", *helm_args)["spec"]["rules"][0]["http"]["paths"][0]
+    assert path["path"] == "/123"
+    assert _container_env(*helm_args)["HOUNDARR_URL_BASE"] == "123"
 
 
 def test_chart_passes_strict_lint() -> None:

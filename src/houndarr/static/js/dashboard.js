@@ -166,6 +166,12 @@ function initDashboardPage() {
       return instances.filter(function (i) { return i.enabled && i.active_error; });
     }
 
+    function isUnreachable(inst) {
+      // Offline means Houndarr could not reach the *arr; any other error
+      // (a 401, an API key it cannot decrypt) is not a connection failure.
+      return inst.active_error?.unreachable === true;
+    }
+
     function renderSubheader(instances) {
       const eyebrow = formatPatrolEyebrow();
       if (instances.length === 0) {
@@ -224,7 +230,7 @@ function initDashboardPage() {
       // Wrap any http(s):// URL in the message in a <span class="mono"> so
       // it picks up the red monospace treatment from the preview. Each
       // segment passes through escapeHtml so the final string is safe.
-      const text = msg || 'Could not reach instance';
+      const text = msg || 'Unknown error';
       const match = text.match(/^(.*?)(https?:\/\/\S+)(.*)$/);
       if (!match) return escapeHtml(text);
       const before = match[1];
@@ -241,17 +247,16 @@ function initDashboardPage() {
       // column grid with right-aligned metadata.  renderAlertMessage
       // continues to wrap any http(s):// URL in .mono so the URL keeps
       // the red monospace accent.
-      const err = inst.active_error || {};
+      const err = inst.active_error;
       const failures = toNumber(err.failures_count);
       const failText = failures > 0
         ? `${failures} failure${failures === 1 ? '' : 's'}`
-        : 'Connection error';
+        : (isUnreachable(inst) ? 'Connection error' : 'Error');
       const whenAgo = formatTimeAgo(err.timestamp);
-      const msg = err.message || '';
       return `
     <li class="dash-alert__row">
       <strong>${escapeHtml(inst.name)}</strong><span class="muted">:</span>
-      ${renderAlertMessage(msg)}
+      ${renderAlertMessage(err.message)}
       <span class="dash-alert__row-meta"><span class="muted dash-alert__row-meta-lead">·</span> ${escapeHtml(failText)} <span class="muted">·</span> last ${escapeHtml(whenAgo || 'just now')}</span>
     </li>`;
     }
@@ -271,11 +276,24 @@ function initDashboardPage() {
         .join('&');
       const logsHref = `${BASE_PATH}/logs?${qs}&action=error&hide_system=false`;
       const rows = failing.map(renderAlertRow).join('');
+      // Counts match the subheader's "N instances need attention"; offline
+      // is the subset Houndarr could not reach.
+      const offline = failing.filter(isUnreachable).length;
+      let head;
+      if (offline === failing.length) {
+        head = `${failing.length} instance${failing.length === 1 ? '' : 's'} offline`;
+      } else if (offline === 0) {
+        head = failing.length === 1
+          ? '1 instance needs attention'
+          : `${failing.length} instances need attention`;
+      } else {
+        head = `${failing.length} instances need attention, ${offline} offline`;
+      }
       return `
 <section class="dash-alert" role="alert">
   <span class="dash-alert__icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
   <div class="dash-alert__body">
-    <p class="dash-alert__head">Degraded · ${failing.length} instance${failing.length === 1 ? '' : 's'} offline</p>
+    <p class="dash-alert__head">Degraded · ${head}</p>
     <ul class="dash-alert__list">${rows}
     </ul>
   </div>
@@ -285,7 +303,7 @@ function initDashboardPage() {
     }
 
     function renderLibraryHealth(instances) {
-      // Match the per-card contract: disabled or offline instances have a
+      // Match the per-card contract: disabled or failing instances have a
       // stale monitored_total (0 or a cached snapshot) while their
       // cooldown_breakdown still carries entries from the cooldowns table.
       // Summing both would let cooldowns exceed monitored and drive
@@ -566,10 +584,11 @@ function initDashboardPage() {
 </div>`;
       }
       if (inst.active_error) {
+        const state = isUnreachable(inst) ? 'Instance offline.' : 'Instance needs attention.';
         return `
 <div class="dash-unlocks">
   <p class="dash-unlocks__head">Cooldown schedule</p>
-  <p class="dash-unlocks--empty">Instance offline. Unable to compute unlocks.</p>
+  <p class="dash-unlocks--empty">${state} Unable to compute unlocks.</p>
 </div>`;
       }
       const items = Array.isArray(inst.unlocking_next) ? inst.unlocking_next : [];
@@ -729,15 +748,19 @@ function initDashboardPage() {
 
     function renderCardFooter(inst) {
       const disabled = !inst.enabled;
-      const offline = !disabled && !!inst.active_error;
-      const runNowDisabled = disabled || offline ? ' disabled' : '';
+      const failing = !disabled && !!inst.active_error;
+      const runNowDisabled = disabled || failing ? ' disabled' : '';
       const lastDispatch = inst.last_dispatch_at ? formatTimeAgo(inst.last_dispatch_at) : '';
       let footText;
       if (disabled) {
         footText = `last dispatch ${escapeHtml(lastDispatch || 'never')} <span class="sep">·</span> paused`;
-      } else if (offline) {
-        const since = inst.active_error ? formatTimeAgo(inst.active_error.timestamp) : '';
-        footText = `offline since ${escapeHtml(since || 'just now')}`;
+      } else if (failing) {
+        const err = inst.active_error;
+        const offline = isUnreachable(inst);
+        // The outage row is written once when the outage begins; an earlier
+        // error in the same streak predates the outage, so it is not used.
+        const when = escapeHtml(formatTimeAgo(offline ? err.timestamp : err.since) || 'just now');
+        footText = `${offline ? 'offline' : 'needs attention'} since ${when}`;
       } else {
         const sleep = toNumber(inst.sleep_interval_mins);
         // Countdown anchor preference order:
@@ -782,7 +805,7 @@ function initDashboardPage() {
 
     function renderCard(inst) {
       const disabled = !inst.enabled;
-      const offline = !disabled && !!inst.active_error;
+      const failing = !disabled && !!inst.active_error;
       const typeAttr = inst.type ? ` data-type="${escapeHtml(inst.type)}"` : '';
       const disabledAttr = disabled ? ' data-disabled="true"' : '';
       const wantedVal = toNumber(inst.monitored_total);
@@ -812,20 +835,16 @@ function initDashboardPage() {
       // Never-synced instances render muted dashes instead of numbers: the
       // snapshot columns still hold their defaults, so a numeric 0 would be
       // asserting a count that was never actually measured.
-      const neverSynced = !disabled && !offline && !inst.snapshot_refreshed_at;
-      const wantedText = offline || disabled
+      const neverSynced = !disabled && !failing && !inst.snapshot_refreshed_at;
+      const wantedText = failing || disabled
         ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">${wantedVal || '-'}</dd>`
         : neverSynced
           ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">-</dd>`
           : `<dd class="dash-card__stat-value">${wantedVal}</dd>`;
-      const eligibleText = offline
+      const eligibleText = failing || disabled || neverSynced
         ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">-</dd>`
-        : disabled
-          ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">-</dd>`
-          : neverSynced
-            ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">-</dd>`
-            : `<dd class="dash-card__stat-value dash-card__stat-value--eligible">${eligibleVal}</dd>`;
-      const searchedText = offline || disabled
+        : `<dd class="dash-card__stat-value dash-card__stat-value--eligible">${eligibleVal}</dd>`;
+      const searchedText = failing || disabled
         ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">${searched24hVal}</dd>`
         : `<dd class="dash-card__stat-value dash-card__stat-value--searched">${searched24hVal}</dd>`;
 

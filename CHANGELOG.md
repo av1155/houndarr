@@ -90,7 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A second Ctrl-C while Houndarr shuts down logs `Houndarr shutting down` instead of an ERROR traceback; only a request it cuts off still logs one. (#942)
 - The dashboard's `View logs` link and error pill open the Logs page with `Hide system` off, so an error from the snapshot refresh shows. (#943)
 - A lone error row outside a search cycle, such as `Could not reach <url>`, opens on the Logs page with a `1 error` pill instead of collapsed as `system`. (#943)
-- A wanted list or total the \*arr refuses logs one WARNING, then one INFO once it reads again, instead of an ERROR with a traceback every 10 minutes. (#960)
+- A wanted read the \*arr refuses or garbles logs `snapshot refresh failed` or `reconcile fetch failed` once at WARNING, not an ERROR every 10 minutes. (#960)
 
 ### Security
 

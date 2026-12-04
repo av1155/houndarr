@@ -84,10 +84,20 @@ async def _cooldown_ids(instance_id: int) -> set[int]:
     [
         (httpx.Response(401), "(HTTP 401 from /sonarr/api/v3/wanted/cutoff)"),
         (httpx.Response(503), "(HTTP 503 from /sonarr/api/v3/wanted/cutoff)"),
-        (httpx.Response(200, json={"page": 1, "records": "none"}), "validation error"),
-        (httpx.Response(200, text="<html>sign in</html>"), "(Expecting value: line 1"),
+        (
+            httpx.Response(200, json={"page": 1, "records": "none"}),
+            "(answer did not have the expected shape)",
+        ),
+        (
+            httpx.Response(200, text="<html>sign in</html>"),
+            "(answer was not JSON, such as a login page)",
+        ),
+        (
+            httpx.Response(200, content=b"\x80\x81"),
+            "(answer was not JSON, such as a login page)",
+        ),
     ],
-    ids=["401", "503", "malformed", "not-json"],
+    ids=["401", "503", "malformed", "not-json", "not-utf-8"],
 )
 async def test_a_refused_reconcile_read_warns_once_then_logs_recovery(
     seeded_instances: None,
@@ -122,7 +132,7 @@ async def test_a_refused_reconcile_read_warns_once_then_logs_recovery(
     assert [m for level, m, _ in lines if level == logging.INFO] == [
         "Supervisor: reconcile fetch for 'Test Instance' works again"
     ]
-    assert not [m for level, m, _ in lines if level >= logging.ERROR]
+    assert not [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
     assert 999_999 in kept
     assert 999_999 not in await _cooldown_ids(1)
 
@@ -181,7 +191,7 @@ async def test_a_refused_snapshot_read_warns_once_then_logs_recovery(
     assert [m for level, m, _ in lines if level == logging.INFO] == [
         "Supervisor: snapshot refresh for 'Test Instance' works again"
     ]
-    assert not [m for level, m, _ in lines if level >= logging.ERROR]
+    assert not [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 @pytest.mark.asyncio()
@@ -205,7 +215,7 @@ async def test_a_refused_whisparr_v3_library_read_warns_once(
     warnings = [message for level, message, _ in lines if level == logging.WARNING]
     assert len(warnings) == 1
     assert "HTTP 401 from" in warnings[0]
-    assert not [m for level, m, _ in lines if level >= logging.ERROR]
+    assert not [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 @pytest.mark.asyncio()
@@ -236,6 +246,30 @@ async def test_a_transport_error_keeps_its_own_branch(
     assert "(http://user:[secure]@sonarr:8989)" in lines[0][1]
     assert "hunter2" not in lines[0][1]
     assert not [message for level, message, _ in lines if level == logging.INFO]
+
+
+@pytest.mark.asyncio()
+async def test_stopping_the_instance_warns_about_an_outage_again(
+    seeded_instances: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    supervisor = Supervisor(master_key=MASTER_KEY)
+    instance = _sonarr()
+
+    with (
+        caplog.at_level(logging.DEBUG, logger=_LOGGER),
+        patch.object(
+            supervisor_module.get_adapter(InstanceType.sonarr),
+            "fetch_instance_snapshot",
+            AsyncMock(side_effect=httpx.ConnectError("connection refused")),
+        ),
+    ):
+        for _ in range(2):
+            await supervisor._refresh_one_snapshot(instance)
+        await supervisor.stop_instance_task(1)
+        await supervisor._refresh_one_snapshot(instance)
+
+    levels = [level for level, _, _ in _lines(caplog, "snapshot refresh")]
+    assert levels == [logging.WARNING, logging.DEBUG, logging.WARNING]
 
 
 @pytest.mark.asyncio()
@@ -275,15 +309,19 @@ async def test_stopping_the_instance_starts_new_streaks(
     instance = _sonarr()
 
     with caplog.at_level(logging.DEBUG, logger=_LOGGER):
-        await supervisor._refresh_one_snapshot(instance)
+        for _ in range(2):
+            await supervisor._refresh_one_snapshot(instance)
         await supervisor.stop_instance_task(1)
         await supervisor._refresh_one_snapshot(instance)
         total.mock(side_effect=handler)
-        await supervisor._refresh_one_snapshot(instance)
+        for _ in range(2):
+            await supervisor._refresh_one_snapshot(instance)
         await supervisor.stop_instance_task(1)
         await supervisor._refresh_one_snapshot(instance)
 
-    warned = [m.split(" for ")[0] for level, m, _ in _lines(caplog, "failed") if level >= 30]
+    warned = [
+        m.split(" for ")[0] for level, m, _ in _lines(caplog, "failed") if level == logging.WARNING
+    ]
     assert warned == [
         "Supervisor: snapshot refresh failed",
         "Supervisor: snapshot refresh failed",

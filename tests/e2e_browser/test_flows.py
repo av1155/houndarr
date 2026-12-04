@@ -2112,3 +2112,66 @@ def test_dashboard_keeps_offline_wording_for_an_outage(
         )
     finally:
         page.unroute(_STATUS_PATTERN)
+
+
+def _patrol(failing: int, healthy: int, disabled: int) -> list[dict[str, Any]]:
+    """Failing, healthy and disabled instances; the disabled ones carry a stale error."""
+    return (
+        [
+            _status_instance(9101 + i, f"Failing {i}", error=_active_error(_UNAUTHORIZED, False))
+            for i in range(failing)
+        ]
+        + [_status_instance(9201 + i, f"Healthy {i}") for i in range(healthy)]
+        + [
+            _status_instance(
+                9301 + i,
+                f"Disabled {i}",
+                enabled=False,
+                error=_active_error(_UNAUTHORIZED, False),
+            )
+            for i in range(disabled)
+        ]
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("failing", "healthy", "disabled", "sentence"),
+    [
+        pytest.param(7, 0, 1, "0 of 8 hounds on patrol. 7 instances need attention.", id="7-0-1"),
+        pytest.param(6, 1, 1, "1 of 8 hounds on patrol. 6 instances need attention.", id="6-1-1"),
+        pytest.param(1, 6, 1, "6 of 8 hounds on patrol. Failing 0 needs attention.", id="1-6-1"),
+        pytest.param(1, 1, 0, "1 of 2 hounds on patrol. Failing 0 needs attention.", id="1-1-0"),
+    ],
+)
+def test_dashboard_heading_counts_no_disabled_instance_on_patrol(
+    logged_in_page: Page,
+    houndarr_url: str,
+    failing: int,
+    healthy: int,
+    disabled: int,
+    sentence: str,
+) -> None:
+    """A disabled instance is never on patrol, whatever its last error (#958)."""
+    page = logged_in_page
+    try:
+        _render_dashboard_from_stub(page, houndarr_url, _patrol(failing, healthy, disabled))
+
+        expect(page.locator(".dash-sub__sentence")).to_have_text(sentence)
+    finally:
+        page.unroute(_STATUS_PATTERN)
+
+
+@pytest.mark.integration
+def test_dashboard_heading_without_failures_counts_enabled_instances(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    page = logged_in_page
+    try:
+        _render_dashboard_from_stub(page, houndarr_url, _patrol(0, 7, 1))
+
+        expect(page.locator(".dash-sub__sentence")).to_have_text(
+            re.compile(r"^All 7 hounds on patrol\. ")
+        )
+    finally:
+        page.unroute(_STATUS_PATTERN)

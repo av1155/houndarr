@@ -140,6 +140,47 @@ class TestRenderChangelogBullet:
         assert "issues/1" in out
 
 
+_LINK_ATTRS = (
+    ' target="_blank" rel="noopener noreferrer" '
+    'class="text-brand-300 hover:text-brand-200 underline underline-offset-2"'
+)
+
+
+class TestRenderChangelogBulletEscapes:
+    """Pin Markdown backslash escapes: the character stays, the backslash goes."""
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            pytest.param(r"\*arr", "*arr", id="escaped-star"),
+            pytest.param(r"\*\*x\*\*", "**x**", id="escaped-bold-delimiters"),
+            pytest.param(r"\`x\`", "`x`", id="escaped-backticks"),
+            pytest.param(r"\[x\](u)", "[x](u)", id="escaped-link-brackets"),
+            pytest.param(r"\(#13)", "(#13)", id="escaped-issue-ref"),
+            pytest.param(r"**bold \* star**", "<strong>bold * star</strong>", id="star-in-bold"),
+            pytest.param(r"[a\]b](u)", f'<a href="u"{_LINK_ATTRS}>a]b</a>', id="bracket-in-link"),
+            pytest.param(
+                r"[x](https://e.com/a\_b)",
+                f'<a href="https://e.com/a_b"{_LINK_ATTRS}>x</a>',
+                id="escape-in-url",
+            ),
+            pytest.param(r"\<b\>", "&lt;b&gt;", id="escaped-angle-brackets"),
+            pytest.param(r"a \& b", "a &amp; b", id="escaped-ampersand"),
+            pytest.param("\\\\", "\\", id="escaped-backslash"),
+            pytest.param(
+                r"a\\`b`", 'a\\<code class="text-brand-300">b</code>', id="backslash-then-code"
+            ),
+            pytest.param(
+                r"`a\*b`", '<code class="text-brand-300">a\\*b</code>', id="literal-in-code"
+            ),
+            pytest.param(r"\a", "\\a", id="backslash-before-letter"),
+            pytest.param("end\\", "end\\", id="trailing-backslash"),
+        ],
+    )
+    def test_escape_renders(self, raw: str, expected: str) -> None:
+        assert str(_render_changelog_bullet(raw)) == expected
+
+
 # _range_label
 
 

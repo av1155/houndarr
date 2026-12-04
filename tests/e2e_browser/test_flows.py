@@ -2112,3 +2112,76 @@ def test_dashboard_keeps_offline_wording_for_an_outage(
         )
     finally:
         page.unroute(_STATUS_PATTERN)
+
+
+def _patrol(failing: int, healthy: int, disabled: int, clean: int = 0) -> list[dict[str, Any]]:
+    """Failing, healthy and disabled instances.
+
+    ``disabled`` instances carry a stale error; ``clean`` disabled ones carry none.
+    """
+    return (
+        [
+            _status_instance(9101 + i, f"Failing {i}", error=_active_error(_UNAUTHORIZED, False))
+            for i in range(failing)
+        ]
+        + [_status_instance(9201 + i, f"Healthy {i}") for i in range(healthy)]
+        + [
+            _status_instance(
+                9301 + i,
+                f"Disabled {i}",
+                enabled=False,
+                error=_active_error(_UNAUTHORIZED, False),
+            )
+            for i in range(disabled)
+        ]
+        + [_status_instance(9401 + i, f"Paused {i}", enabled=False) for i in range(clean)]
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("failing", "healthy", "disabled", "clean", "sentence"),
+    [
+        pytest.param(
+            7, 0, 1, 0, "0 of 8 hounds on patrol. 7 instances need attention.", id="7-0-1"
+        ),
+        pytest.param(
+            6, 1, 1, 0, "1 of 8 hounds on patrol. 6 instances need attention.", id="6-1-1"
+        ),
+        pytest.param(1, 6, 1, 0, "6 of 8 hounds on patrol. Failing 0 needs attention.", id="1-6-1"),
+        pytest.param(1, 1, 0, 1, "1 of 3 hounds on patrol. Failing 0 needs attention.", id="clean"),
+        pytest.param(1, 1, 0, 0, "1 of 2 hounds on patrol. Failing 0 needs attention.", id="1-1-0"),
+    ],
+)
+def test_dashboard_heading_counts_no_disabled_instance_on_patrol(
+    logged_in_page: Page,
+    houndarr_url: str,
+    failing: int,
+    healthy: int,
+    disabled: int,
+    clean: int,
+    sentence: str,
+) -> None:
+    """A disabled instance is never on patrol, with or without a stale error (#958)."""
+    page = logged_in_page
+    try:
+        _render_dashboard_from_stub(page, houndarr_url, _patrol(failing, healthy, disabled, clean))
+
+        expect(page.locator(".dash-sub__sentence")).to_have_text(sentence)
+    finally:
+        page.unroute(_STATUS_PATTERN)
+
+
+@pytest.mark.integration
+def test_dashboard_heading_without_failures_counts_enabled_instances(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    page = logged_in_page
+    try:
+        _render_dashboard_from_stub(page, houndarr_url, _patrol(0, 7, 1))
+
+        expect(page.locator(".dash-sub__sentence")).to_have_text(
+            re.compile(r"^All 7 hounds on patrol\. ")
+        )
+    finally:
+        page.unroute(_STATUS_PATTERN)

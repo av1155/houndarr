@@ -3,8 +3,8 @@
 HTMX sets ``HX-Request: true`` on every request it issues.  Routes
 that can be reached both directly (full page navigation or reload)
 and via an HTMX swap call :func:`is_hx_request` to decide which
-template to return: a full page with the shell for direct hits, or
-a partial for HTMX to swap into ``#app-content``.
+template to return: a full page with the shell for direct hits and
+history restores, or a partial for HTMX to swap into ``#app-content``.
 
 On the response side, HTMX inspects a small set of opt-in headers
 to decide what to do after the swap.  ``HX-Refresh`` forces a full
@@ -32,7 +32,14 @@ from fastapi.responses import Response
 
 
 def is_hx_request(request: Request) -> bool:
-    """Return True when *request* carries the ``HX-Request: true`` header."""
+    """Return True when *request* is an HTMX swap that wants a partial.
+
+    True for ``HX-Request: true``, except on a history restore
+    (``HX-History-Restore-Request: true``), whose reply replaces the
+    whole body and so must carry the full page with the shell.
+    """
+    if request.headers.get("HX-History-Restore-Request") == "true":
+        return False
     return request.headers.get("HX-Request") == "true"
 
 

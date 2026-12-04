@@ -13,6 +13,14 @@
 (function () {
   'use strict';
 
+  // HTMX re-runs this script on every history restore, at times before
+  // an earlier restore's run; abort the previous run's listeners so the
+  // latest run alone handles the page.
+  if (window.__houndarrAuthController) window.__houndarrAuthController.abort();
+  var controller = new AbortController();
+  window.__houndarrAuthController = controller;
+  var signal = controller.signal;
+
   // Latest known Caps Lock state, captured from any keyboard or mouse
   // event the user has produced.  FocusEvent does not expose
   // getModifierState, so the caps-lock badge cannot read the live OS
@@ -25,9 +33,9 @@
       _capsLockOn = !!e.getModifierState('CapsLock');
     }
   }
-  document.addEventListener('keydown', _trackCapsLock, true);
-  document.addEventListener('keyup', _trackCapsLock, true);
-  document.addEventListener('mousedown', _trackCapsLock, true);
+  document.addEventListener('keydown', _trackCapsLock, { capture: true, signal: signal });
+  document.addEventListener('keyup', _trackCapsLock, { capture: true, signal: signal });
+  document.addEventListener('mousedown', _trackCapsLock, { capture: true, signal: signal });
 
   function initPasswordToggle(btn) {
     var wrap = btn.closest('.input-wrap');
@@ -39,7 +47,7 @@
       input.type = hidden ? 'text' : 'password';
       btn.setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
       btn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
-    });
+    }, { signal: signal });
   }
 
   function initCapsBadge(input) {
@@ -65,14 +73,14 @@
       if (!e.getModifierState) return;
       badge.classList.toggle('is-on', !!e.getModifierState('CapsLock'));
     };
-    input.addEventListener('keydown', update);
-    input.addEventListener('keyup', update);
+    input.addEventListener('keydown', update, { signal: signal });
+    input.addEventListener('keyup', update, { signal: signal });
     input.addEventListener('focus', function () {
       // Caps Lock might have been on before the user entered this
       // field; reapply the cached global state so the badge surfaces
       // without waiting for a key press inside the input.
       badge.classList.toggle('is-on', _capsLockOn);
-    });
+    }, { signal: signal });
     input.addEventListener('blur', function (e) {
       // Focus moving to a sibling inside the same field (eye toggle,
       // caps badge, etc.) is not a reason to hide the indicator; the
@@ -84,7 +92,7 @@
         return;
       }
       badge.classList.remove('is-on');
-    });
+    }, { signal: signal });
   }
 
   var STRENGTH_LABELS = ['—', 'Weak', 'Fair', 'Good', 'Strong'];
@@ -114,7 +122,7 @@
       meter.setAttribute('aria-valuetext', STRENGTH_LABELS[level]);
       if (label) label.textContent = STRENGTH_LABELS[level];
     };
-    input.addEventListener('input', update);
+    input.addEventListener('input', update, { signal: signal });
     update();
   }
 
@@ -144,8 +152,8 @@
         match.classList.add('is-mismatch');
       }
     };
-    input.addEventListener('input', update);
-    target.addEventListener('input', update);
+    input.addEventListener('input', update, { signal: signal });
+    target.addEventListener('input', update, { signal: signal });
     update();
   }
 
@@ -155,14 +163,14 @@
       if (!btn) return;
       btn.classList.add('is-loading');
       btn.disabled = true;
-    });
+    }, { signal: signal });
   }
 
   function initErrorDismiss(form) {
     form.querySelectorAll('input[aria-invalid="true"]').forEach(function (input) {
       input.addEventListener('input', function () {
         input.removeAttribute('aria-invalid');
-      }, { once: true });
+      }, { once: true, signal: signal });
     });
 
     var card = form.closest('.auth-card');
@@ -186,7 +194,7 @@
       alert.remove();
       form.removeEventListener('input', dismissAlert);
     };
-    form.addEventListener('input', dismissAlert);
+    form.addEventListener('input', dismissAlert, { signal: signal });
   }
 
   function initAll(root) {
@@ -198,9 +206,15 @@
     root.querySelectorAll('form[data-auth-form]').forEach(initErrorDismiss);
   }
 
-  document.addEventListener('DOMContentLoaded', function () {
+  // A history restore re-runs this script after the page has loaded, on
+  // fresh markup with no listeners, so bind it straight away.
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () {
+      initAll(document);
+    }, { signal: signal });
+  } else {
     initAll(document);
-  });
+  }
   // HTMX swaps partials into the Settings page without a full reload, so
   // re-run the initializers when new password-form markup lands.
   // Use evt.target (the new live content the event fires on) rather than
@@ -210,5 +224,5 @@
   // new visible ones and the eye toggle never gets a click listener.
   document.body.addEventListener('htmx:afterSwap', function (evt) {
     initAll(evt.target || document);
-  });
+  }, { signal: signal });
 })();

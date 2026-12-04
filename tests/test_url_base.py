@@ -556,6 +556,19 @@ def test_nav_active_state_ignores_base_path(base_app: TestClient) -> None:
         assert dash_link and "pill-nav__tab--active" not in dash_link.group(0)
 
 
+def test_history_restore_gets_full_page_under_base(base_app: TestClient) -> None:
+    _setup_and_login(base_app)
+    restore = {"HX-Request": "true", "HX-History-Restore-Request": "true"}
+    html = base_app.get(f"{_BASE}/logs", headers=restore).text
+    assert html.lower().startswith("<!doctype html>")
+    assert "<title>Logs | Houndarr</title>" in html
+    assert 'id="app-content"' in html
+    assert f'action="{_BASE}/logout"' in html
+    logs_link = re.search(r'<a [^>]*data-shell-route="/logs"[^>]*>', html)
+    assert logs_link and f'href="{_BASE}/logs"' in logs_link.group(0)
+    assert "pill-nav__tab--active" in logs_link.group(0)
+
+
 def test_default_app_has_no_prefix(app: TestClient) -> None:
     resp = app.get("/", follow_redirects=False)
     assert resp.headers["location"] == "/setup"

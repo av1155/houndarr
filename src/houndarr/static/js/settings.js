@@ -1,8 +1,9 @@
 // Settings page controller. initSettingsPage() re-runs every time
-// HTMX swaps the Settings partial into #app-content; the outer
-// AbortController aborts the previous binding so every listener
-// (add-instance modal, test-connection, confirm dialog, admin
-// dropdown, flash toast, preferences switch) tears down before a
+// the Settings page lands in #app-content (navigation, history
+// restore); the outer AbortController aborts the previous binding, and
+// syncSettingsPage() aborts it when another page replaces Settings, so
+// every listener (add-instance modal, test-connection, confirm dialog,
+// admin dropdown, flash toast, preferences switch) tears down before a
 // new one is wired.
 
 function initSettingsPage() {
@@ -713,7 +714,7 @@ function initSettingsPage() {
       if (animating) return;
       const isOpen = panel.getAttribute('data-open') === 'true';
       setOpen(!isOpen);
-    });
+    }, { signal });
 
     function setOpen(shouldOpen) {
       if (prefersReduced) {
@@ -1073,18 +1074,23 @@ function initSettingsPage() {
 
 }
 
-function hasSettingsControllerPage() {
-  return document.querySelector('[data-page-key="settings"]');
-}
-
-// Direct load (e.g. the Settings page is the initial URL).
-if (hasSettingsControllerPage()) {
-  initSettingsPage();
-}
-
-// HTMX navigation into the Settings page.
-document.body.addEventListener('htmx:afterSwap', (evt) => {
-  if (evt.detail?.target?.id === 'app-content' && hasSettingsControllerPage()) {
+function syncSettingsPage() {
+  if (document.querySelector('#app-content [data-page-key="settings"]')) {
     initSettingsPage();
+  } else {
+    window.__houndarrSettingsPageController?.abort();
   }
-});
+}
+
+// HTMX re-runs this script on every history restore, so this tail also
+// covers restores; drop the previous run's listener so they don't stack.
+window.__houndarrSettingsWiring?.abort();
+window.__houndarrSettingsWiring = new AbortController();
+document.body.addEventListener(
+  'htmx:afterSwap',
+  (evt) => {
+    if (evt.detail?.target?.id === 'app-content') syncSettingsPage();
+  },
+  { signal: window.__houndarrSettingsWiring.signal },
+);
+syncSettingsPage();

@@ -1,7 +1,9 @@
 // Dashboard page controller. initDashboardPage() re-runs every time
-// HTMX swaps the Dashboard partial into #app-content; the outer
-// AbortController aborts the previous binding so listeners don't
-// linger on the detached DOM between navigations.
+// the Dashboard lands in #app-content (navigation, history restore);
+// the outer AbortController aborts the previous binding, and
+// syncDashboardPage() aborts it when another page replaces the
+// Dashboard, so neither listeners nor the next-patrol ticker outlive
+// the page.
 
 function initDashboardPage() {
   window.__houndarrDashboardPageController?.abort();
@@ -1018,17 +1020,23 @@ function initDashboardPage() {
     tickNextPatrol();
 }
 
-// Direct load.
-if (document.querySelector('[data-page-key="dashboard"]')) {
-  initDashboardPage();
+function syncDashboardPage() {
+  if (document.querySelector('#app-content [data-page-key="dashboard"]')) {
+    initDashboardPage();
+  } else {
+    window.__houndarrDashboardPageController?.abort();
+  }
 }
 
-// HTMX navigation.
-document.body.addEventListener('htmx:afterSwap', (evt) => {
-  if (
-    evt.detail?.target?.id === 'app-content' &&
-    document.querySelector('[data-page-key="dashboard"]')
-  ) {
-    initDashboardPage();
-  }
-});
+// HTMX re-runs this script on every history restore, so this tail also
+// covers restores; drop the previous run's listener so they don't stack.
+window.__houndarrDashboardWiring?.abort();
+window.__houndarrDashboardWiring = new AbortController();
+document.body.addEventListener(
+  'htmx:afterSwap',
+  (evt) => {
+    if (evt.detail?.target?.id === 'app-content') syncDashboardPage();
+  },
+  { signal: window.__houndarrDashboardWiring.signal },
+);
+syncDashboardPage();

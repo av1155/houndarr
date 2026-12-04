@@ -1,7 +1,8 @@
-// Logs page controller.  initLogsPage() re-runs every time HTMX
-// swaps the Logs partial into #app-content; the outer AbortController
-// aborts the previous binding so listeners don't linger on the
-// detached DOM between navigations.
+// Logs page controller.  initLogsPage() re-runs every time the Logs
+// page lands in #app-content (navigation, history restore); the outer
+// AbortController aborts the previous binding, and syncLogsPage()
+// aborts it when another page replaces Logs, so neither listeners nor
+// the head poll outlive the page.
 
 function initLogsPage() {
   window.__houndarrLogsPageController?.abort();
@@ -516,6 +517,11 @@ function initLogsPage() {
 
   async function pollHead() {
     if (signal.aborted) return;
+    // Backstop for a swap that replaces Logs without reaching syncLogsPage().
+    if (!FEED.isConnected) {
+      controller.abort();
+      return;
+    }
     try {
       const qs = newestCycleId
         ? `?since_cycle_id=${encodeURIComponent(newestCycleId)}`
@@ -584,15 +590,23 @@ function initLogsPage() {
   updateLiveMeta(null);
 }
 
-if (document.querySelector('[data-page-key="logs"]')) {
-  initLogsPage();
+function syncLogsPage() {
+  if (document.querySelector('#app-content [data-page-key="logs"]')) {
+    initLogsPage();
+  } else {
+    window.__houndarrLogsPageController?.abort();
+  }
 }
 
-document.body.addEventListener('htmx:afterSwap', (evt) => {
-  if (
-    evt.detail?.target?.id === 'app-content' &&
-    document.querySelector('[data-page-key="logs"]')
-  ) {
-    initLogsPage();
-  }
-});
+// HTMX re-runs this script on every history restore, so this tail also
+// covers restores; drop the previous run's listener so they don't stack.
+window.__houndarrLogsWiring?.abort();
+window.__houndarrLogsWiring = new AbortController();
+document.body.addEventListener(
+  'htmx:afterSwap',
+  (evt) => {
+    if (evt.detail?.target?.id === 'app-content') syncLogsPage();
+  },
+  { signal: window.__houndarrLogsWiring.signal },
+);
+syncLogsPage();

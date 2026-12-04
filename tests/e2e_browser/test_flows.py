@@ -1838,6 +1838,227 @@ def test_error_toast_handed_over_after_history_restore(
         page.unroute(pattern)
 
 
+def _nav_to(page: Page, label: str, page_key: str) -> None:
+    """Click a header nav pill and wait for its page to settle in ``#app-content``."""
+    page.locator(".pill-nav").get_by_role("link", name=label, exact=True).click()
+    expect(page.locator(f'#app-content [data-page-key="{page_key}"]')).to_have_count(1)
+    _wait_for_htmx_idle(page)
+
+
+def _is_logs_head_poll(request: Request) -> bool:
+    return "/api/logs/head" in request.url
+
+
+@pytest.mark.integration
+def test_back_and_forward_onto_logs_keep_the_shell(logged_in_page: Page) -> None:
+    """Back and Forward onto Logs land the whole page, not just its content.
+
+    Logs is never in htmx's history cache, so each landing is a restore
+    fetched from the server and swapped into ``<body>``.  The header,
+    nav, Log out and title must survive it, and the Logs page must set
+    itself up, which its first head poll shows.
+    """
+    page = logged_in_page
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+
+    for step, page_key in (
+        (page.go_back, "logs"),
+        (page.go_back, "dashboard"),
+        (page.go_forward, "logs"),
+        (page.go_forward, "settings"),
+        (page.go_back, "logs"),
+    ):
+        if page_key == "logs":
+            # Setup polls at once; the 30 s interval of a leaked poll would miss this window.
+            with page.expect_request(_is_logs_head_poll, timeout=5_000):
+                step()
+            expect(page).to_have_title("Logs | Houndarr")
+            expect(page.locator("header nav")).to_be_visible()
+            expect(page.get_by_role("button", name="Log out")).to_be_visible()
+            expect(page.locator('[data-page-key="logs"]')).to_have_count(1)
+        else:
+            step()
+        expect(page.locator(f'#app-content [data-page-key="{page_key}"]')).to_have_count(1)
+        _wait_for_htmx_idle(page)
+
+    _nav_to(page, "Settings", "settings")
+    expect(page).to_have_title("Settings | Houndarr")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("leave", ["nav", "back"])
+def test_logs_head_poll_stops_after_leaving_logs(
+    logged_in_page: Page, houndarr_url: str, leave: str
+) -> None:
+    """Leaving Logs, by the nav or by Back, stops its 30 s head poll."""
+    page = logged_in_page
+    page.clock.install()
+    page.goto(f"{houndarr_url}/")
+    _wait_for_htmx_idle(page)
+    with page.expect_request(_is_logs_head_poll):
+        _nav_to(page, "Logs", "logs")
+    # Proves the fake clock drives the poll, so silence below means stopped.
+    with page.expect_request(_is_logs_head_poll):
+        page.clock.run_for(31_000)
+
+    if leave == "nav":
+        _nav_to(page, "Settings", "settings")
+    else:
+        page.go_back()
+        expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+        _wait_for_htmx_idle(page)
+    page.wait_for_function("() => window.__houndarrLogsPageController?.signal.aborted === true")
+
+    polls: list[str] = []
+
+    def record(request: Request) -> None:
+        if _is_logs_head_poll(request):
+            polls.append(request.url)
+
+    page.on("request", record)
+    page.clock.run_for(95_000)
+    # Requests are reported in order, so once this one is seen any poll
+    # the fast-forward fired has been recorded too.
+    with page.expect_request(lambda r: r.url.endswith("/api/health")):
+        page.evaluate("p => fetch(p).then(() => null)", f"{houndarr_url}/api/health")
+    page.remove_listener("request", record)
+    assert polls == []
+
+
+@pytest.mark.integration
+def test_dashboard_ticker_stops_after_leaving_dashboard(logged_in_page: Page) -> None:
+    """Leaving the Dashboard aborts its page controller, which clears the
+    1 s next-patrol ticker; coming back by Back sets up a live one."""
+    page = logged_in_page
+    aborted = "() => window.__houndarrDashboardPageController?.signal.aborted"
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    assert page.evaluate(aborted) is False
+
+    _nav_to(page, "Logs", "logs")
+    page.wait_for_function(f"() => ({aborted})() === true")
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    page.wait_for_function(f"() => ({aborted})() === false")
+
+
+def _back_forward_back_onto_settings(page: Page) -> None:
+    """Leave Settings for the Dashboard, then restore Settings three times."""
+    _nav_to(page, "Settings", "settings")
+    _nav_to(page, "Dashboard", "dashboard")
+    for step in (page.go_back, page.go_forward, page.go_back):
+        step()
+        _wait_for_htmx_idle(page)
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+
+
+@pytest.mark.integration
+def test_password_toggle_works_after_history_restore(logged_in_page: Page, console_guard) -> None:
+    """Back onto Settings rebinds the Admin > Security password controls.
+
+    Every restore re-runs the page scripts; the controls must be bound
+    exactly once, both on the restored form and on the form a later
+    swap brings in.  A toggle bound twice flips twice per click and
+    looks dead.
+    """
+    from tests.e2e_browser.conftest import ADMIN_PASS
+
+    for p in _EXPECTED_422_CONSOLE_NOISE:
+        console_guard.allow(p)
+
+    page = logged_in_page
+    _back_forward_back_onto_settings(page)
+    _open_admin_dropdown(page)
+
+    def expect_toggle_flips() -> None:
+        field = page.locator("#admin-security #current-password")
+        toggle = field.locator(
+            "xpath=ancestor::div[contains(@class, 'input-wrap')]//button[@data-pw-toggle]"
+        )
+        expect(field).to_have_attribute("type", "password")
+        toggle.click()
+        expect(field).to_have_attribute("type", "text", timeout=2_000)
+        toggle.click()
+        expect(field).to_have_attribute("type", "password", timeout=2_000)
+
+    expect_toggle_flips()
+
+    pw_form = page.locator("#admin-security form")
+    for name in ("current_password", "new_password", "new_password_confirm"):
+        pw_form.locator(f'input[name="{name}"]').fill(ADMIN_PASS)
+    with page.expect_response(
+        lambda r: r.url.endswith("/settings/account/password") and r.request.method == "POST"
+    ) as resp_info:
+        pw_form.evaluate("f => f.requestSubmit()")
+    assert resp_info.value.status == 422, resp_info.value.status
+    _wait_for_htmx_idle(page)
+    expect(page.locator("#admin-security")).to_contain_text(
+        "New password must be different from current password."
+    )
+    expect_toggle_flips()
+
+
+@pytest.mark.integration
+def test_toast_keeps_its_time_after_history_restores(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """A toast shown after Back and Forward stays up for its full time.
+
+    Each restore re-runs the shell script; a stale copy's hide timer for
+    an earlier toast must not take down a later one.
+    """
+    page = logged_in_page
+    page.clock.install()
+    page.goto(f"{houndarr_url}/")
+    _wait_for_htmx_idle(page)
+    _back_forward_back_onto_settings(page)
+
+    page.evaluate(
+        "() => document.body.dispatchEvent("
+        "new CustomEvent('houndarr-toast', { detail: 'First message' }))"
+    )
+    page.clock.run_for(1_200)
+    page.evaluate("() => window.houndarrShowToast('Second message')")
+    # Past the first toast's 2.4 s, inside the second one's.
+    page.clock.run_for(1_500)
+    toast = page.locator("#toast")
+    expect(toast).to_be_visible()
+    expect(toast).not_to_have_class(re.compile(r"\bis-leaving\b"))
+    expect(toast.locator(".toast__label")).to_have_text("Second message")
+
+
+@pytest.mark.integration
+def test_tooltips_show_after_history_restores(logged_in_page: Page) -> None:
+    """A tooltip opens after Back and Forward even when one was shown before.
+
+    Each restore re-runs the tooltip script and throws away the panel an
+    earlier run made; triggers must bind to the run whose panel is live.
+    """
+    page = logged_in_page
+    add_button = page.get_by_role("button", name=re.compile(r"add\s*instance", re.I)).first
+    trigger = page.locator("#add-instance-modal[open] [data-tip-ref]").first
+    shown = page.locator(".app-tooltip.is-visible")
+
+    def hover_first_tooltip() -> None:
+        add_button.click()
+        _expect_dialog_ready(page, page.locator('form[data-form-mode="add"]'))
+        trigger.hover()
+        expect(shown).to_have_count(1)
+        expect(shown).to_be_visible()
+        page.mouse.move(0, 0)
+        expect(shown).to_have_count(0)
+        page.locator('#add-instance-modal [data-close-add-instance-modal="true"]').first.click()
+        expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+
+    _nav_to(page, "Settings", "settings")
+    hover_first_tooltip()
+    _back_forward_back_onto_settings(page)
+    hover_first_tooltip()
+    expect(page.locator("#app-tooltip")).to_have_count(1)
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize(
     ("failure", "motion", "message"),

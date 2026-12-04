@@ -69,7 +69,7 @@ Houndarr still starts. It writes a new `houndarr.masterkey` and logs
 a warning naming that file and each instance whose API key it cannot
 decrypt. Instance names, URLs, types, and settings survive; only the
 API keys are lost. Those instances stop searching. An enabled one
-shows as offline on the dashboard and as `Error` on the Settings page,
+shows as needing attention on the dashboard and as `Error` on the Settings page,
 with
 `API key cannot be decrypted with the current master key; enter it again under Settings > Instances > Edit`
 on the dashboard and the Logs page. A disabled one shows the same

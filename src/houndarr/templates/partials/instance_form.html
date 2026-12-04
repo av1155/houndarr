@@ -254,7 +254,8 @@
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide" for="{{ form_id }}-url">URL</label>
-          <input id="{{ form_id }}-url" name="url" type="url" required
+          {#- The URL can carry the *arr password: keep it out of the browser's form history. #}
+          <input id="{{ form_id }}-url" name="url" type="url" required autocomplete="off"
                  data-instance-field="url"
                  data-sonarr-placeholder="http://sonarr:8989"
                  data-radarr-placeholder="http://radarr:7878"

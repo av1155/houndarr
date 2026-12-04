@@ -1571,18 +1571,7 @@ def test_api_key_reveal_copy_fallback_targets_open_dialog(
     """
     page = logged_in_page
     page.goto(f"{houndarr_url}/settings")
-    _open_admin_dropdown(page)
-
-    # Open the reveal dialog. Generate from a clean state, or regenerate
-    # if a previous test in the session already configured a key.
-    submit = page.locator('form[action="/settings/api-key/generate"] button[type="submit"]')
-    if submit.inner_text().strip() == "Regenerate key":
-        submit.click()
-        page.locator("#confirm-go").click()
-    else:
-        submit.click()
-    reveal = page.locator("dialog#api-key-reveal-modal[open]")
-    expect(reveal).to_be_visible(timeout=4_000)
+    _open_api_key_reveal(page)
 
     # Force the non-secure-context fallback path by removing the
     # clipboard API, and instrument execCommand to capture the textarea
@@ -1626,6 +1615,180 @@ def test_api_key_reveal_copy_fallback_targets_open_dialog(
     assert state["parentTag"] == "DIALOG", (
         f"fallback textarea parent was {state['parentTag']!r}, expected DIALOG"
     )
+
+
+def _open_api_key_reveal(page: Page) -> str:
+    """Generate (or regenerate) the API key on Settings and return the key shown."""
+    _open_admin_dropdown(page)
+    submit = page.locator('form[action$="/settings/api-key/generate"] button[type="submit"]')
+    regenerate = submit.inner_text().strip() == "Regenerate key"
+    submit.click()
+    if regenerate:
+        page.locator("#confirm-go").click()
+    expect(page.locator("dialog#api-key-reveal-modal[open]")).to_be_visible(timeout=4_000)
+    return page.locator("#houndarr-api-key-token").inner_text().strip()
+
+
+def _history_cache(page: Page) -> str:
+    return page.evaluate("() => localStorage.getItem('htmx-history-cache') || ''")
+
+
+def _add_instance_and_open_edit(page: Page, url: str, name: str) -> Locator:
+    """Add a Sonarr instance at ``url`` from Settings and open its Edit dialog."""
+    add_form = _open_filled_add_form(page, url, name)
+    _test_connection_and_wait_for_success(
+        page, add_form, add_form.locator("button[data-test-connection-btn]")
+    )
+    _submit_form(add_form)
+    row = page.locator("#instance-tbody tr").filter(has_text=name)
+    expect(row).to_have_count(1, timeout=10_000)
+    row.locator('button[hx-get*="/settings/instances/"]').click()
+    edit_form = page.locator('form[data-form-mode="edit"]')
+    _expect_dialog_ready(page, edit_form)
+    return edit_form
+
+
+@pytest.mark.integration
+def test_back_with_the_api_key_shown_keeps_it_out_of_history(logged_in_page: Page) -> None:
+    """Back with the one-time key on screen must not save it to htmx's
+    localStorage history cache, and Forward must not bring it back."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    key = _open_api_key_reveal(page)
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    assert key not in _history_cache(page)
+
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator(".pill-nav")).to_be_visible()
+    expect(page.locator("#api-key-reveal-modal")).to_have_count(0)
+    assert key not in page.content()
+    assert key not in _history_cache(page)
+
+
+@pytest.mark.integration
+def test_forward_after_back_with_the_api_key_shown_shows_the_new_key(logged_in_page: Page) -> None:
+    """With an older Settings snapshot cached, Back with the key on screen
+    then Forward shows the section for the key just made, not the old one."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Settings", "settings")
+    _open_api_key_reveal(page)
+    created = page.locator("#admin-api-key time").first.get_attribute("datetime")
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#admin-api-key time").first).to_have_attribute("datetime", created)
+
+
+@pytest.mark.integration
+def test_secrets_in_an_old_snapshot_are_not_saved_again(logged_in_page: Page) -> None:
+    """A Settings snapshot an older Houndarr saved can hold the key dialog or
+    an Edit form; leaving Settings must not save them again."""
+    page = logged_in_page
+    key = f"hndarr_{uuid.uuid4().hex}"
+    password = f"pw{uuid.uuid4().hex}"
+    _nav_to(page, "Settings", "settings")
+    _nav_to(page, "Dashboard", "dashboard")
+    page.evaluate(
+        """([key, password]) => {
+          const cache = JSON.parse(localStorage.getItem('htmx-history-cache'));
+          const entry = cache.find((e) => e.url.endsWith('/settings'));
+          entry.content += '<dialog id="api-key-reveal-modal" open>'
+            + '<code id="houndarr-api-key-token">' + key + '</code></dialog>'
+            + '<div id="edit-instance-form-shell-9"><input name="url" value="http://u:'
+            + password + '@sonarr:8989"></div>';
+          localStorage.setItem('htmx-history-cache', JSON.stringify(cache));
+        }""",
+        [key, password],
+    )
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    _nav_to(page, "Dashboard", "dashboard")
+    raw = _history_cache(page)
+    assert key not in raw
+    assert password not in raw
+
+
+@pytest.mark.integration
+def test_failed_restore_after_back_with_the_api_key_shown_unlocks_the_page(
+    logged_in_page: Page, console_guard
+) -> None:
+    """Back with the key dialog open drops the dialog before the snapshot; when
+    the restore then fails, the page it leaves behind must still scroll."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    logs = re.compile(r"/logs(\?.*)?$")
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+    _open_api_key_reveal(page)
+    page.route(logs, lambda route: route.fulfill(status=500, body="Internal Server Error"))
+    try:
+        with page.expect_response(lambda r: r.status == 500):
+            page.go_back()
+        expect(page.locator("#api-key-reveal-modal")).to_have_count(0)
+        assert page.evaluate("() => document.body.style.overflow") == ""
+    finally:
+        page.unroute(logs)
+
+
+@pytest.mark.integration
+def test_back_with_the_edit_dialog_open_keeps_the_url_password_out_of_history(
+    logged_in_page: Page, mock_sonarr_url: str
+) -> None:
+    """The Edit dialog shows the *arr URL as entered, password included;
+    Back with it open must not save that to the history cache."""
+    page = logged_in_page
+    password = f"pw{uuid.uuid4().hex}"
+    _nav_to(page, "Settings", "settings")
+    edit_form = _add_instance_and_open_edit(
+        page,
+        mock_sonarr_url.replace("://", f"://e2e:{password}@", 1),
+        f"E2E URL Password {uuid.uuid4().hex[:8]}",
+    )
+    assert password in edit_form.locator('input[name="url"]').input_value()
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    assert password not in _history_cache(page)
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    assert password not in page.content()
+
+
+@pytest.mark.integration
+def test_failed_restore_after_back_with_the_edit_dialog_open_closes_it(
+    logged_in_page: Page, mock_sonarr_url: str, console_guard
+) -> None:
+    """Back with the Edit dialog open drops its form before the snapshot; when
+    the restore then fails, the dialog must close rather than stay open empty."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    logs = re.compile(r"/logs(\?.*)?$")
+    instance_name = f"E2E Edit Restore {uuid.uuid4().hex[:8]}"
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+    _add_instance_and_open_edit(page, mock_sonarr_url, instance_name)
+    page.route(logs, lambda route: route.fulfill(status=500, body="Internal Server Error"))
+    try:
+        with page.expect_response(lambda r: r.status == 500):
+            page.go_back()
+        assert page.evaluate("() => document.getElementById('add-instance-modal').open") is False
+        assert page.evaluate("() => document.body.style.overflow") == ""
+    finally:
+        page.unroute(logs)
+
+    row = page.locator("#instance-tbody tr").filter(has_text=instance_name)
+    row.locator('button[hx-get*="/settings/instances/"]').click()
+    _expect_dialog_ready(page, page.locator('form[data-form-mode="edit"]'))
 
 
 @pytest.mark.integration

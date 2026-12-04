@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -365,6 +366,27 @@ def test_edit_form_returns_partial(app: TestClient) -> None:
     assert b'name="enabled"' not in resp.content
     # API key field must not contain the real key - only the sentinel
     assert b"__UNCHANGED__" in resp.content
+
+
+def test_edit_form_is_never_stored_by_the_browser(app: TestClient) -> None:
+    """The form shows the *arr URL as entered, so its password stays out of the disk cache."""
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    resp = app.get("/settings/instances/1/edit")
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-store"
+    # app.js drops the form from history snapshots by this id.
+    assert b'id="edit-instance-form-shell-1"' in resp.content
+
+
+@pytest.mark.parametrize("path", ["/settings/instances/add-form", "/settings/instances/1/edit"])
+def test_url_input_stays_out_of_form_history(app: TestClient, path: str) -> None:
+    """The *arr URL can carry a password, which the browser must not remember."""
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    url_input = re.search(r'<input[^>]*\bname="url"[^>]*>', app.get(path).text)
+    assert url_input is not None
+    assert 'autocomplete="off"' in url_input.group(0)
 
 
 def test_edit_form_not_found(app: TestClient) -> None:

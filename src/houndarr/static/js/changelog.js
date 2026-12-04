@@ -25,6 +25,23 @@
     return document.getElementById('changelog-modal');
   }
 
+  // Swapping the dialog for a fresh, empty #changelog-slot keeps an HTMX
+  // target for later force-opens from Settings (or another auto-trigger
+  // after a full reload).
+  function replaceWithEmptySlot(dialog) {
+    const slot = document.createElement('div');
+    slot.id = 'changelog-slot';
+    slot.setAttribute('aria-hidden', 'true');
+    dialog.replaceWith(slot);
+  }
+
+  // A history restore can bring the dialog back from a snapshot without
+  // its modal state; drop that copy the way a close would.
+  const restoredDialog = getDialog();
+  if (restoredDialog && !restoredDialog.matches(':modal')) {
+    replaceWithEmptySlot(restoredDialog);
+  }
+
   function openDialog() {
     const dialog = getDialog();
     if (!dialog || dialog.open) {
@@ -57,13 +74,7 @@
     if (!dialog) return;
     hxCloseDialogAnimated(dialog, closeAnimationMs, () => {
       restoreFocus();
-      // Replace the dialog with a fresh empty #changelog-slot so future
-      // force-opens from Settings (or another auto-trigger after full
-      // reload) still have an HTMX target to swap into.
-      const slot = document.createElement('div');
-      slot.id = 'changelog-slot';
-      slot.setAttribute('aria-hidden', 'true');
-      dialog.replaceWith(slot);
+      replaceWithEmptySlot(dialog);
     });
   }
 

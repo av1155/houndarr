@@ -4,17 +4,17 @@ Three rules apply per response, keyed off the request path and the
 response ``Content-Type``:
 
 1. HTML documents and HTMX partials default to ``Cache-Control:
-   no-cache`` plus ``Vary: HX-Request``.  ``no-cache`` is MDN's
-   canonical recommendation for HTML: the browser may store the
-   response but must revalidate it on every load, so a deploy that
-   changes the cache-busted asset URL
+   no-cache`` plus ``Vary: HX-Request, HX-History-Restore-Request``.
+   ``no-cache`` is MDN's canonical recommendation for HTML: the
+   browser may store the response but must revalidate it on every
+   load, so a deploy that changes the cache-busted asset URL
    (``/static/css/app.built.css?v={{ version }}``) is picked up on the
-   next navigation instead of after a manual hard reload.  ``Vary:
-   HX-Request`` is required because routes such as ``GET /dashboard``
+   next navigation instead of after a manual hard reload.  The
+   ``Vary`` headers are required because routes such as ``GET /``
    return either a full page or an ``#app-content`` partial depending
-   on the request header (``is_hx_request``); without the ``Vary``
-   directive, restoring a closed tab can render a stored partial as
-   the entire page.
+   on those two request headers (``is_hx_request``); without them,
+   restoring a closed tab can render a stored partial as the entire
+   page.
 
 2. ``/static/*`` 2xx responses default to ``Cache-Control: public,
    max-age=31536000, immutable``.  ``base.html`` busts these via
@@ -32,7 +32,7 @@ response ``Content-Type``:
 All three branches use ``setdefault`` for ``Cache-Control`` so a
 route that has already set a ``Cache-Control`` header keeps its
 value: the middleware only fills in a sensible default when the
-route was silent.  The ``Vary`` branch appends ``HX-Request`` to any
+route was silent.  The ``Vary`` branch appends its two headers to any
 pre-existing ``Vary`` value rather than overwriting it.
 """
 
@@ -48,6 +48,7 @@ _HTML_CONTENT_TYPE_PREFIX = "text/html"
 _JSON_CONTENT_TYPE_PREFIX = "application/json"
 _STATIC_PATH_PREFIX = "/static/"
 _VARY_HX_REQUEST = "HX-Request"
+_VARY_HX_HISTORY_RESTORE = "HX-History-Restore-Request"
 
 _HTML_CACHE_CONTROL = "no-cache"
 _STATIC_CACHE_CONTROL = "public, max-age=31536000, immutable"
@@ -82,6 +83,7 @@ class CacheControlMiddleware(BaseHTTPMiddleware):
         if content_type.startswith(_HTML_CONTENT_TYPE_PREFIX):
             response.headers.setdefault("Cache-Control", _HTML_CACHE_CONTROL)
             _add_vary(response, _VARY_HX_REQUEST)
+            _add_vary(response, _VARY_HX_HISTORY_RESTORE)
         elif content_type.startswith(_JSON_CONTENT_TYPE_PREFIX):
             response.headers.setdefault("Cache-Control", _JSON_CACHE_CONTROL)
         return response

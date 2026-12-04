@@ -15,6 +15,14 @@
 // hover-only reveals (e.g. the dashboard's Searched value).
 
 (function () {
+  // HTMX re-runs this script on every history restore, at times before an
+  // earlier restore's run; abort the previous run's listeners so the
+  // latest run alone handles the page.
+  window.__houndarrTooltipController?.abort();
+  const controller = new AbortController();
+  window.__houndarrTooltipController = controller;
+  const { signal } = controller;
+
   let panel = null;
   let caret = null;
   let contentHost = null;
@@ -23,6 +31,8 @@
 
   function ensurePanel() {
     if (panel) return;
+    // A history restore brings back an inert copy of an earlier run's panel.
+    document.getElementById("app-tooltip")?.remove();
     panel = document.createElement("div");
     panel.id = "app-tooltip";
     panel.className = "app-tooltip";
@@ -161,10 +171,10 @@
     // entirely in the click handler's hands.
     el.addEventListener("pointerenter", function (event) {
       if (event.pointerType === "mouse") show(el);
-    });
+    }, { signal });
     el.addEventListener("pointerleave", function (event) {
       if (event.pointerType === "mouse") scheduleHide();
-    });
+    }, { signal });
     // Keyboard tab-focus should reveal the tooltip, but the same
     // focusin event also fires when touch / mouse taps set focus on
     // the button.  :focus-visible is the UA's own keyboard-vs-pointer
@@ -179,8 +189,8 @@
         // touch for those browsers, but safe for keyboard users.
         show(el);
       }
-    });
-    el.addEventListener("focusout", scheduleHide);
+    }, { signal });
+    el.addEventListener("focusout", scheduleHide, { signal });
     // Tap / click toggles.  On touch devices this is the sole path
     // that opens the tooltip, so the first tap shows it and each
     // subsequent tap flips state.
@@ -191,7 +201,7 @@
         return;
       }
       show(el);
-    });
+    }, { signal });
   }
 
   function initTooltips(root) {
@@ -203,13 +213,13 @@
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") hide();
-  });
+  }, { signal });
   document.addEventListener("click", function (event) {
     if (!activeTrigger) return;
     if (activeTrigger.contains(event.target)) return;
     if (panel && panel.contains(event.target)) return;
     hide();
-  });
+  }, { signal });
   // Reposition an open tooltip if the viewport changes; scroll + resize
   // both shift the trigger's rect so the panel needs to follow.
   window.addEventListener(
@@ -217,20 +227,27 @@
     function () {
       if (activeTrigger) position(activeTrigger);
     },
-    { passive: true, capture: true },
+    { passive: true, capture: true, signal },
   );
   window.addEventListener("resize", function () {
     if (activeTrigger) position(activeTrigger);
-  });
+  }, { signal });
 
-  document.addEventListener("DOMContentLoaded", function () {
-    initTooltips(document);
-  });
-  if (document.body) {
-    document.body.addEventListener("htmx:afterSwap", function (event) {
-      initTooltips(event.target);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () {
+      initTooltips(document);
+    }, { signal });
+  } else {
+    // A history restore re-runs this script on fresh markup that still
+    // carries the bound marker from listeners the restore discarded.
+    document.querySelectorAll("[data-tip-bound]").forEach(function (el) {
+      delete el.dataset.tipBound;
     });
+    initTooltips(document);
   }
+  document.body.addEventListener("htmx:afterSwap", function (event) {
+    initTooltips(event.target);
+  }, { signal });
 
   window.initTooltips = initTooltips;
 })();

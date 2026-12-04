@@ -2,6 +2,12 @@
 // so it is available on both initial page load and HTMX navigation.
 // The overlay scrollbar module lives in hx-scrollbar.js.
 
+// HTMX re-runs this script on every history restore, at times before an
+// earlier restore's run; abort the previous run's listeners so the
+// latest run alone handles the page.
+window.__houndarrAppController?.abort();
+window.__houndarrAppController = new AbortController();
+
 (function () {
   function getCsrfToken() {
     const match = document.cookie.match(/(?:^|;\s*)houndarr_csrf=([^;]+)/);
@@ -25,18 +31,20 @@
   // Aborting before the request leaves the browser keeps every engine
   // quiet without weakening the autouse console_guard fixture in the
   // browser-e2e suite.
+  const { signal } = window.__houndarrAppController;
   let isUnloading = false;
   window.addEventListener('pagehide', function () {
     isUnloading = true;
-  });
+  }, { signal });
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
     if (isUnloading) {
       evt.preventDefault();
     }
-  });
+  }, { signal });
 })();
 
 (function () {
+  const { signal } = window.__houndarrAppController;
   const TOAST_VISIBLE_MS = 2400;
   const TOAST_MAX_VISIBLE_MS = 8000;
   // Keeps a long message, such as a refusal's reason, up long enough to read.
@@ -65,7 +73,7 @@
       watchedDialogs.add(dialog);
       dialog.addEventListener('close', function () {
         handOverToast(dialog, base);
-      });
+      }, { signal });
     }
     return toast;
   }
@@ -142,7 +150,7 @@
     else if (payload && typeof payload.value === 'string') msg = payload.value;
     else if (payload && typeof payload.message === 'string') msg = payload.message;
     if (msg) showToast(msg);
-  });
+  }, { signal });
 
   // GETs are skipped: the dashboard polls every 30 s and would toast on each miss while offline.
   function isMutation(detail) {
@@ -160,12 +168,12 @@
       return;
     }
     showToast(requestFailedMessage(detail.xhr));
-  });
+  }, { signal });
 
   document.body.addEventListener('htmx:sendError', function (evt) {
     if (!isMutation(evt.detail)) return;
     showToast('Could not reach Houndarr. Check that it is running, then try again.');
-  });
+  }, { signal });
 
   function consumeFlashCookie() {
     const match = document.cookie.match(/(?:^|;\s*)houndarr_flash=([^;]*)/);
@@ -180,10 +188,14 @@
     try { msg = decodeURIComponent(raw); } catch { msg = raw; }
     if (msg) showToast(msg);
   }
+  // A history restore can bring back a toast that was showing; no timer
+  // of this run would ever hide it.
+  document.getElementById('toast')?.setAttribute('hidden', '');
   consumeFlashCookie();
 })();
 
 (function () {
+  const { signal } = window.__houndarrAppController;
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const navLinks = () =>
     Array.from(document.querySelectorAll('[data-shell-nav="true"][data-shell-route]'));
@@ -275,6 +287,50 @@
     syncDocumentTitleFromContent();
   }
 
+  // Swapping out a page under an open modal skips the modal's close, so
+  // nothing releases the scroll lock it put on <body>; a restore can also
+  // bring a dialog back open without making it modal.
+  function releaseOrphanedModalState() {
+    document.querySelectorAll('dialog[open]').forEach((dialog) => {
+      if (!dialog.matches(':modal')) dialog.close();
+    });
+    if (!document.querySelector('dialog:modal')) {
+      document.body.style.overflow = '';
+    }
+  }
+
+  // htmx swaps a cache-miss restore, or an #app-content navigation, whenever
+  // its reply lands, even after the other has replaced the page. A restore
+  // that starts drops the navigations still in flight, and whichever lands
+  // first drops the other. All are kept on window so a later run of this
+  // script can still drop them.
+  window.__houndarrPendingNavigations ||= new Set();
+
+  function abandonPendingRestore() {
+    window.__houndarrPendingRestore?.abort();
+    window.__houndarrPendingRestore = null;
+  }
+
+  function abandonPendingNavigations() {
+    const pending = window.__houndarrPendingNavigations;
+    if (!pending.size) return;
+    // An abort can release a request htmx queued behind it; drop that too.
+    while (pending.size) {
+      const xhrs = Array.from(pending);
+      pending.clear();
+      xhrs.forEach((xhr) => xhr.abort());
+    }
+    setShellLoading(false);
+  }
+
+  function settleShellAfterPageChange() {
+    // A restored snapshot was taken mid-navigation, with the loading dim on.
+    setShellLoading(false);
+    releaseOrphanedModalState();
+    syncShellUi();
+    triggerShellEnter();
+  }
+
   const toggle = document.getElementById('mobile-nav-toggle');
   const menu = document.getElementById('mobile-nav-menu');
   const backdrop = document.getElementById('mobile-nav-backdrop');
@@ -290,25 +346,30 @@
       backdrop.classList.toggle('is-visible', expanded);
     }
   };
+  // A history restore can bring the menu back open.
+  setExpanded(false);
 
   if (backdrop) {
-    backdrop.addEventListener('click', () => setExpanded(false));
+    backdrop.addEventListener('click', () => setExpanded(false), { signal });
   }
 
   toggle.addEventListener('click', function () {
     const isOpen = toggle.getAttribute('aria-expanded') === 'true';
     setExpanded(!isOpen);
-  });
+  }, { signal });
 
   window.addEventListener('resize', function () {
     if (window.innerWidth >= 640) {
       setExpanded(false);
     }
-  });
+  }, { signal });
 
   syncShellUi();
 
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
+    if (evt.detail.target?.id === 'app-content') {
+      window.__houndarrPendingNavigations.add(evt.detail.xhr);
+    }
     const triggerEl = evt.detail.elt;
     if (!(triggerEl instanceof Element)) {
       return;
@@ -318,41 +379,56 @@
     }
     setExpanded(false);
     setShellLoading(true);
-  });
+  }, { signal });
+
+  document.body.addEventListener('htmx:afterRequest', function (evt) {
+    window.__houndarrPendingNavigations.delete(evt.detail.xhr);
+  }, { signal });
+
+  document.body.addEventListener('htmx:historyCacheMiss', function (evt) {
+    abandonPendingNavigations();
+    abandonPendingRestore();
+    window.__houndarrPendingRestore = evt.detail.xhr;
+  }, { signal });
 
   document.body.addEventListener('htmx:afterSwap', function (evt) {
     if (!evt.detail.target || evt.detail.target.id !== 'app-content') {
       return;
     }
-    setShellLoading(false);
-    syncShellUi();
-    triggerShellEnter();
+    abandonPendingRestore();
+    settleShellAfterPageChange();
     // Treat every #app-content swap as a page navigation and jump to the
     // top of the viewport, matching the browser's native behaviour for
     // full-page loads. htmx:historyRestore (browser back/forward) has its
     // own handler below and intentionally does NOT reset scroll so the
     // user's prior scroll position is preserved on back navigation.
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  });
+  }, { signal });
 
   document.body.addEventListener('htmx:responseError', function () {
     setShellLoading(false);
-  });
+  }, { signal });
 
   document.body.addEventListener('htmx:sendError', function () {
     setShellLoading(false);
-  });
+  }, { signal });
 
-  document.body.addEventListener('htmx:historyRestore', function () {
-    syncShellUi();
-    triggerShellEnter();
-  });
+  document.body.addEventListener('htmx:historyRestore', function (evt) {
+    if (evt.detail.cacheMiss) {
+      window.__houndarrPendingRestore = null;
+    } else {
+      abandonPendingRestore();
+    }
+    // The restore detached the target of any navigation still in flight.
+    abandonPendingNavigations();
+    settleShellAfterPageChange();
+  }, { signal });
 
   window.addEventListener('popstate', function () {
     window.setTimeout(function () {
       syncShellUi();
       triggerShellEnter();
     }, 0);
-  });
+  }, { signal });
 })();
 

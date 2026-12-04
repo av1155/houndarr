@@ -51,9 +51,15 @@ function hxAttachThumbDrag(thumb, read, apply) {
   thumb.addEventListener('pointercancel', end);
 }
 
+// HTMX re-runs this script on every history restore; drop the previous
+// run's window and body listeners and observers so they don't stack.
+if (window.__houndarrScrollbarController) window.__houndarrScrollbarController.abort();
+window.__houndarrScrollbarController = new AbortController();
+
 // Window bar: sizes + positions `.hx-scrollbar__thumb` against window
 // scroll. Stays visible the whole time the page is scrollable (no fade).
 (function () {
+  var signal = window.__houndarrScrollbarController.signal;
   var bar = document.querySelector('.hx-scrollbar--window');
   var thumb = bar && bar.querySelector('.hx-scrollbar__thumb');
   if (!bar || !thumb) return;
@@ -89,13 +95,13 @@ function hxAttachThumbDrag(thumb, read, apply) {
     rafId = window.requestAnimationFrame(update);
   }
 
-  window.addEventListener('scroll', schedule, { passive: true });
-  window.addEventListener('resize', schedule, { passive: true });
+  window.addEventListener('scroll', schedule, { passive: true, signal: signal });
+  window.addEventListener('resize', schedule, { passive: true, signal: signal });
 
   // Recalculate when HTMX swaps change content height, or when any other
   // DOM mutation (modals, async content) changes scrollable area.
-  document.body.addEventListener('htmx:afterSettle', schedule);
-  document.body.addEventListener('htmx:afterSwap', schedule);
+  document.body.addEventListener('htmx:afterSettle', schedule, { signal: signal });
+  document.body.addEventListener('htmx:afterSwap', schedule, { signal: signal });
   var observer = new MutationObserver(schedule);
   observer.observe(document.body, { childList: true, subtree: true });
   // ResizeObserver catches CSS-animated height changes (e.g. the Settings
@@ -104,6 +110,10 @@ function hxAttachThumbDrag(thumb, read, apply) {
   // technically scrolling stops being possible, leaving a phantom bar.
   var resizeObserver = new ResizeObserver(schedule);
   resizeObserver.observe(document.body);
+  signal.addEventListener('abort', function () {
+    observer.disconnect();
+    resizeObserver.disconnect();
+  });
 
   hxAttachThumbDrag(
     thumb,
@@ -135,6 +145,9 @@ function hxAttachThumbDrag(thumb, read, apply) {
   var MIN_THUMB_PX = 32;
 
   function attach(dialog, target) {
+    // A history restore can bring back the bar of an earlier open, frozen.
+    var stale = dialog.querySelectorAll(':scope > .hx-scrollbar--modal');
+    for (var i = 0; i < stale.length; i += 1) stale[i].remove();
     var bar = document.createElement('div');
     bar.className = 'hx-scrollbar hx-scrollbar--modal';
     bar.setAttribute('aria-hidden', 'true');
@@ -252,6 +265,7 @@ function hxAttachThumbDrag(thumb, read, apply) {
   scan();
   // HTMX swaps can inject or replace dialog markup (e.g. add-instance
   // modal body is swapped in from the server).
-  document.body.addEventListener('htmx:afterSettle', scan);
-  document.body.addEventListener('htmx:afterSwap', scan);
+  var signal = window.__houndarrScrollbarController.signal;
+  document.body.addEventListener('htmx:afterSettle', scan, { signal: signal });
+  document.body.addEventListener('htmx:afterSwap', scan, { signal: signal });
 })();

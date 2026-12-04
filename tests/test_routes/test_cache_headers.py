@@ -1,8 +1,9 @@
 """Tests for the global ``CacheControlMiddleware``.
 
 The middleware sets three different cache contracts based on response
-shape: ``no-cache`` for HTML (with ``Vary: HX-Request`` so HTMX
-partials and full pages cache separately), an aggressive
+shape: ``no-cache`` for HTML (with ``Vary: HX-Request,
+HX-History-Restore-Request`` so HTMX partials and full pages cache
+separately), an aggressive
 ``public, max-age=31536000, immutable`` for ``/static/*`` 2xx
 responses (safe because every URL is version-busted via
 ``?v={{ version }}``), and ``no-store`` for JSON polling endpoints.
@@ -51,6 +52,15 @@ def test_html_setup_page_sets_vary_hx_request(app: TestClient) -> None:
     assert resp.status_code == 200
     vary_parts = [p.strip() for p in resp.headers.get("vary", "").split(",")]
     assert "HX-Request" in vary_parts
+
+
+def test_html_setup_page_sets_vary_history_restore(app: TestClient) -> None:
+    """HTML responses declare ``Vary: HX-History-Restore-Request`` so a
+    history restore, which gets the full page, never reuses a stored
+    partial."""
+    resp = app.get("/setup", follow_redirects=False)
+    vary_parts = [p.strip() for p in resp.headers.get("vary", "").split(",")]
+    assert "HX-History-Restore-Request" in vary_parts
 
 
 def test_htmx_partial_response_sets_no_cache_and_vary(app: TestClient) -> None:
@@ -140,8 +150,9 @@ def test_api_health_json_does_not_get_html_vary(app: TestClient) -> None:
     """Non-HTML responses skip the ``Vary: HX-Request`` rule because
     they never branch on the HX-Request header."""
     resp = app.get("/api/health")
-    vary = resp.headers.get("vary", "")
-    assert "HX-Request" not in [p.strip() for p in vary.split(",")]
+    vary_parts = [p.strip() for p in resp.headers.get("vary", "").split(",")]
+    assert "HX-Request" not in vary_parts
+    assert "HX-History-Restore-Request" not in vary_parts
 
 
 def test_repeated_html_request_keeps_single_vary_entry(app: TestClient) -> None:
@@ -154,6 +165,7 @@ def test_repeated_html_request_keeps_single_vary_entry(app: TestClient) -> None:
     for resp in (first, second):
         vary_parts = [p.strip() for p in resp.headers.get("vary", "").split(",")]
         assert vary_parts.count("HX-Request") == 1
+        assert vary_parts.count("HX-History-Restore-Request") == 1
 
 
 def test_authenticated_dashboard_html_sets_no_cache(app: TestClient) -> None:

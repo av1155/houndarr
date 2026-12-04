@@ -1,12 +1,15 @@
 {# Logs page content partial.  Emitted for direct loads of /logs and
-   for HTMX shell-swaps (HX-Request header present); base.html is
-   skipped in the latter case so only this fragment ships.
+   for HTMX shell-swaps (is_hx_request); base.html is skipped in the
+   latter case so only this fragment ships.
 
    hx-history="false" prevents HTMX from snapshotting this page into
    its localStorage cache.  The feed is live-polled and cycle cards
    carry per-session expand/collapse state in JS; caching a stale
    snapshot would surface collapsed cards the user had expanded (and
-   vice-versa) on browser back-nav. #}
+   vice-versa) on browser back-nav.  Back or Forward onto Logs is
+   therefore always a cache miss, which HTMX fetches with
+   HX-History-Restore-Request and swaps into <body>, so that request
+   gets the full page with base.html. #}
 {% import "_macros/forms.html" as forms %}
 <div class="sr-only" data-page-key="logs" data-page-title="Logs | Houndarr" hx-history="false" aria-hidden="true"></div>
 

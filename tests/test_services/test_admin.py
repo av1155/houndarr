@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from houndarr.config import DEFAULT_UPGRADE_SERIES_WINDOW_SIZE
 from houndarr.database import close_all_pools, get_db, set_db_path
+from houndarr.engine import search_loop
 from houndarr.errors import ServiceError
 from houndarr.routes.settings._helpers import blank_instance
 from houndarr.services.admin import (
@@ -487,6 +488,9 @@ async def test_factory_reset_deletes_files_and_reinits(
     Path(key_path).write_bytes(original_key)
 
     fake_app = _FakeApp(supervisor=None, master_key=original_key)
+    search_loop._chronological_walks[(1, "missing")] = search_loop._ChronologicalWalk(
+        "http://sonarr:8989", 3, 10, {101, 102}
+    )
 
     # Skip the real Supervisor.start() so no asyncio tasks leak; we only
     # care that factory_reset rewires app.state with a Supervisor instance.
@@ -496,6 +500,9 @@ async def test_factory_reset_deletes_files_and_reinits(
     )
 
     await factory_reset(app=cast("FastAPI", fake_app), data_dir=tmp_data_dir)
+
+    # The new instance 1 must not inherit the old one's Chronological walk.
+    assert search_loop._chronological_walks == {}
 
     # DB file recreated, master-key file rotated.
     assert Path(db_path).exists()

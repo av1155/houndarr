@@ -70,6 +70,21 @@ def _zero_inter_search_delay(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _forget_chronological_walks() -> Iterator[None]:
+    """Start every test with no held Chronological walk.
+
+    Walks are kept per instance id in module state, and the engine, route
+    and client tests all reuse ids from 1, so a walk one test leaves would
+    make another test's cycle skip items.
+    """
+    from houndarr.engine.search_loop import forget_chronological_walks
+
+    forget_chronological_walks()
+    yield
+    forget_chronological_walks()
+
+
+@pytest.fixture(autouse=True)
 def _disable_dashboard_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     """Force the dashboard aggregate cache off in the default fixture.
 

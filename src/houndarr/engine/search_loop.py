@@ -187,6 +187,72 @@ def _reset_random_deck(instance_id: int, search_kind: SearchKind | str) -> None:
     _random_decks.pop((instance_id, str(search_kind)), None)
 
 
+# ---------------------------------------------------------------------------
+# Chronological search order: the walk through the wanted list
+# ---------------------------------------------------------------------------
+#
+# A Chronological pass that fills its batch partway down a page leaves the
+# offset on that page, and the next cycle reads the page from the top again.
+# Cooldowns are what move that cycle past the items already searched, so with
+# Cooldown 0, or a cooldown that ends before the walk leaves the page, nothing
+# else would move it on (#954).  Each (instance, missing/cutoff) pair
+# therefore remembers the ids it has searched on the page its walk stopped
+# at, and a pass that resumes on that page, page size and URL skips them.
+# With the pass's cooldown on, only that page: past it, cooldowns alone
+# decide, so a season met again further down after its cooldown ends is
+# searched again.  At cooldown 0 nothing else holds an item back, so the
+# walk keeps every id searched since it last started at page 1, and a
+# season, artist or author that appears on several pages is searched once
+# per lap.  An Edit save or a reset, which put the offset back to page 1,
+# forgets the walk, and so does deleting the instance.
+#
+# The walk lives in memory: after a restart the pass re-searches what it had
+# already done on its current page, and at cooldown 0 a season, artist or
+# author it meets again before the lap ends, once.
+
+
+@dataclass(slots=True)
+class _ChronologicalWalk:
+    """Where one (instance, kind) walk stopped, and the ids it searched there or this lap."""
+
+    url: str
+    page: int
+    page_size: int
+    searched_ids: set[int]
+
+
+_chronological_walks: dict[tuple[int, str], _ChronologicalWalk] = {}
+
+
+def forget_chronological_walks(instance_id: int | None = None) -> None:
+    """Drop the held Chronological walks of one instance, or of every instance.
+
+    Called wherever the page offsets go back to page 1 (an Edit save, a
+    reset of instance settings, a factory reset) and when an instance is
+    deleted, so the next cycle starts the list over.
+
+    Args:
+        instance_id: The instance whose walks to drop; ``None`` drops all.
+    """
+    if instance_id is None:
+        _chronological_walks.clear()
+        return
+    for kind in (SearchKind.missing, SearchKind.cutoff):
+        _chronological_walks.pop(_walk_key(instance_id, kind), None)
+
+
+def _walk_key(instance_id: int, search_kind: SearchKind | str) -> tuple[int, str]:
+    return (instance_id, str(search_kind))
+
+
+def _held_walk_ids(key: tuple[int, str], url: str, page: int, page_size: int) -> set[int]:
+    """Return a copy of the ids the walk searched, or none when the pass does not resume it."""
+    held = _chronological_walks.get(key)
+    if held is None or held.url != url or held.page != page or held.page_size != page_size:
+        return set()
+    return set(held.searched_ids)
+
+
 # Sentinel used to pad partial last pages out to ``page_size`` in random mode
 # so the within-page selection probability is the same on partial and full
 # pages.  Without this padding, items on a short last page would be drained
@@ -547,9 +613,18 @@ class _ReleaseGateSkips:
     cycle_id: str
     cycle_trigger: CycleTrigger | str
     deferred: list[tuple[tuple[int, int], SearchCandidate, ItemRef]] = field(default_factory=list)
+    handled: set[tuple[int, int | None]] = field(default_factory=set)
 
     async def skip(self, candidate: SearchCandidate, ref: ItemRef, *, is_grace: bool) -> None:
-        """Log the gate's skip, or hold it back for a sibling to settle."""
+        """Log the gate's skip, or hold it back for a sibling to settle.
+
+        A record met again in the same pass, after a wrap back to a page
+        already read, is handled once.
+        """
+        record = (candidate.item_id, candidate.leaf_id)
+        if record in self.handled:
+            return
+        self.handled.add(record)
         if candidate.group_key is None or is_grace:
             await self._log(candidate, ref)
             return
@@ -958,7 +1033,7 @@ async def _persist_offset_with_typed_wrap(
     *,
     start: int,
     value: int,
-) -> None:
+) -> bool:
     """Store one advanced offset while the row still holds the cycle's start and mode.
 
     Callers reach this only through :func:`_persist_offset_or_warn`.
@@ -982,6 +1057,9 @@ async def _persist_offset_with_typed_wrap(
         start: The stored value the cycle read for *column*.
         value: The advanced value.
 
+    Returns:
+        ``True`` when the row took *value*, ``False`` when it had changed.
+
     Raises:
         EngineOffsetPersistError: Any non-typed ``Exception``; the
             original is preserved on ``__cause__``.
@@ -1000,6 +1078,7 @@ async def _persist_offset_with_typed_wrap(
             instance.core.name,
             column,
         )
+    return written
 
 
 async def _persist_offset_or_warn(
@@ -1008,12 +1087,46 @@ async def _persist_offset_or_warn(
     *,
     start: int,
     value: int,
-) -> None:
-    """Run :func:`_persist_offset_with_typed_wrap`, logging a failed write as a warning."""
+) -> bool:
+    """Run :func:`_persist_offset_with_typed_wrap`, logging a failed write as a warning.
+
+    Returns:
+        ``True`` when the row took *value*, ``False`` when it had changed
+        or the write failed.
+    """
     try:
-        await _persist_offset_with_typed_wrap(instance, column, start=start, value=value)
+        return await _persist_offset_with_typed_wrap(instance, column, start=start, value=value)
     except EngineOffsetPersistError:
         logger.warning("[%s] failed to persist %s", instance.core.name, column)
+        return False
+
+
+async def _persist_page_offset(
+    instance: Instance,
+    column: OffsetColumn,
+    search_kind: SearchKind,
+    *,
+    start: int,
+    value: int,
+    held_walk: _ChronologicalWalk | None,
+) -> None:
+    """Store the page a Chronological pass stopped at, keeping its walk in step with the row.
+
+    In random mode the page a pass returns comes from a random pick, not a
+    rotation offset, so storing it would write a misleading value and churn
+    the row every cycle; nothing is stored.  When the row refuses the
+    offset (the cycle ran from an older one, or a save or reset changed the
+    row), the walk the pass started from, *held_walk*, goes back too.
+    """
+    if instance.schedule.search_order != SearchOrder.chronological:
+        return
+    if await _persist_offset_or_warn(instance, column, start=start, value=value):
+        return
+    key = _walk_key(instance.core.id, search_kind)
+    if held_walk is None:
+        _chronological_walks.pop(key, None)
+    else:
+        _chronological_walks[key] = held_walk
 
 
 async def _fetch_pool_with_typed_wrap(
@@ -1159,6 +1272,17 @@ async def _run_search_pass(
                 use_random_deck = True
                 page = _draw_next_random_page(instance.core.id, search_kind, random_max_page)
 
+    walk_key = _walk_key(instance.core.id, search_kind)
+    start_walk: _ChronologicalWalk | None = None
+    walk_ids: set[int] = set()
+    walk_skipped = False
+    if instance.schedule.search_order == SearchOrder.chronological:
+        walk_ids = _held_walk_ids(walk_key, instance.core.url, page, page_size)
+        # Held from the start, so a pass that raises keeps what it searched on its
+        # start page, or at cooldown 0 everything before its wrap.
+        start_walk = _ChronologicalWalk(instance.core.url, page, page_size, walk_ids)
+        _chronological_walks[walk_key] = start_walk
+
     for _ in range(_MAX_LIST_PAGES_PER_PASS):
         if searched >= target or scanned >= scan_budget:
             break
@@ -1198,10 +1322,13 @@ async def _run_search_pass(
                 continue
             # Chronological mode: paged past available data; wrap to page
             # 1 once per pass so items at the start of the list (which may
-            # have come off cooldown) still get evaluated.
-            if start_page > 1 and not wrapped:
+            # have come off cooldown) still get evaluated.  A pass that
+            # started on page 1 wraps too when its walk held items back,
+            # so a list on one page starts its next lap in the same pass.
+            if (start_page > 1 or walk_skipped) and not wrapped:
                 page = 1
                 wrapped = True
+                walk_ids = set()
                 continue
             break
 
@@ -1437,6 +1564,7 @@ async def _run_search_pass(
                         ):
                             searched += 1
                             searches_this_hour += 1
+                            walk_ids.add(candidate.item_id)
                         continue
 
                 reason = (
@@ -1465,6 +1593,16 @@ async def _run_search_pass(
                     )
                 continue
 
+            # Searched earlier in the walk and no longer on cooldown, or never put on
+            # one.  Its seen slots go back, so after a wrap to page 1 the same pass
+            # can search it again as part of the new lap.
+            if candidate.item_id in walk_ids:
+                walk_skipped = True
+                seen_item_ids.discard(candidate.item_id)
+                if candidate.group_key is not None:
+                    seen_group_keys.discard(candidate.group_key)
+                continue
+
             if await queued_skips.skip(candidate, ref, seen_item_ids, seen_group_keys):
                 continue
 
@@ -1485,6 +1623,7 @@ async def _run_search_pass(
             ):
                 searched += 1
                 searches_this_hour += 1
+                walk_ids.add(candidate.item_id)
 
         if stop_pass:
             break
@@ -1497,9 +1636,23 @@ async def _run_search_pass(
                 page = _draw_next_random_page(instance.core.id, search_kind, random_max_page)
             else:
                 page += 1
+                # At cooldown 0 the walk holds the whole lap; with cooldowns on
+                # they alone decide past this page.
+                if cooldown_days > 0:
+                    walk_ids = set()
 
     await queued_skips.flush(seen_group_keys)
     await release_skips.flush(cleared_group_keys)
+    if start_walk is None:
+        _chronological_walks.pop(walk_key, None)
+    # Otherwise a save, reset or delete during the pass forgot the walk; leave it forgotten.
+    elif _chronological_walks.get(walk_key) is start_walk:
+        if walk_ids:
+            _chronological_walks[walk_key] = _ChronologicalWalk(
+                instance.core.url, page, page_size, walk_ids
+            )
+        else:
+            _chronological_walks.pop(walk_key, None)
     return searched, page
 
 
@@ -2015,6 +2168,9 @@ async def _run_instance_search_impl(
     if instance.missing.missing_enabled and not missing_tags.skip:
         missing_target = max(0, instance.missing.batch_size)
         if missing_target > 0:
+            held_missing_walk = _chronological_walks.get(
+                _walk_key(instance.core.id, SearchKind.missing)
+            )
             client = adapter.make_client(instance)
             async with client:
                 missing_searched, next_missing_page = await _run_search_pass(
@@ -2048,18 +2204,14 @@ async def _run_instance_search_impl(
             report.reached = True
             report.pass_ran = True
             searched += missing_searched
-            # In random mode the "next page" returned by the pass is
-            # derived from a random pick, not a rotation offset, so
-            # persisting it would write a misleading value to the column
-            # and churn the row every cycle.  Only advance the offset in
-            # chronological mode.
-            if instance.schedule.search_order == SearchOrder.chronological:
-                await _persist_offset_or_warn(
-                    instance,
-                    "missing_page_offset",
-                    start=instance.schedule.missing_page_offset,
-                    value=next_missing_page,
-                )
+            await _persist_page_offset(
+                instance,
+                "missing_page_offset",
+                SearchKind.missing,
+                start=instance.schedule.missing_page_offset,
+                value=next_missing_page,
+                held_walk=held_missing_walk,
+            )
 
     logger.info("[%s] cycle complete: %d searched", instance.core.name, searched)
 
@@ -2071,6 +2223,9 @@ async def _run_instance_search_impl(
                 "[%s] starting cutoff-unmet pass (cutoff_batch_size=%d)",
                 instance.core.name,
                 instance.cutoff.cutoff_batch_size,
+            )
+            held_cutoff_walk = _chronological_walks.get(
+                _walk_key(instance.core.id, SearchKind.cutoff)
             )
             cutoff_client = adapter.make_client(instance)
             async with cutoff_client:
@@ -2101,15 +2256,14 @@ async def _run_instance_search_impl(
             logger.info(
                 "[%s] cutoff pass complete: %d searched", instance.core.name, cutoff_searched
             )
-            # Mirror the missing-pass gate: only advance the offset in
-            # chronological mode.  See the missing pass for rationale.
-            if instance.schedule.search_order == SearchOrder.chronological:
-                await _persist_offset_or_warn(
-                    instance,
-                    "cutoff_page_offset",
-                    start=instance.schedule.cutoff_page_offset,
-                    value=next_cutoff_page,
-                )
+            await _persist_page_offset(
+                instance,
+                "cutoff_page_offset",
+                SearchKind.cutoff,
+                start=instance.schedule.cutoff_page_offset,
+                value=next_cutoff_page,
+                held_walk=held_cutoff_walk,
+            )
             searched += cutoff_searched
 
     # --- Upgrade pass ---

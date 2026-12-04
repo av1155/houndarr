@@ -42,6 +42,7 @@ from houndarr.config import (
     DEFAULT_WHISPARR_V2_SEARCH_MODE,
 )
 from houndarr.deps import get_master_key
+from houndarr.engine.search_loop import forget_chronological_walks
 from houndarr.engine.supervisor import Supervisor
 from houndarr.errors import InstanceValidationError
 from houndarr.routes.settings._helpers import (
@@ -379,6 +380,7 @@ async def instance_delete(request: Request, instance_id: int) -> Response:
         await supervisor.stop_instance_task(instance_id)
 
     await delete_instance(instance_id)
+    forget_chronological_walks(instance_id)
     invalidate_dashboard_cache(request.app.state)
     # Return an empty 200. HTMX hx-swap="outerHTML" with empty content
     # removes the row from the DOM.

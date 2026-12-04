@@ -197,7 +197,8 @@
   <p>Strategy for upgrade-pass commands, independent of the missing mode. Episode fires per-episode; season-context groups by season for fewer, broader commands.</p>
 </template>
 
-<div id="{{ 'edit-instance-form-shell-' ~ instance.core.id if is_edit else 'add-instance-form-shell' }}">
+{# The URL input's value can carry an *arr password; data-history-drop keeps it out of htmx's localStorage history cache. #}
+<div id="{{ 'edit-instance-form-shell-' ~ instance.core.id if is_edit else 'add-instance-form-shell' }}" data-history-drop>
   {% if error is defined and error %}
   {% call alerts.alert("error", prefix="mb-3") %}{{ error }}{% endcall %}
   {% endif %}

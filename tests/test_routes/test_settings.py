@@ -511,6 +511,14 @@ def test_delete_nonexistent_returns_200(app: TestClient) -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_instance_form_is_dropped_from_history(app: TestClient) -> None:
+    """The URL input can carry an *arr password, so the form never reaches a snapshot."""
+    _login(app)
+    resp = app.get("/settings/instances/add-form")
+    assert resp.status_code == 200
+    assert b'id="add-instance-form-shell" data-history-drop' in resp.content
+
+
 def test_add_form_partial_renders(app: TestClient) -> None:
     _login(app)
     resp = app.get("/settings/instances/add-form")

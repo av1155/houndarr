@@ -77,6 +77,11 @@ function initSettingsPage() {
       return document.getElementById('api-key-reveal-modal');
     }
 
+    // A snapshot an older Houndarr saved can bring the dialog back with its
+    // key; drop it so the next snapshot doesn't save the key again.
+    const restoredModal = getModal();
+    if (restoredModal && !restoredModal.matches(':modal')) restoredModal.remove();
+
     function showModal(modal) {
       if (!modal || modal.open) return;
       if (typeof modal.showModal === 'function') {

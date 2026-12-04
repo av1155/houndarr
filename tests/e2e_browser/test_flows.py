@@ -1654,6 +1654,82 @@ def test_back_with_the_api_key_shown_keeps_it_out_of_history(logged_in_page: Pag
 
 
 @pytest.mark.integration
+def test_forward_after_back_with_the_api_key_shown_shows_the_new_key(logged_in_page: Page) -> None:
+    """With an older Settings snapshot cached, Back with the key on screen
+    then Forward shows the section for the key just made, not the old one."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Settings", "settings")
+    _open_api_key_reveal(page)
+    created = page.locator("#admin-api-key time").first.get_attribute("datetime")
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#admin-api-key time").first).to_have_attribute("datetime", created)
+
+
+@pytest.mark.integration
+def test_old_snapshot_of_the_api_key_dialog_is_dropped(logged_in_page: Page) -> None:
+    """A Settings snapshot an older Houndarr saved can hold the key dialog;
+    restoring it drops the dialog, so leaving Settings can't save it again."""
+    page = logged_in_page
+    marker = f"hndarr_{uuid.uuid4().hex}"
+    _nav_to(page, "Settings", "settings")
+    _nav_to(page, "Dashboard", "dashboard")
+    page.evaluate(
+        """(marker) => {
+          const cache = JSON.parse(localStorage.getItem('htmx-history-cache'));
+          const entry = cache.find((e) => e.url.endsWith('/settings'));
+          entry.content += '<dialog id="api-key-reveal-modal" open>'
+            + '<code id="houndarr-api-key-token">' + marker + '</code></dialog>';
+          localStorage.setItem('htmx-history-cache', JSON.stringify(cache));
+        }""",
+        marker,
+    )
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#api-key-reveal-modal")).to_have_count(0)
+    _nav_to(page, "Dashboard", "dashboard")
+    assert marker not in _history_cache(page)
+
+
+@pytest.mark.integration
+def test_back_with_the_edit_dialog_open_keeps_the_url_password_out_of_history(
+    logged_in_page: Page, mock_sonarr_url: str
+) -> None:
+    """The Edit dialog shows the *arr URL as entered, password included;
+    Back with it open must not save that to the history cache."""
+    page = logged_in_page
+    password = f"pw{uuid.uuid4().hex}"
+    instance_name = f"E2E URL Password {uuid.uuid4().hex[:8]}"
+    _nav_to(page, "Settings", "settings")
+    add_form = _open_filled_add_form(
+        page, mock_sonarr_url.replace("://", f"://e2e:{password}@", 1), instance_name
+    )
+    _test_connection_and_wait_for_success(
+        page, add_form, add_form.locator("button[data-test-connection-btn]")
+    )
+    _submit_form(add_form)
+    row = page.locator("#instance-tbody tr").filter(has_text=instance_name)
+    expect(row).to_have_count(1, timeout=10_000)
+    row.locator('button[hx-get*="/settings/instances/"]').click()
+    edit_form = page.locator('form[data-form-mode="edit"]')
+    _expect_dialog_ready(page, edit_form)
+    assert password in edit_form.locator('input[name="url"]').input_value()
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    assert password not in _history_cache(page)
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    assert password not in page.content()
+
+
+@pytest.mark.integration
 def test_closing_the_api_key_dialog_lets_history_save_settings(logged_in_page: Page) -> None:
     """Once the key dialog is closed, leaving Settings saves it to the
     history cache again, without the key."""

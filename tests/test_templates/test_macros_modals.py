@@ -118,6 +118,24 @@ class TestDialogShellAriaCombinations:
         )
         assert render_macro(src) == expected
 
+    def test_history_drop_byte_equal(self, render_macro: Callable[[str], str]) -> None:
+        src = (
+            _IMPORT + '{% call modals.dialog_shell(id="m", width="40rem", '
+            'aria_labelledby="t", history_drop=true) %}body{% endcall %}'
+        )
+        expected = (
+            "<dialog\n"
+            '  id="m"\n'
+            '  class="m-auto p-0 w-[min(94vw,40rem)] rounded-container border '
+            'border-border-subtle bg-surface-1 text-slate-100 shadow-modal"\n'
+            '  aria-labelledby="t"\n'
+            "  data-history-drop\n"
+            ">\n"
+            "body\n"
+            "</dialog>"
+        )
+        assert render_macro(src) == expected
+
 
 class TestDialogShellWidth:
     """The `width` parameter is interpolated into w-[min(94vw,WIDTH)]."""

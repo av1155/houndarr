@@ -250,8 +250,8 @@ def test_api_key_generate_hx_response_triggers_reveal(db: None, app: TestClient)
     assert stored.hash == hash_api_key(plaintext_key)
 
 
-def test_api_key_reveal_dialog_keeps_the_page_out_of_history(db: None, app: TestClient) -> None:
-    """htmx saves no localStorage snapshot while the plaintext key is in the page."""
+def test_api_key_reveal_dialog_is_dropped_from_history(db: None, app: TestClient) -> None:
+    """app.js removes the dialog holding the plaintext key before htmx's snapshot."""
     _login(app)
 
     response = app.post(
@@ -261,8 +261,8 @@ def test_api_key_reveal_dialog_keeps_the_page_out_of_history(db: None, app: Test
 
     dialog = re.search(rb'<dialog[^>]*id="api-key-reveal-modal"[^>]*>', response.content)
     assert dialog is not None
-    assert b'hx-history="false"' in dialog.group(0)
-    assert b'hx-history="false"' not in app.get("/settings").content
+    assert b"data-history-drop" in dialog.group(0)
+    assert b"data-history-drop" not in app.get("/settings").content
 
 
 def test_api_key_regenerate_replaces_hash_and_invalidates_old_key(

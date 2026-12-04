@@ -35,7 +35,7 @@
 
 
 {#- dialog_shell: the native <dialog> shell shared by the
-    changelog modal and the add-instance modal.
+    changelog modal, the add-instance modal and the API key reveal.
 
     Args:
       id:       required dialog id.  Used by the per-modal
@@ -48,8 +48,8 @@
                 listed in `@source inline(...)` directives in
                 `static/css/input.css` or the rule disappears from
                 the production CSS bundle.  Two values are used in
-                production: "42rem" (changelog) and "52rem"
-                (add-instance).
+                production: "42rem" (changelog, API key reveal) and
+                "52rem" (add-instance).
       aria_labelledby: optional id of the heading the dialog
                 names.  The changelog modal sets this to its
                 title id; the add-instance modal leaves it None
@@ -59,11 +59,11 @@
                 describes.  The changelog modal sets this only
                 when a release-range subtitle is present; pass
                 None to omit the attribute entirely.
-      history:  pass false for a dialog that shows a secret.  It
-                renders hx-history="false", so htmx saves no history
-                snapshot (kept in localStorage) while the dialog is
-                in the page; removing the dialog lifts it. -#}
-{%- macro dialog_shell(id, width, aria_labelledby=none, aria_describedby=none, history=true) -%}
+      history_drop: pass true for a dialog that shows a secret.  It
+                renders data-history-drop, so app.js removes the
+                dialog from the page just before htmx copies the page
+                into its localStorage history cache. -#}
+{%- macro dialog_shell(id, width, aria_labelledby=none, aria_describedby=none, history_drop=false) -%}
 <dialog
   id="{{ id }}"
   class="m-auto p-0 w-[min(94vw,{{ width }})] rounded-container border border-border-subtle bg-surface-1 text-slate-100 shadow-modal"
@@ -73,8 +73,8 @@
   {%- if aria_describedby %}
   aria-describedby="{{ aria_describedby }}"
   {%- endif %}
-  {%- if not history %}
-  hx-history="false"
+  {%- if history_drop %}
+  data-history-drop
   {%- endif %}
 >
 {{ caller() }}

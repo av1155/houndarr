@@ -424,6 +424,12 @@ window.__houndarrAppController = new AbortController();
     settleShellAfterPageChange();
   }, { signal });
 
+  // htmx copies the page it leaves into localStorage right after this event;
+  // drop anything holding a secret from that outgoing page first.
+  document.body.addEventListener('htmx:beforeHistorySave', function () {
+    document.querySelectorAll('[data-history-drop]').forEach((el) => el.remove());
+  }, { signal });
+
   window.addEventListener('popstate', function () {
     window.setTimeout(function () {
       syncShellUi();

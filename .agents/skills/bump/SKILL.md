@@ -11,6 +11,10 @@ Houndarr follows Keep a Changelog 1.1.0: every shipped PR adds a bullet under `#
 
 The user's argument is the version bump kind: `patch`, `minor`, or an explicit `X.Y.Z`.
 
+## 0. Check the Release Verification
+
+Find the newest full-tier verdict file of the `release-verify` skill (`ls -t ~/houndarr-verify/verdicts/*-full-*.md`). Its `verdict:` line must read GO or GO WITH NOTES, and `git diff --name-only <its commit>..origin/main` may list only docs paths (`docs/**`, `**/*.md`, `website/**`, `.claude/**`, `scripts/marketing/**`). If there is no such file or either check fails, ask the user through AskUserQuestion whether to run the full tier first or go on; do not decide alone.
+
 ## 1. Read Current Version
 
 ```

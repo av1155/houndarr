@@ -1,0 +1,209 @@
+# What's-new preview
+
+| Field | Value |
+|---|---|
+| Id | `whatsnew` |
+| Runs | every full run; N/A (record NOT RUN with the reason) when `[Unreleased]` has no bullets |
+| Inputs from other scenarios | none. It needs setup's image `RV_IMAGE` (the mock and the database helpers run from it), the previous tag's fixture ([setup.md](../setup.md), Fixtures), built with this run's `RV_PASS`, and `RV_TARGET_VERSION` in `run.env`, the version the bump will set |
+| Port offsets | 16 (What's-new preview): browsers open `$(rv_bhost preview 16)` (host label `preview`), curl and Python use `$(rv_url 16)` |
+| Network and mocks | `$(rv_n wn-net)`, with `$(rv_n wn-mock)` (`--items 200 --seed 42`) under the fixture's alias `fixture-mock`, so the copied instances reach this scenario's mock and nobody else's |
+| Volumes and fixtures | `$(rv_n wn-vol)`, restored from `$RV_FIXTURES/<RV_PREV_TAG>-lived.tgz`; the image `$RV_IMAGE-preview`, built from `~/houndarr-verify/<run>/preview/`, a promoted copy of the commit |
+| Locks | none: playwright-cli runs headless, and neither the e2e stack nor Chrome is used. A held `fixture-<RV_PREV_TAG>` lock means the fixture is being rebuilt; wait for it |
+| Time | about 15 minutes: copy and build 1 to 3, restore and boot 1 to 2, browser steps about 2, the rest reading. 1.14.0 run: 14 minutes, with a 12 s preview build |
+| Stop conditions | the preview image fails to build from the promoted copy; the preview exits, restarts or logs no startup line on the previous tag's database within the cap; a `Traceback` in its log or a 500 from a changelog route |
+| Bullet rows | every bullet, for its wording as the modal shows it (what each bullet claims belongs to other scenarios' rows); bullets that change the modal, its renderer (`services/changelog.py`, `routes/changelog.py`, `partials/changelog_*.html`, `static/js/changelog.js`) or the stored last-seen version, for open, scroll, dismiss and no reopen. A bullet that changes Don't show again or the Settings switch adds a step here for that path |
+
+Code blocks leave out the prefix `. ~/houndarr-verify/<run>/bin/rv.sh whatsnew || exit 1;`, which every Bash call needs; the two `git` lines (steps 3 and 12) run alone, without it.
+
+Why a preview: before the bump, the image under test still reports the previous `VERSION`, and the modal opens only when the stored `changelog_last_seen_version` is below the running version, so a database from the previous tag never opens it there. The preview is a build whose `VERSION` and `CHANGELOG.md` read as `/bump` will write them, run on that database.
+
+## 1. Target version and inputs
+
+The target is `RV_TARGET_VERSION` from `run.env`, which every command below reads; only the modal's heading depends on it.
+
+```bash
+ver="$RV_TARGET_VERSION"; [ -n "$ver" ] || echo "RV_TARGET_VERSION is blank in run.env"
+cur="$(tr -d '[:space:]' < "$RV_WT/VERSION")"
+echo "VERSION $cur, previous ${RV_PREV_TAG#v}, target $ver, highest $(printf '%s\n' "$cur" "${RV_PREV_TAG#v}" "$ver" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+jq -c '{tag, schema, built_at, alias, mock_flags}' "$RV_FIXTURES/$RV_PREV_TAG-lived.json"
+awk '/^## \[Unreleased\]/ {f = 1; next} f && (/^---/ || /^## \[/) {exit} f' "$RV_WT/CHANGELOG.md" | grep -c '^- '
+```
+
+Expect: `RV_TARGET_VERSION` is set (blank is NEEDS_USER: the main session sets it in `run.env`); the highest of the three is the target, and it differs from `VERSION`. The manifest prints; if it is missing, return NEEDS_USER, since every fixture is built in setup, before any scenario holds offset 3 ([setup.md](../setup.md), Fixtures). The `- ` count is at least 1; at 0 the scenario is N/A.
+
+## 2. In-process render
+
+```bash
+RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/whatsnew-render.sh" "$RV_TARGET_VERSION"
+gh issue view 953 -R av1155/houndarr --json state -q .state
+```
+
+Expect: `whatsnew-render: PASS`. Inside the image under test, with no network and `[Unreleased]` promoted in a copy: one release, `rendered_with_backslash=0`, and the modal's `<li>` count equal to the parsed bullets and to the block's `- ` lines. It exercises the image's own parser, filter and template; steps 7 to 11 show the same block in a page. A nonzero `rendered_with_backslash` is the failure #953 (markdown escapes in the modal) describes: while `gh issue view` prints `OPEN`, record the row KNOWN #953; the open issue holds the bump, so the verdict is NO-GO while it stays open, and the row becomes FAIL once the issue is closed.
+
+## 3. Promoted copy of the commit
+
+The worktree stays untouched; the copy lives in the run folder, which Docker can read. If `~/houndarr-verify/<run>/preview` exists from an earlier attempt, remove it and `preview.tar` first (both are this scenario's own). On its own line, with the run's values written out:
+
+```bash
+git -C <RV_WT> archive -o ~/houndarr-verify/<run>/preview.tar <RV_SHA>
+```
+
+Then promote the copy the way `/bump` does (heading renamed, an empty `[Unreleased]` block and its `---` above it) and cut its notes the way `release.yml` does (from the version heading to the first `---`):
+
+```bash
+d="$RV_HOME/preview"; ver="$RV_TARGET_VERSION"
+mkdir "$d" || exit 1
+tar -xf "$RV_HOME/preview.tar" -C "$d" || exit 1
+printf '%s\n' "$ver" > "$d/VERSION"
+V="$ver" D="$(date -u +%F)" perl -0pi -e 's/^## \[Unreleased\]\n/## [Unreleased]\n\n---\n\n## [$ENV{V}] - $ENV{D}\n/m' "$d/CHANGELOG.md"
+grep -c -F "## [$ver] - " "$d/CHANGELOG.md"
+awk '/^## \[Unreleased\]/ {f = 1; next} f && (/^---/ || /^## \[/) {exit} f' "$RV_WT/CHANGELOG.md" > "$RV_ART/logs/whatsnew-unreleased.md"
+awk -v v="$ver" 'index($0, "## [" v "] - ") == 1 {f = 1; next} f && /^---/ {exit} f' "$d/CHANGELOG.md" > "$RV_ART/logs/whatsnew-block.md"
+cmp "$RV_ART/logs/whatsnew-unreleased.md" "$RV_ART/logs/whatsnew-block.md" && echo "block identical: $(grep -c '^- ' "$RV_ART/logs/whatsnew-block.md") bullets"
+```
+
+Expect: one heading line; `cmp` prints nothing and the last line gives step 1's count. The release notes the tag will publish then hold exactly the `[Unreleased]` block.
+
+## 4. Preview image
+
+```bash
+RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/image-build.sh" "$RV_HOME/preview" "$RV_IMAGE-preview"
+```
+
+Expect: the build succeeds and prints `VERSION <target>`; Python and SQLite match the image under test (same pinned base). It prints `no git metadata` for the copy, which has no `.git`. A failed build is a stop condition. `image-build.sh` records the image for cleanup.
+
+## 5. The previous tag's database
+
+```bash
+RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/fixture-restore.sh" "$(rv_n wn-vol)"
+rv_rec whatsnew-settings-before rv_vq "$(rv_n wn-vol)" "SELECT key, value FROM settings WHERE key IN ('changelog_last_seen_version', 'changelog_popups_disabled', 'schema_version')"
+echo "previous version ${RV_PREV_TAG#v}"
+```
+
+Expect: the restore succeeds with no `WARNING` line. Step 7 logs in with this run's `RV_PASS`, so a warning that the fixture was set up with another password is NEEDS_USER (a rebuild belongs in setup); a warning that the manifest records no password hash lets the run go on, and a refused login in step 7 then means the same. `changelog_last_seen_version` equals the previous tag without its `v` (setup on the old image seeds it), and `changelog_popups_disabled` is absent or `0`. With no stored last-seen value the modal still opens, with the running release alone (`releases_between`'s pre-feature path). A stored value at or above the target means the modal cannot open: recheck the target and the fixture before calling anything a failure.
+
+## 6. Boot the preview
+
+```bash
+c="$(rv_n wn)"; net="$(rv_n wn-net)"; mock="$(rv_n wn-mock)"
+rv_net "$net" || exit 1
+rv_mock "$mock" "$net" fixture-mock --items 200 --seed 42 > /dev/null || exit 1
+rv_run "$c" --network "$net" -p "$(rv_port 16):8877" -e TZ=UTC -e HOUNDARR_LOG_RETENTION_DAYS=0 \
+  -v "$(rv_n wn-vol):/data" "$RV_IMAGE-preview" > /dev/null || exit 1
+rv_wait "$c" 'Application startup complete' 180
+echo "VERSION in the container: $(docker exec "$c" cat /app/VERSION)"
+echo "networks: $(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$c")"
+echo "fixture-mock resolves to $(docker exec "$c" getent hosts fixture-mock | awk '{print $1}'); this mock is $(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$mock")"
+echo "Traceback $(rv_count "$c" Traceback); migrated $(rv_count "$c" 'Migrated database from schema version'); control $(rv_count "$c" 'Application startup complete')"
+rv_rec whatsnew-settings-boot rv_q "$c" "SELECT key, value FROM settings WHERE key IN ('changelog_last_seen_version', 'schema_version')"
+```
+
+Expect:
+
+- `rv_wait` sees the startup line. An exit, or no line within 180 s, is a stop condition: the previous tag's database does not start on the release.
+- The container's `VERSION` is the target, its only network is `$(rv_n wn-net)`, and `fixture-mock` resolves to this scenario's mock alone.
+- `Traceback` 0 beside a control of at least 1 (`rv_count` reads `2>&1`).
+- One `"Migrated database from schema version"` line when the manifest's schema is below the code's `SCHEMA_VERSION`, none when they are equal. The upgrade scenario judges the migration itself.
+- `changelog_last_seen_version` unchanged: only setup, dismiss, Don't show again and a poll with popups disabled write it (`routes/pages.py`, `routes/changelog.py`).
+
+The 1.14.0 run left the alias unresolvable instead, so the outage spanned the upgrade and the dashboard showed outage rows. To repeat that, skip `rv_mock`, confirm `getent hosts fixture-mock` prints nothing, and expect `"Could not reach "` rows; they belong to the masking and upgrade scenarios.
+
+## 7. Open the modal in a browser
+
+playwright-cli writes `.playwright-cli/` into the current folder, so the browser steps run from `$RV_PW`. playwright-cli 0.1.17 wraps the `run-code` file in parentheses before it evaluates it, so the caller prepends one line `P = <JSON from jq>,` (an assignment and a comma, never `const`) before the `async page => { ... }` body. Only the login file gets the password; step 12 deletes the generated files.
+
+```bash
+ver="$RV_TARGET_VERSION"; cd "$RV_PW" || exit 1; umask 077
+param() { jq -rn --arg base "$(rv_bhost preview 16)" --arg shots "$RV_ART/shots" --arg version "$ver" --arg pass "$1" '"P = " + ({base: $base, shots: $shots, version: $version, pass: $pass} | tojson) + ","'; }
+{ param "$RV_PASS"; cat "$RV_BIN/whatsnew-login.js"; } > wn-login.js
+for s in texts scroll dismiss reload; do { param ""; cat "$RV_BIN/whatsnew-$s.js"; } > "wn-$s.js"; done
+playwright-cli -s="$RV_SESSION-preview" open
+playwright-cli -s="$RV_SESSION-preview" --raw run-code --filename="$RV_PW/wn-login.js" | jq -r . > "$RV_ART/logs/whatsnew-login.json"; jq . "$RV_ART/logs/whatsnew-login.json"
+```
+
+A step that throws prints Playwright's error instead of JSON, and `jq` fails; rerun it without `| jq -r .` to read the error. A timeout waiting for the popup in this step means the login never reached the dashboard.
+
+Expect, from `routes/changelog.py`, `partials/changelog_modal.html` and `partials/changelog_content.html` at the commit under test:
+
+- `path` is `/`; `popupStatus` 200 with `popupTrigger` `"houndarr-show-changelog"`; `opened` true within a few seconds (the slot asks 800 ms after the page loads).
+- `title` is `"What's new"`; `subtitle` null, since a single release gets no `"Since v"` line; `releases` holds the target alone; `heading` is `v<target>`; `date` is the promotion date; `older` false (no `"Show older releases"`).
+- `sections` lists the block's `###` headings in order with their bullet counts, and `li` equals the block's bullets.
+- `buttons` hold `"Close changelog"`, `"Don't show again"` and `"Got it"`; `dismissFocused` true (Got it has autofocus); `openDialogs` is `changelog-modal` alone; `bodyOverflow` is `hidden`.
+- `$RV_ART/shots/whatsnew-modal-top.png` shows the modal's top.
+
+If `opened` is false: either `openDialogs` names another dialog that took the page first (`changelog.js` never opens on top of one), or `popupBytes` is small because the popup returned the empty slot, which means the stored and running versions fail last-seen below running (step 5).
+
+## 8. Compare every bullet
+
+```bash
+cd "$RV_PW" || exit 1; playwright-cli -s="$RV_SESSION-preview" --raw run-code --filename="$RV_PW/wn-texts.js" | jq -r . > "$RV_ART/logs/whatsnew-texts.json"
+rv_rec whatsnew-compare "$RV_WT/.venv/bin/python" "$RV_BIN/whatsnew-compare.py" "$RV_WT/CHANGELOG.md" "$RV_TARGET_VERSION" "$RV_ART/logs/whatsnew-texts.json" --block Unreleased
+```
+
+Expect: `whatsnew-compare: PASS`. The modal shows the target release alone, with the `[Unreleased]` block's headings and counts, and every bullet reads as GitHub will render it: each `(#N)` linked to its issue, each link, code span and bold kept, and no other tag. Exit 3, `FAIL (backslash escapes only)`, is #953's failure and follows step 2's rule: KNOWN #953 while the issue is open, FAIL once it is closed. Exit 1 (a bullet lost or changed, a link or markup missing, wrong headings or counts) is a FAIL; the script prints the bullets that differ. Reading heading text with `textContent` matters: `innerText` returns the uppercase the CSS applies.
+
+## 9. Scroll to the end
+
+```bash
+cd "$RV_PW" || exit 1; playwright-cli -s="$RV_SESSION-preview" --raw run-code --filename="$RV_PW/wn-scroll.js" | jq -r . > "$RV_ART/logs/whatsnew-scroll.json"; jq . "$RV_ART/logs/whatsnew-scroll.json"
+jq -n --slurpfile s "$RV_ART/logs/whatsnew-scroll.json" --slurpfile t "$RV_ART/logs/whatsnew-texts.json" '$t[0].sections[-1] as $l | {heading_same: ($s[0].lastHeading == $l.h), last_same: ($s[0].lastText == ($l.items[-1].text | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ") | .[0:200]))}'
+```
+
+Expect: `open` true. When `scrollable`: `mid.top` above `start.top`, `end.top` at least `end.max` minus 1, and `lastVisible` true. When the block is short enough not to scroll, `lastVisible` is true as it opened. `heading_same` and `last_same` true: the last bullet the user reaches is the block's last. `pageScrollY` 0, since `changelog.js` sets the body's overflow to hidden while the modal is open. Mid and bottom screenshots in `$RV_ART/shots/`.
+
+## 10. Dismiss
+
+```bash
+cd "$RV_PW" || exit 1; playwright-cli -s="$RV_SESSION-preview" --raw run-code --filename="$RV_PW/wn-dismiss.js" | jq -r . > "$RV_ART/logs/whatsnew-dismiss.json"; jq . "$RV_ART/logs/whatsnew-dismiss.json"
+rv_rec whatsnew-settings-dismissed rv_q "$(rv_n wn)" "SELECT key, value FROM settings WHERE key IN ('changelog_last_seen_version', 'changelog_popups_disabled')"
+```
+
+Expect: `clicked` is `"Got it"`; `method` POST to `/settings/changelog/dismiss` with `status` 204; `modal` 0 and `openDialogs` empty; `slot` is the empty placeholder `"<div id="changelog-slot" aria-hidden="true"></div>"`, which `changelog.js` puts back so a later open has a target; `bodyOverflow` empty (`hx-dialog.js` clears it on close). The stored `changelog_last_seen_version` is now the target and `changelog_popups_disabled` is unchanged.
+
+## 11. Reload, then another page
+
+```bash
+cd "$RV_PW" || exit 1; playwright-cli -s="$RV_SESSION-preview" --raw run-code --filename="$RV_PW/wn-reload.js" | jq -r . > "$RV_ART/logs/whatsnew-reload.json"; jq . "$RV_ART/logs/whatsnew-reload.json"
+```
+
+Expect, for the reload and for `/settings`: `popupStatus` 200, `popupBody` the empty placeholder `"<div id="changelog-slot" aria-hidden="true"></div>"`, `popupTrigger` null, `modal` 0 and `openDialogs` empty. The modal stays dismissed because the stored last-seen version now equals the running one (`should_show`).
+
+## 12. Stop and tidy
+
+```bash
+c="$(rv_n wn)"
+rv_logs "$c" whatsnew-preview
+echo "Traceback $(rv_count "$c" Traceback); control $(rv_count "$c" 'Application startup complete')"
+docker logs "$c" 2>&1 | grep -E '^(ERROR|CRITICAL):' | head -20
+docker stop -t 30 "$c" > /dev/null; echo "$(rv_exit "$c"); shutting down x$(rv_count "$c" 'Houndarr shutting down')"
+rv_logs "$c" whatsnew-preview
+docker stop -t 10 "$(rv_n wn-mock)" > /dev/null
+(cd "$RV_PW" && playwright-cli -s="$RV_SESSION-preview" close)
+rm -f "$RV_PW"/wn-{login,texts,scroll,dismiss,reload}.js
+rm -r "$RV_HOME/preview" "$RV_HOME/preview.tar"
+```
+
+Then, on its own line, with the run's values written out:
+
+```bash
+git -C <RV_WT> status --porcelain
+```
+
+Expect: `Traceback` 0 beside the control. Read each `ERROR:` or `CRITICAL:` line: one from a changelog or page route is a finding here; instance errors belong to other scenarios. The stop gives `exited 0` with `"Houndarr shutting down"` at least once, and the log is saved again after the stop so it holds the shutdown lines. `git status --porcelain` prints nothing. The containers, the volume, the network and the preview image stay in `created.txt` for the main session's `rv_cleanup --do`.
+
+## Evidence to save
+
+- The target, `RV_TARGET_VERSION`, in the evidence file.
+- `$RV_ART/logs/whatsnew-render.txt` and `whatsnew-modal.html` (step 2).
+- `$RV_ART/logs/whatsnew-unreleased.md` and `whatsnew-block.md` (step 3), and `image-build-rv-<run>-preview.log` (step 4).
+- `rv_rec` files `whatsnew-settings-before.txt`, `whatsnew-settings-boot.txt`, `whatsnew-settings-dismissed.txt` and `whatsnew-compare.txt` in `$RV_ART/logs/`.
+- `$RV_ART/logs/whatsnew-login.json`, `whatsnew-texts.json`, `whatsnew-scroll.json`, `whatsnew-dismiss.json` and `whatsnew-reload.json`.
+- `$RV_ART/logs/whatsnew-preview.log`, saved after the stop.
+- Screenshots in `$RV_ART/shots/`: `whatsnew-modal-top.png`, `whatsnew-modal-mid.png`, `whatsnew-modal-bottom.png`, `whatsnew-after-dismiss.png`, `whatsnew-after-reload.png`, `whatsnew-after-settings.png`. Each counts only for what it visibly shows.
+
+## Known limits
+
+- The Admin Updates card for the new version is not previewed: that needs a fake release feed for the preview build, or a check right after the bump.
+- GitHub's release page exists only after the tag. `whatsnew-compare.py` models its rendering (the renderer's markup removed, backslash escapes resolved outside code spans) and does not model emphasis, HTML entities or nested markup; read such a bullet by hand.
+- One engine and one viewport: headless Chromium at playwright-cli's default desktop size. The bottom-sheet layout below 640 px, Firefox and WebKit are not checked here. Claude in Chrome screenshots failed in the 1.14.0 run, so playwright-cli carries the visual record.
+- The preview differs from the image under test in `VERSION` and `CHANGELOG.md` only, and its date is the run's; the bump PR's own build and date are not seen before the bump.

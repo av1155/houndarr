@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Check that every code string the skill expects still exists at the commit under test.
+# Usage: bash expect-check.sh [SKILL_DIR] [SRC_DIR]
+#   SKILL_DIR defaults to $RV_SKILL when set, else the folder above this script (the run
+#   folder for a copy in ~/houndarr-verify/<run>/bin, so name the skill there); SRC_DIR to
+#   ./src/houndarr.
+# Anywhere in the skill's Markdown, a string written as `"text"` (backtick, double quote) is a
+# literal fragment Houndarr's own code must contain; plain backticks are not checked (commands,
+# third-party lines such as uvicorn's). Prints each missing fragment with its file and line.
+# Exit 1 if any is missing.
+
+skill="${1:-${RV_SKILL:-$(cd -P -- "$(dirname -- "$0")/.." && pwd)}}"
+src="${2:-src/houndarr}"
+if [ ! -d "$src" ]; then
+  echo "expect-check.sh: no source folder at $src (run it inside the worktree)" >&2
+  exit 2
+fi
+
+checked=0
+missing=0
+while IFS= read -r hit; do
+  file="${hit%%:*}"
+  rest="${hit#*:}"
+  line="${rest%%:*}"
+  frag="${rest#*:}"
+  frag="${frag#\`\"}"
+  frag="${frag%\"\`}"
+  checked=$((checked + 1))
+  if ! grep -rqF -- "$frag" "$src"; then
+    missing=$((missing + 1))
+    echo "MISSING  ${file#"$skill"/}:$line  $frag"
+  fi
+done < <(grep -rno --include='*.md' '`"[^`]*"`' "$skill")
+
+echo "expect-check: $checked fragment(s) checked against $src at $(git rev-parse --short HEAD 2> /dev/null), $missing missing"
+[ "$missing" -eq 0 ]

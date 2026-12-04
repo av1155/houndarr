@@ -9,6 +9,7 @@ gracefully.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import sqlite3
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ from uuid import uuid4
 
 import httpx
 from aiosqlitepool import PoolClosedError, PoolConnectionAcquireTimeoutError
+from pydantic import ValidationError
 
 from houndarr.clients.base import ReconcileSets, WantedKind, WantedWalks
 from houndarr.database import get_db
@@ -30,6 +32,7 @@ from houndarr.errors import (
     ClientError,
     ClientTransportError,
     EngineError,
+    describe_exception,
     redact_url_credentials,
     redact_url_password,
 )
@@ -69,6 +72,17 @@ _NOT_RECHECKED = ", but its last error has not been rechecked yet: "
 _UNREADABLE_ROW = NewestLogRow(action="", cycle_id=None, message=None)
 # A database hiccup around the health rows must not end an instance's loop.
 _DB_ERRORS = (sqlite3.Error, PoolClosedError, PoolConnectionAcquireTimeoutError)
+# An *arr answer that refused the read or could not be parsed, such as a 401,
+# a login page or a malformed payload; it repeats until something changes on
+# the *arr.  Transport errors share base classes with some of these, so every
+# handler catches them first.
+_ARR_READ_ERRORS: tuple[type[Exception], ...] = (
+    ClientError,
+    httpx.HTTPError,
+    ValidationError,
+    json.JSONDecodeError,
+    UnicodeDecodeError,
+)
 
 
 async def _cancel_and_wait(task: asyncio.Task[None]) -> None:
@@ -98,6 +112,14 @@ def _is_key_error(row: NewestLogRow | None) -> bool:
 def _reachable_again(instance: Instance) -> str:
     """Return the row that closes an open ``Could not reach`` error."""
     return f"{instance.core.name!r} ({redact_url_password(instance.core.url)}) is reachable again"
+
+
+def _read_failure_reason(exc: Exception) -> str:
+    """Return one line saying why an *arr read failed; a status error gives status and path only."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code} from {exc.request.url.path}"
+    lines = describe_exception(exc).splitlines()
+    return next((line for line in lines if line.strip()), type(exc).__name__)
 
 
 def _name_lists(names: list[str]) -> str:
@@ -177,6 +199,11 @@ class Supervisor:
         # at debug, mirroring the one ``Could not reach`` row per outage;
         # membership clears on the next successful refresh.
         self._snapshot_fail_warned: set[int] = set()
+        # Instances whose snapshot read or reconcile fetch is in a streak of
+        # answers the *arr refused or that could not be parsed (a revoked key
+        # repeats every refresh), on the same one-warning-per-streak rule.
+        self._snapshot_read_warned: set[int] = set()
+        self._reconcile_fail_warned: set[int] = set()
         # (instance, pass) pairs in a streak of refreshes where that pass's
         # list could not be read in full, so its cooldowns were kept.  Same
         # one-warning-per-streak rule as above, kept per pass so one list's
@@ -349,9 +376,9 @@ class Supervisor:
     async def stop_instance_task(self, instance_id: int) -> bool:
         """Cancel scheduled and manual tasks for *instance_id*.
 
-        Also ends its incomplete-list streaks and warnings, as starting it
-        again does, so a list that stops adding up after the instance is
-        re-enabled starts its count afresh and warns again.
+        Also ends its incomplete-list and read-failure streaks and warnings,
+        as starting it again does, so a list that stops adding up or a read
+        the *arr refuses after the instance is re-enabled warns again.
         """
         self._prune_scheduled_tasks()
         self._prune_manual_tasks()
@@ -372,11 +399,36 @@ class Supervisor:
         return stopped
 
     def _forget_list_state(self, instance_id: int) -> None:
-        """Drop *instance_id*'s incomplete-list streaks and warnings."""
+        """Drop *instance_id*'s incomplete-list and read-failure streaks and warnings."""
         self._churn_streaks = {k: n for k, n in self._churn_streaks.items() if k[0] != instance_id}
         self._incomplete_lists_warned = {
             k for k in self._incomplete_lists_warned if k[0] != instance_id
         }
+        self._snapshot_read_warned.discard(instance_id)
+        self._reconcile_fail_warned.discard(instance_id)
+
+    @staticmethod
+    def _read_failed(
+        warned: set[int], instance: Instance, what: str, exc: Exception, kept: str
+    ) -> None:
+        """Warn on a streak's first refused or unreadable read; log each traceback at DEBUG."""
+        if instance.core.id not in warned:
+            warned.add(instance.core.id)
+            logger.warning(
+                "Supervisor: %s failed for %r (%s); %s",
+                what,
+                instance.core.name,
+                _read_failure_reason(exc),
+                kept,
+            )
+        logger.debug("Supervisor: %s failed for %r", what, instance.core.name, exc_info=True)
+
+    @staticmethod
+    def _read_worked(warned: set[int], instance: Instance, what: str) -> None:
+        """Log once that a read whose failure was warned about works again."""
+        if instance.core.id in warned:
+            warned.discard(instance.core.id)
+            logger.info("Supervisor: %s for %r works again", what, instance.core.name)
 
     async def reconcile_instance(self, instance_id: int) -> None:
         """Start or stop tasks to match the instance's current enabled state."""
@@ -826,7 +878,9 @@ class Supervisor:
         fired on ``start_instance_task`` so a freshly-added instance's
         dashboard counters land in the next status poll instead of
         sitting at zero until the 10-minute loop wakes. Skips disabled
-        instances and treats transport errors as soft failures.
+        instances. Transport errors and answers the *arr refused or that
+        could not be parsed are soft failures: each warns once per streak
+        and the refresh keeps what it already has.
 
         Also reconciles the ``cooldowns`` table for this instance
         against the authoritative wanted / upgrade-pool sets returned
@@ -850,19 +904,43 @@ class Supervisor:
                 adapter: AppAdapterProto = get_adapter(instance.core.type)
                 async with adapter.make_client(instance) as client:
                     walks: WantedWalks = {}
-                    snap = await adapter.fetch_instance_snapshot(client, instance, walks=walks)
+                    try:
+                        snap = await adapter.fetch_instance_snapshot(client, instance, walks=walks)
+                    except (httpx.TransportError, ClientTransportError):
+                        raise
+                    except _ARR_READ_ERRORS as exc:
+                        self._read_failed(
+                            self._snapshot_read_warned,
+                            instance,
+                            "snapshot refresh",
+                            exc,
+                            "dashboard counts keep their last-known values until a refresh "
+                            "succeeds",
+                        )
+                        return
+                    self._read_worked(self._snapshot_read_warned, instance, "snapshot refresh")
                     reconcile_read = False
                     try:
                         reconcile_sets = await adapter.fetch_reconcile_sets(
                             client, instance, walks=walks
                         )
                         reconcile_read = True
+                        self._read_worked(self._reconcile_fail_warned, instance, "reconcile fetch")
                     except (httpx.TransportError, ClientTransportError):
                         reconcile_sets = ReconcileSets.empty()
                         logger.debug(
                             "Supervisor: reconcile sets unreachable for %r; "
                             "keeping existing cooldowns.",
                             instance.core.name,
+                        )
+                    except _ARR_READ_ERRORS as exc:
+                        reconcile_sets = ReconcileSets.empty()
+                        self._read_failed(
+                            self._reconcile_fail_warned,
+                            instance,
+                            "reconcile fetch",
+                            exc,
+                            "keeping existing cooldowns.",
                         )
                     except Exception:
                         reconcile_sets = ReconcileSets.empty()

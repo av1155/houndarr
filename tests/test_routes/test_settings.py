@@ -490,9 +490,9 @@ def test_delete_instance_forgets_its_chronological_walk(app: TestClient) -> None
     """The deleted instance's walk is dropped, not kept in memory until a restart."""
     _login(app)
     app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
-    for instance_id in (1, 2):
+    for key in ((1, "missing"), (1, "cutoff"), (2, "missing")):
         walk = search_loop._ChronologicalWalk(_VALID_FORM["url"], 1, 10, {101})
-        search_loop._chronological_walks[(instance_id, "missing")] = walk
+        search_loop._chronological_walks[key] = walk
 
     app.delete("/settings/instances/1", headers=csrf_headers(app))
 

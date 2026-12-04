@@ -590,6 +590,29 @@ async def test_a_cycle_from_an_old_offset_leaves_the_newer_walk(
 
 @pytest.mark.asyncio()
 @respx.mock
+async def test_a_cutoff_cycle_from_an_old_offset_leaves_the_newer_walk(
+    seeded_instances: None,
+) -> None:
+    """The cutoff pass puts back its own walk after a refused offset write."""
+    _mock_sonarr(_episodes(25, first_id=301), kind="cutoff")
+    instance = await _walk_instance(
+        missing_enabled=False,
+        cutoff_enabled=True,
+        cutoff_batch_size=2,
+        cutoff_cooldown_days=0,
+        cutoff_hourly_cap=0,
+    )
+    await _cycles(instance, 5, "cutoff")
+
+    stale = replace(instance, schedule=replace(instance.schedule, cutoff_page_offset=1))
+    assert await _run(stale, "cutoff") == [301, 302]
+    assert (await stored_offsets(1))["cutoff_page_offset"] == 2
+
+    assert await _cycle(instance, "cutoff") == ([311, 312], 2)
+
+
+@pytest.mark.asyncio()
+@respx.mock
 async def test_a_failed_page_read_keeps_the_walk(
     seeded_instances: None,
 ) -> None:
@@ -724,10 +747,10 @@ async def test_a_walk_held_for_another_url_is_dropped(
 
 @pytest.mark.asyncio()
 @respx.mock
-async def test_season_context_walks_each_page_once_at_cooldown_zero(
+async def test_season_context_searches_each_season_once_per_lap_at_cooldown_zero(
     seeded_instances: None,
 ) -> None:
-    """Season context: no season twice on one page; met again on the next page, it is searched."""
+    """Season A, met again on page 2, waits for the next lap; the lap starts over in order."""
     _mock_sonarr(_seasons_over_two_pages())
     instance = await _walk_instance(
         batch_size=1, sonarr_search_mode=SonarrSearchMode.season_context
@@ -736,7 +759,23 @@ async def test_season_context_walks_each_page_once_at_cooldown_zero(
     results = [await _cycle(instance) for _ in range(5)]
 
     a, b, c = [-55001], [-56001], [-57001]
-    assert results == [(a, 1), (b, 2), (a, 2), (c, 2), (a, 1)]
+    assert results == [(a, 1), (b, 2), (c, 2), (a, 1), (b, 2)]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_list_on_one_page_starts_its_next_lap_without_a_lost_cycle(
+    seeded_instances: None,
+) -> None:
+    """A pass on page 1 that finds every searchable item already done wraps and starts over."""
+    unreleased = [{**_make_episode(109 + i), "airDateUtc": _FUTURE_AIR_DATE} for i in range(2)]
+    _mock_sonarr([*_episodes(8), *unreleased])
+    instance = await _walk_instance()
+
+    results = [await _cycle(instance) for _ in range(5)]
+
+    assert [searched for searched, _ in results] == _chunks(list(range(101, 109)), 2, 5)
+    assert [offset for _, offset in results] == [1, 1, 1, 1, 1]
 
 
 @pytest.mark.asyncio()

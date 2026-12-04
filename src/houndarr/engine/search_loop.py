@@ -198,18 +198,21 @@ def _reset_random_deck(instance_id: int, search_kind: SearchKind | str) -> None:
 # else would move it on (#954).  Each (instance, missing/cutoff) pair
 # therefore remembers the ids it has searched on the page its walk stopped
 # at, and a pass that resumes on that page, page size and URL skips them.
-# Only that page: past it, cooldowns decide as before, so a season met again
-# further down after its cooldown ends is searched again.  An Edit save or a
-# reset, which put the offset back to page 1, forgets the walk, and so does
-# deleting the instance.
+# With the pass's cooldown on, only that page: past it, cooldowns alone
+# decide, so a season met again further down after its cooldown ends is
+# searched again.  At cooldown 0 nothing else holds an item back, so the
+# walk keeps every id searched since it last started at page 1, and a
+# season, artist or author that appears on several pages is searched once
+# per lap.  An Edit save or a reset, which put the offset back to page 1,
+# forgets the walk, and so does deleting the instance.
 #
-# The walk lives in memory: after a restart the pass re-searches the part of
-# its page it had already done, once.
+# The walk lives in memory: after a restart the pass re-searches what it had
+# already done on its page, or at cooldown 0 in its lap, once.
 
 
 @dataclass(slots=True)
 class _ChronologicalWalk:
-    """Where one (instance, kind) walk stopped, and the ids it searched on that page."""
+    """Where one (instance, kind) walk stopped, and the ids it searched there or this lap."""
 
     url: str
     page: int
@@ -1262,9 +1265,10 @@ async def _run_search_pass(
     walk_key = _walk_key(instance.core.id, search_kind)
     start_walk: _ChronologicalWalk | None = None
     walk_ids: set[int] = set()
+    walk_skipped = False
     if instance.schedule.search_order == SearchOrder.chronological:
         walk_ids = _held_walk_ids(walk_key, instance.core.url, page, page_size)
-        # Held from the start, so a pass that raises keeps what it searched on this page.
+        # Held from the start, so a pass that raises keeps what it searched.
         start_walk = _ChronologicalWalk(instance.core.url, page, page_size, walk_ids)
         _chronological_walks[walk_key] = start_walk
 
@@ -1307,8 +1311,10 @@ async def _run_search_pass(
                 continue
             # Chronological mode: paged past available data; wrap to page
             # 1 once per pass so items at the start of the list (which may
-            # have come off cooldown) still get evaluated.
-            if start_page > 1 and not wrapped:
+            # have come off cooldown) still get evaluated.  A pass that
+            # started on page 1 wraps too when its walk held items back,
+            # so a list on one page starts its next lap in the same pass.
+            if (start_page > 1 or walk_skipped) and not wrapped:
                 page = 1
                 wrapped = True
                 walk_ids = set()
@@ -1576,10 +1582,11 @@ async def _run_search_pass(
                     )
                 continue
 
-            # Searched on this page by an earlier cycle and no longer on cooldown, or
-            # never put on one.  Its seen slots go back, so after a wrap to page 1 the
-            # same pass can search it again as part of the new lap.
+            # Searched earlier in the walk and no longer on cooldown, or never put on
+            # one.  Its seen slots go back, so after a wrap to page 1 the same pass
+            # can search it again as part of the new lap.
             if candidate.item_id in walk_ids:
+                walk_skipped = True
                 seen_item_ids.discard(candidate.item_id)
                 if candidate.group_key is not None:
                     seen_group_keys.discard(candidate.group_key)
@@ -1618,7 +1625,10 @@ async def _run_search_pass(
                 page = _draw_next_random_page(instance.core.id, search_kind, random_max_page)
             else:
                 page += 1
-                walk_ids = set()
+                # At cooldown 0 the walk holds the whole lap; with cooldowns on
+                # they alone decide past this page.
+                if cooldown_days > 0:
+                    walk_ids = set()
 
     await queued_skips.flush(seen_group_keys)
     await release_skips.flush(cleared_group_keys)

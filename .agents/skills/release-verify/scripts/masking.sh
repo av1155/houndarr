@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Quick tier: a URL password must not reach the log, the rows, /api/status or the Logs page.
+# Quick tier: a URL password must not reach the log, the rows, /api/status, the Logs page or the
+# Settings table.
 # Usage: bash masking.sh   (port offset 1; about 4 minutes)
 # Adds two instances whose URLs carry a random sentinel password, lets them cycle, cuts the mock
 # off so each writes a Could not reach row, then counts the sentinel (grep -cF) on every surface.
@@ -67,6 +68,9 @@ logs_rows="$(grep -cF 'Could not reach' "$RV_BODY")"
 curl -s -o "$RV_BODY" -b "$jar" "$base/api/logs?limit=500"
 in_api_logs="$(grep -cF -- "$sentinel" "$RV_BODY")"
 api_rows="$(grep -oF 'Could not reach' "$RV_BODY" | grep -c .)"
+curl -s -o "$RV_BODY" -b "$jar" "$base/settings"
+in_settings="$(grep -cF -- "$sentinel" "$RV_BODY")"
+settings_names="$(grep -cF 'Mask A' "$RV_BODY")"
 judge log "$([ "$in_log" = 0 ] && echo OK || echo NO)" "sentinel in the container log: $in_log"
 judge rows "$([ "$in_rows" = 0 ] && echo OK || echo NO)" "sentinel in search_log: $in_rows"
 judge api-status "$([ "$in_status" = 0 ] && [ "$status_code" = 200 ] && [ "$status_names" -ge 1 ] && echo OK || echo NO)" \
@@ -75,6 +79,8 @@ judge logs-page "$([ "$in_logs_page" = 0 ] && [ "$logs_rows" -ge 1 ] && echo OK 
   "sentinel in /logs?hide_system=false: $in_logs_page (control: Could not reach on the page x$logs_rows)"
 judge api-logs "$([ "$in_api_logs" = 0 ] && [ "$api_rows" -ge 1 ] && echo OK || echo NO)" \
   "sentinel in /api/logs: $in_api_logs (control: Could not reach x$api_rows)"
+judge settings-page "$([ "$in_settings" = 0 ] && [ "$settings_names" -ge 1 ] && echo OK || echo NO)" \
+  "sentinel in /settings: $in_settings (control: Mask A x$settings_names)"
 
 docker network connect --alias mask-mock "$net" "$mock"
 docker stop -t 30 "$ctr" > /dev/null

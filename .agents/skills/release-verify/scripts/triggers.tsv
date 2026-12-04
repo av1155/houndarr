@@ -56,6 +56,10 @@ masking	src/houndarr/engine/supervisor.py
 masking	src/houndarr/routes/api/*
 masking	src/houndarr/routes/settings/*
 masking	src/houndarr/templates/*
+masking	src/houndarr/services/log_query.py
+masking	src/houndarr/services/metrics.py
+masking	src/houndarr/routes/_templates.py
+masking	src/houndarr/routes/pages.py
 debug-values	src/houndarr/log_redaction.py
 debug-values	src/houndarr/__main__.py
 debug-values	src/houndarr/database.py

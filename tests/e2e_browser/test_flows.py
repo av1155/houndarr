@@ -1633,6 +1633,21 @@ def _history_cache(page: Page) -> str:
     return page.evaluate("() => localStorage.getItem('htmx-history-cache') || ''")
 
 
+def _add_instance_and_open_edit(page: Page, url: str, name: str) -> Locator:
+    """Add a Sonarr instance at ``url`` from Settings and open its Edit dialog."""
+    add_form = _open_filled_add_form(page, url, name)
+    _test_connection_and_wait_for_success(
+        page, add_form, add_form.locator("button[data-test-connection-btn]")
+    )
+    _submit_form(add_form)
+    row = page.locator("#instance-tbody tr").filter(has_text=name)
+    expect(row).to_have_count(1, timeout=10_000)
+    row.locator('button[hx-get*="/settings/instances/"]').click()
+    edit_form = page.locator('form[data-form-mode="edit"]')
+    _expect_dialog_ready(page, edit_form)
+    return edit_form
+
+
 @pytest.mark.integration
 def test_back_with_the_api_key_shown_keeps_it_out_of_history(logged_in_page: Page) -> None:
     """Back with the one-time key on screen must not save it to htmx's
@@ -1674,7 +1689,7 @@ def test_forward_after_back_with_the_api_key_shown_shows_the_new_key(logged_in_p
 @pytest.mark.integration
 def test_secrets_in_an_old_snapshot_are_not_saved_again(logged_in_page: Page) -> None:
     """A Settings snapshot an older Houndarr saved can hold the key dialog or
-    an Edit form, without the marker; leaving Settings must not save them again."""
+    an Edit form; leaving Settings must not save them again."""
     page = logged_in_page
     key = f"hndarr_{uuid.uuid4().hex}"
     password = f"pw{uuid.uuid4().hex}"
@@ -1732,20 +1747,12 @@ def test_back_with_the_edit_dialog_open_keeps_the_url_password_out_of_history(
     Back with it open must not save that to the history cache."""
     page = logged_in_page
     password = f"pw{uuid.uuid4().hex}"
-    instance_name = f"E2E URL Password {uuid.uuid4().hex[:8]}"
     _nav_to(page, "Settings", "settings")
-    add_form = _open_filled_add_form(
-        page, mock_sonarr_url.replace("://", f"://e2e:{password}@", 1), instance_name
+    edit_form = _add_instance_and_open_edit(
+        page,
+        mock_sonarr_url.replace("://", f"://e2e:{password}@", 1),
+        f"E2E URL Password {uuid.uuid4().hex[:8]}",
     )
-    _test_connection_and_wait_for_success(
-        page, add_form, add_form.locator("button[data-test-connection-btn]")
-    )
-    _submit_form(add_form)
-    row = page.locator("#instance-tbody tr").filter(has_text=instance_name)
-    expect(row).to_have_count(1, timeout=10_000)
-    row.locator('button[hx-get*="/settings/instances/"]').click()
-    edit_form = page.locator('form[data-form-mode="edit"]')
-    _expect_dialog_ready(page, edit_form)
     assert password in edit_form.locator('input[name="url"]').input_value()
 
     page.go_back()
@@ -1754,6 +1761,34 @@ def test_back_with_the_edit_dialog_open_keeps_the_url_password_out_of_history(
     page.go_forward()
     expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
     assert password not in page.content()
+
+
+@pytest.mark.integration
+def test_failed_restore_after_back_with_the_edit_dialog_open_closes_it(
+    logged_in_page: Page, mock_sonarr_url: str, console_guard
+) -> None:
+    """Back with the Edit dialog open drops its form before the snapshot; when
+    the restore then fails, the dialog must close rather than stay open empty."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    logs = re.compile(r"/logs(\?.*)?$")
+    instance_name = f"E2E Edit Restore {uuid.uuid4().hex[:8]}"
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+    _add_instance_and_open_edit(page, mock_sonarr_url, instance_name)
+    page.route(logs, lambda route: route.fulfill(status=500, body="Internal Server Error"))
+    try:
+        with page.expect_response(lambda r: r.status == 500):
+            page.go_back()
+        assert page.evaluate("() => document.getElementById('add-instance-modal').open") is False
+        assert page.evaluate("() => document.body.style.overflow") == ""
+    finally:
+        page.unroute(logs)
+
+    row = page.locator("#instance-tbody tr").filter(has_text=instance_name)
+    row.locator('button[hx-get*="/settings/instances/"]').click()
+    _expect_dialog_ready(page, page.locator('form[data-form-mode="edit"]'))
 
 
 @pytest.mark.integration

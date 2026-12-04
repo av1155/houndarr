@@ -429,11 +429,15 @@ window.__houndarrAppController = new AbortController();
   // key dialog, and the Edit instance form, whose URL input shows the *arr
   // password. Matched by id, so markup restored from a snapshot an older
   // Houndarr saved (which re-runs that version's scripts) is caught too.
+  // Their dialog closes and its scroll lock goes with it, so a restore that
+  // then fails leaves a usable page rather than an empty dialog.
   document.body.addEventListener('htmx:beforeHistorySave', function () {
     document
       .querySelectorAll('#api-key-reveal-modal, [id^="edit-instance-form-shell-"]')
-      .forEach((el) => el.remove());
-    // A restore that then fails would leave the dropped dialog's scroll lock.
+      .forEach((el) => {
+        el.closest('dialog')?.close();
+        el.remove();
+      });
     releaseOrphanedModalState();
   }, { signal });
 

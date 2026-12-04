@@ -111,6 +111,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New log rows and container log lines mask the password of an \*arr URL whose username contains `@` or whose password contains a space. (#955)
 - The container log at `HOUNDARR_LOG_LEVEL=debug` no longer includes database statement values. (#961)
 - The one-time API key, and the \*arr URL password shown in the Edit instance dialog, no longer land in the browser's `localStorage` when you press Back with the dialog open, and the Edit dialog's response is no longer kept in the browser's cache. (#975)
+- The browser no longer saves an \*arr URL entered in the Add or Edit instance dialog, password included, to its form history. (#975)
 
 ---
 

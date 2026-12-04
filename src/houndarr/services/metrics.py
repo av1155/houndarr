@@ -45,6 +45,7 @@ import aiosqlite
 from async_lru import alru_cache
 
 from houndarr.database import get_db
+from houndarr.repositories.search_log import mask_stored_text
 
 _METRICS_SQL = """
 SELECT
@@ -618,7 +619,8 @@ async def gather_active_errors(
         ``{"timestamp", "message", "reason", "unreachable",
         "failures_count"}`` for every instance currently in an error
         streak.  ``unreachable`` is true only for a ``Could not reach``
-        outage row; any other error means the \\*arr answered.
+        outage row; any other error means the \\*arr answered.  A URL
+        password in ``message`` or ``reason`` comes back masked.
     """
     if not instance_ids:
         return {}
@@ -631,11 +633,11 @@ async def gather_active_errors(
             if row["action"] != "error":
                 continue
             iid = int(row["instance_id"])
-            message = str(row["message"]) if row["message"] else None
+            message = mask_stored_text(str(row["message"])) if row["message"] else None
             out[iid] = {
                 "timestamp": str(row["timestamp"]) if row["timestamp"] else None,
                 "message": message,
-                "reason": str(row["reason"]) if row["reason"] else None,
+                "reason": mask_stored_text(str(row["reason"])) if row["reason"] else None,
                 "unreachable": bool(message and message.startswith(_UNREACHABLE_PREFIX)),
                 "failures_count": 0,
             }

@@ -3,13 +3,13 @@
 Locks the shared-singleton contract: the five route packages that
 render HTML share a single
 :class:`fastapi.templating.Jinja2Templates` instance (built lazily
-by :func:`houndarr.routes._templates.get_templates`) with both
-custom filters (``timeago``, ``changelog_bullet``) wired in.
-These tests fence:
+by :func:`houndarr.routes._templates.get_templates`) with every
+custom filter (``timeago``, ``changelog_bullet``,
+``redact_url_password``) wired in.  These tests fence:
 
 - The singleton invariant: every route package returns the same
   underlying templates object.
-- The filter invariant: both custom filters are registered on the
+- The filter invariant: every custom filter is registered on the
   shared environment.
 - The reset hook: tests can null the module-level cache and the
   next call rebuilds.
@@ -59,6 +59,15 @@ def test_timeago_filter_is_registered() -> None:
     """``timeago`` is a registered Jinja filter on the shared env."""
     templates = get_templates()
     assert "timeago" in templates.env.filters
+
+
+@pytest.mark.pinning()
+def test_redact_url_password_filter_is_registered() -> None:
+    """``redact_url_password`` masks the Settings table's instance URL (#955)."""
+    from houndarr.errors import redact_url_password
+
+    templates = get_templates()
+    assert templates.env.filters["redact_url_password"] is redact_url_password
 
 
 @pytest.mark.pinning()

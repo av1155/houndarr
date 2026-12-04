@@ -86,7 +86,7 @@ if [ "$from" = "$to" ]; then
 else
   echo "      changes ($cmp1): $changes"
   judge vs-predictions REVIEW "compare every change above and in .instance_diffs with the predictions you wrote"
-  judge vs-fresh REVIEW "$(jq -c '.vs_fresh | .column_lists_differ |= map({table, same_names: ((.fresh | sort) == (.this | sort)), only_fresh: (.fresh - .this), only_this: (.this - .fresh)})' "$cmp1"); explain every difference (full lists in $cmp1)"
+  judge vs-fresh REVIEW "$(jq -c '.vs_fresh | .column_lists_differ |= map(del(.fresh, .this))' "$cmp1"); explain every difference (full lists in $cmp1)"
 fi
 
 mig2="$(grep -c -F 'Migrated database from schema version' "$log2")"

@@ -81,7 +81,11 @@ def table_change($x; $y):
           column_lists_differ: [
             ($sf.tables | keys[]) as $t
             | select(($sb.tables | has($t)) and $sf.tables[$t].columns != $sb.tables[$t].columns)
-            | {table: $t, fresh: $sf.tables[$t].columns, this: $sb.tables[$t].columns}
+            | $sf.tables[$t].columns as $f | $sb.tables[$t].columns as $c
+            | ([range(0; [($f | length), ($c | length)] | min)] | map(select($f[.] != $c[.])) | first) as $d
+            | {table: $t, fresh: $f, this: $c, same_names: (($f | sort) == ($c | sort)),
+               only_fresh: ($f - $c), only_this: ($c - $f), order_differs_from: $d,
+               this_from_there: (if $d == null then [] else $c[$d:] end)}
           ],
           table_sql_differs: [($sf.tables | keys[]) as $t | select(($sb.tables | has($t)) and $sf.tables[$t].sql != $sb.tables[$t].sql) | $t],
           indexes: objdiff($sf.indexes; $sb.indexes),

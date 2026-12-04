@@ -53,7 +53,7 @@ cp <RV_SKILL>/scripts/*.* ~/houndarr-verify/<run>/bin/
 bash ~/houndarr-verify/<run>/bin/selftest.sh
 ```
 
-It prints every parameter and checks the worktree's HEAD and clean status, `RV_SKILL`, Docker, the LAN IP, listeners on the 20 ports, the images and the tools. Fix every PROBLEM line before going on; `busy` ports must be someone else's or none.
+It prints every parameter and checks the worktree's HEAD and clean status, `RV_SKILL`, Docker, the LAN IP, listeners on the 20 ports, the images and the tools. Fix every PROBLEM line before going on; `busy` ports must be someone else's or none. `missing image houndarr:rv-<run>` is expected here, since step 4 builds it.
 
 `rv.sh` sets, per agent id: `RV_BODY` (response bodies), `rv_jar <label>` (cookie jars), `RV_PW` (a scratch folder to run playwright-cli from, which writes `.playwright-cli/` into the current folder) and `RV_SESSION` (prefix for playwright-cli session names). Agents running at the same time each use their own id.
 
@@ -65,7 +65,7 @@ Each helper script sources `rv.sh` under its own default agent id, so a script r
 bash ~/houndarr-verify/<run>/bin/image-build.sh
 ```
 
-It builds `RV_IMAGE` (`houndarr:rv-<run>`) from the worktree, records it for cleanup and prints the image id, config, `VERSION`, Python and SQLite. The build pulls the pinned base image and runs pnpm, apt-get and pip inside; that is part of setup and needs no question. With cached layers it takes under a minute. Build it before any test or probe runs in the worktree: the repo's `.dockerignore` excludes `__pycache__` only at the context's root, so a later build copies host bytecode into the image (step 2's `uv sync` leaves only a root `__pycache__`, which is excluded). `just e2e-up` (in `browser-suite.sh`) builds and tags `houndarr:e2e` from the worktree; that tag belongs to the e2e stack, so cleanup leaves it.
+It builds `RV_IMAGE` (`houndarr:rv-<run>`) from the worktree, records it for cleanup and prints the image id, config, `VERSION`, Python and SQLite. The build pulls the pinned base image and runs pnpm, apt-get and pip inside; that is part of setup and needs no question. With cached layers it takes under a minute. Build it before any test or probe runs in the worktree: the repo's `.dockerignore` excludes `__pycache__` only at the context's root, so a later build copies host bytecode into the image (step 2's `uv sync` leaves only a root `__pycache__`, which is excluded). `just e2e-up` (in `browser-suite.sh`) builds and tags `houndarr:e2e` from the worktree; that tag belongs to the e2e stack, so cleanup leaves it. Built beside the running gates, it can pick up their bytecode too; that bytecode comes from the same source files, so the browser suite tests the same code.
 
 The previous tag's image must be local (`docker image inspect`). Pulling any other image (a release tag's image, Traefik, a real *arr image, a kind node image) needs the user's yes first: return NEEDS_USER with the tag and the reason.
 

@@ -34,7 +34,9 @@ echo "[Unreleased] '- ' lines: $lines; parsed bullets: ${bullets:-none}; modal <
 if [ "$rc" -eq 0 ] && [ "$releases" = 1 ] && [ "$bs" = 0 ] && [ "$li" = "$bullets" ] && [ "$bullets" = "$lines" ]; then
   echo "whatsnew-render: PASS"
 else
-  grep -E '^  (RAW|RENDERED|LI TEXT):' "$summary" | head -12
+  cap=40
+  grep -E '^  (RAW|RENDERED|LI TEXT):' "$summary" | head -"$cap"
+  echo "$(grep -cE '^  RENDERED:' "$summary") RENDERED line(s) in all; the first $cap detail lines are above"
   echo "whatsnew-render: FAIL (exit $rc, releases ${releases:-none}, rendered_with_backslash ${bs:-none}; details in $summary)"
   exit 1
 fi

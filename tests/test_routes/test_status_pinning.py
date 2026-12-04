@@ -204,6 +204,31 @@ class TestActiveErrors:
             result = await _active_errors(conn, [1])
         assert 1 not in result
 
+    @pytest.mark.asyncio()
+    async def test_password_an_old_release_stored_is_masked(self, seeded_instances: None) -> None:
+        """1.13.3 and 1.13.4 kept an empty username's password and cut at the first ``@``."""
+        async with get_db() as conn:
+            await conn.executemany(
+                """
+                INSERT INTO search_log (instance_id, action, timestamp, reason, message)
+                VALUES (?, 'error', '2026-04-25T11:00:00.000Z', ?, ?)
+                """,
+                [
+                    (
+                        1,
+                        "http://admin:[secure]@ss@sonarr:8989",
+                        "Could not reach http://:s3cret@sonarr:8989/sonarr",
+                    ),
+                    (2, None, None),
+                ],
+            )
+            await conn.commit()
+            result = await _active_errors(conn, [1, 2])
+        assert result[1]["message"] == "Could not reach http://:[secure]@sonarr:8989/sonarr"
+        assert result[1]["reason"] == "http://admin:[secure]@sonarr:8989"
+        assert result[2]["message"] is None
+        assert result[2]["reason"] is None
+
 
 # _recent_searches
 

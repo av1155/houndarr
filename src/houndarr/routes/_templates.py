@@ -70,8 +70,10 @@ def _register_filters(templates: Jinja2Templates) -> None:
             repeated calls overwrite the same keys with the same
             callables and are inert.
     """
+    from houndarr.errors import redact_url_password
     from houndarr.routes.changelog import _render_changelog_bullet
     from houndarr.routes.update_check import _timeago
 
     templates.env.filters["changelog_bullet"] = _render_changelog_bullet
     templates.env.filters["timeago"] = _timeago
+    templates.env.filters["redact_url_password"] = redact_url_password

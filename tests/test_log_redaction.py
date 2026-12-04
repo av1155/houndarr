@@ -44,6 +44,14 @@ def test_formatter_masks_httpx_request_line() -> None:
     assert MASKED in line
 
 
+def test_formatter_masks_a_username_holding_an_at() -> None:
+    url = "http://me@example.com:hunter2@sonarr:8989/api/v3/series"
+    line = RedactingFormatter(ROOT_LOG_FORMAT).format(_record("HTTP Request: GET %s", url))
+
+    assert "hunter2" not in line
+    assert "http://me@example.com:[secure]@sonarr:8989/api/v3/series" in line
+
+
 def test_formatter_masks_a_traceback() -> None:
     try:
         raise RuntimeError(f"Client error '401 Unauthorized' for url '{URL}'")

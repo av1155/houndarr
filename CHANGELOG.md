@@ -95,11 +95,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After Back or Forward, the `Admin > Security` show/hide password button, toasts and tooltips work as they do after a fresh load. (#957)
 - A page reached with Back or Forward is no longer dimmed or unscrollable, and no toast, menu, prompt or dialog left open comes back with it. (#957)
 - Back or Forward while a page is still loading no longer leaves one page's content under another page's address. (#957)
+- The Helm chart refuses an `env.urlBase` Houndarr would refuse at start, such as `/api`, with Houndarr's error instead of a pod that restarts in a loop. (#956)
+- Chronological search no longer searches the same first items every cycle when `Cooldown (days)` or `Cutoff Cooldown` is 0 or runs out first. (#954)
 
 ### Security
 
-- New Logs page rows mask the whole password of an \*arr URL whose password contains `@` or whose username is empty; rows already stored are unchanged. (#895)
+- New Logs page rows mask the whole password of an \*arr URL whose password contains `@` or whose username is empty. (#895)
 - The container log masks the password of an \*arr URL in Houndarr's connection warnings, in `HTTP Request:` lines and in tracebacks. (#908)
+- The Logs page, the dashboard, `/api/logs` and `/api/status` mask \*arr URL passwords that 1.13.4 and older logged in clear. (#955)
+- The instance table on the Settings page masks the password in an \*arr URL; the Edit dialog still shows the URL as entered. (#955)
+- New log rows and container log lines mask the password of an \*arr URL whose username contains `@` or whose password contains a space. (#955)
 - The container log at `HOUNDARR_LOG_LEVEL=debug` no longer includes database statement values. (#961)
 
 ---

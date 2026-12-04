@@ -80,6 +80,8 @@ spec:
               value: {{ .Values.env.logRetentionDays | quote }}
             {{- end }}
             {{- if .Values.env.urlBase }}
+            {{- /* Validates the value in this manifest, not only through NOTES.txt. */}}
+            {{- $_ := include "houndarr.urlBase" . }}
             - name: HOUNDARR_URL_BASE
               value: {{ .Values.env.urlBase | quote }}
             {{- end }}

@@ -42,6 +42,10 @@ __all__ = ["_render_changelog_bullet", "router"]
 router = APIRouter(prefix="/settings/changelog", tags=["changelog"])
 
 _GITHUB_ISSUES_URL = "https://github.com/av1155/houndarr/issues"
+_ANCHOR_ATTRS = (
+    'target="_blank" rel="noopener noreferrer" '
+    'class="text-brand-300 hover:text-brand-200 underline underline-offset-2"'
+)
 
 # The bullet is escaped first, then a known-safe subset of markdown is
 # re-introduced (inline code, bold, links, issue refs).  This keeps the
@@ -93,10 +97,7 @@ def _link_substitution(match: re.Match[str]) -> str:
         # Re-emit the original markdown so the raw text is visible but
         # not clickable.  The captures came from already-escape()d text.
         return f"[{text}]({url})"
-    return (
-        f'<a href="{url}" target="_blank" rel="noopener noreferrer" '
-        f'class="text-brand-300 hover:text-brand-200 underline underline-offset-2">{text}</a>'
-    )
+    return f'<a href="{url}" {_ANCHOR_ATTRS}>{text}</a>'
 
 
 def _escape_with_code_and_placeholders(raw: str) -> str:
@@ -133,10 +134,7 @@ def _render_changelog_bullet(raw: str) -> Markup:
     # URLs never reach an href even if CHANGELOG.md contains them.
     safe = _LINK_RE.sub(_link_substitution, safe)
     safe = _ISSUE_REF_RE.sub(
-        (
-            r'(<a href="' + _GITHUB_ISSUES_URL + r'/\1" target="_blank" rel="noopener noreferrer" '
-            r'class="text-brand-300 hover:text-brand-200 underline underline-offset-2">#\1</a>)'
-        ),
+        r'(<a href="' + _GITHUB_ISSUES_URL + r'/\1" ' + _ANCHOR_ATTRS + r">#\1</a>)",
         safe,
     )
     safe = safe.translate(_RESTORE_ESCAPES)

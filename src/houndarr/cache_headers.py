@@ -14,7 +14,7 @@ response ``Content-Type``:
    return either a full page or an ``#app-content`` partial depending
    on those two request headers (``is_hx_request``); without them,
    restoring a closed tab can render a stored partial as the entire
-   page, and an HTMX history restore can be handed a stored partial.
+   page.
 
 2. ``/static/*`` 2xx responses default to ``Cache-Control: public,
    max-age=31536000, immutable``.  ``base.html`` busts these via

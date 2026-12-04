@@ -284,6 +284,34 @@ window.__houndarrAppController = new AbortController();
     syncDocumentTitleFromContent();
   }
 
+  // Swapping out a page under an open modal skips the modal's close, so
+  // nothing releases the scroll lock it put on <body>; a restore can also
+  // bring a dialog back open without making it modal.
+  function releaseOrphanedModalState() {
+    document.querySelectorAll('dialog[open]').forEach((dialog) => {
+      if (!dialog.matches(':modal')) dialog.close();
+    });
+    if (!document.querySelector('dialog:modal')) {
+      document.body.style.overflow = '';
+    }
+  }
+
+  // htmx swaps a cache-miss restore whenever its reply lands, even after a
+  // later Back, Forward or navigation has moved on. Kept on window so a
+  // later run of this script can still drop it.
+  function abandonPendingRestore() {
+    window.__houndarrPendingRestore?.abort();
+    window.__houndarrPendingRestore = null;
+  }
+
+  function settleShellAfterPageChange() {
+    // A restored snapshot was taken mid-navigation, with the loading dim on.
+    setShellLoading(false);
+    releaseOrphanedModalState();
+    syncShellUi();
+    triggerShellEnter();
+  }
+
   const toggle = document.getElementById('mobile-nav-toggle');
   const menu = document.getElementById('mobile-nav-menu');
   const backdrop = document.getElementById('mobile-nav-backdrop');
@@ -318,6 +346,9 @@ window.__houndarrAppController = new AbortController();
   syncShellUi();
 
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
+    if (evt.detail.target?.id === 'app-content') {
+      abandonPendingRestore();
+    }
     const triggerEl = evt.detail.elt;
     if (!(triggerEl instanceof Element)) {
       return;
@@ -329,13 +360,16 @@ window.__houndarrAppController = new AbortController();
     setShellLoading(true);
   }, { signal });
 
+  document.body.addEventListener('htmx:historyCacheMiss', function (evt) {
+    abandonPendingRestore();
+    window.__houndarrPendingRestore = evt.detail.xhr;
+  }, { signal });
+
   document.body.addEventListener('htmx:afterSwap', function (evt) {
     if (!evt.detail.target || evt.detail.target.id !== 'app-content') {
       return;
     }
-    setShellLoading(false);
-    syncShellUi();
-    triggerShellEnter();
+    settleShellAfterPageChange();
     // Treat every #app-content swap as a page navigation and jump to the
     // top of the viewport, matching the browser's native behaviour for
     // full-page loads. htmx:historyRestore (browser back/forward) has its
@@ -352,9 +386,13 @@ window.__houndarrAppController = new AbortController();
     setShellLoading(false);
   }, { signal });
 
-  document.body.addEventListener('htmx:historyRestore', function () {
-    syncShellUi();
-    triggerShellEnter();
+  document.body.addEventListener('htmx:historyRestore', function (evt) {
+    if (evt.detail.cacheMiss) {
+      window.__houndarrPendingRestore = null;
+    } else {
+      abandonPendingRestore();
+    }
+    settleShellAfterPageChange();
   }, { signal });
 
   window.addEventListener('popstate', function () {

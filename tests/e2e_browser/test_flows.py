@@ -1909,7 +1909,10 @@ def test_logs_head_poll_stops_after_leaving_logs(
         page.go_back()
         expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
         _wait_for_htmx_idle(page)
-    page.wait_for_function("() => window.__houndarrLogsPageController?.signal.aborted === true")
+    # Leaving aborts at once; the 30 s backstop in pollHead must not pass this.
+    page.wait_for_function(
+        "() => window.__houndarrLogsPageController?.signal.aborted === true", timeout=2_000
+    )
 
     polls: list[str] = []
 
@@ -2057,6 +2060,103 @@ def test_tooltips_show_after_history_restores(logged_in_page: Page) -> None:
     _back_forward_back_onto_settings(page)
     hover_first_tooltip()
     expect(page.locator("#app-tooltip")).to_have_count(1)
+
+
+def _open_add_instance_dialog(page: Page) -> None:
+    page.get_by_role("button", name=re.compile(r"add\s*instance", re.I)).first.click()
+    _expect_dialog_ready(page, page.locator('form[data-form-mode="add"]'))
+    expect(page.locator("dialog#add-instance-modal:modal")).to_have_count(1)
+
+
+def _expect_page_unlocked(page: Page) -> None:
+    """No dialog is left open and ``<body>`` carries no scroll lock."""
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    page.wait_for_function("() => document.body.style.overflow === ''", timeout=2_000)
+
+
+@pytest.mark.integration
+def test_help_link_in_instance_dialog_leaves_page_scrollable(logged_in_page: Page) -> None:
+    """The dialog's help link swaps Settings Help in under the open dialog;
+    the scroll lock the dialog set must not outlive it."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    _open_add_instance_dialog(page)
+    page.locator("#add-instance-modal").get_by_role(
+        "link", name="What do these settings mean?"
+    ).click()
+    expect(page.locator('#app-content [data-page-key="settings-help"]')).to_have_count(1)
+    _expect_page_unlocked(page)
+
+
+@pytest.mark.integration
+def test_back_and_forward_with_dialog_open_leave_page_scrollable(logged_in_page: Page) -> None:
+    """Back with the instance dialog open lands on a scrollable page, and
+    Forward does not bring the dialog back as a stray non-modal copy."""
+    page = logged_in_page
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Settings", "settings")
+    _open_add_instance_dialog(page)
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    _expect_page_unlocked(page)
+
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    _expect_page_unlocked(page)
+
+
+@pytest.mark.integration
+def test_back_does_not_restore_the_loading_dim(logged_in_page: Page) -> None:
+    """htmx snapshots the page it leaves while the nav request is in
+    flight; the loading dim captured then must not come back on Back."""
+    page = logged_in_page
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Logs", "logs")
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    expect(page.locator("#app-content")).not_to_have_class(re.compile(r"\bis-shell-loading\b"))
+
+
+@pytest.mark.integration
+def test_quick_second_back_wins_over_a_slow_logs_restore(logged_in_page: Page) -> None:
+    """Back onto Logs fetches the page; a second Back before that reply
+    lands must leave the Dashboard showing when it finally arrives."""
+    page = logged_in_page
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+
+    held: list[Route] = []
+
+    def hold_restore(route: Route) -> None:
+        if route.request.headers.get("hx-history-restore-request") == "true":
+            held.append(route)
+        else:
+            route.continue_()
+
+    pattern = re.compile(r"/logs(\?.*)?$")
+    page.route(pattern, hold_restore)
+    try:
+        page.go_back()
+        page.wait_for_url(re.compile(r"/logs$"))
+        # The route handler only runs while the page is waited on.
+        for _ in range(50):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        assert held, "the Logs restore fetch never reached the route"
+        page.go_back()
+        expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+        with suppress(Exception):
+            route = held[0]
+            route.fulfill(response=route.fetch())
+        page.wait_for_timeout(500)
+        expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+        expect(page.locator('[data-page-key="logs"]')).to_have_count(0)
+        expect(page).to_have_title("Dashboard | Houndarr")
+    finally:
+        page.unroute(pattern)
 
 
 @pytest.mark.integration

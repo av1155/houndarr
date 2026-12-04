@@ -92,9 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A lone error row outside a search cycle, such as `Could not reach <url>`, opens on the Logs page with a `1 error` pill instead of collapsed as `system`. (#943)
 - Back or Forward onto the Logs page keeps the header, nav and `Log out` button, and the tab title reads `Logs | Houndarr`. (#957)
 - The Logs page stops polling `/api/logs/head` once you leave it, instead of every 30 seconds until the next reload. (#957)
-- The show/hide button on the `Admin > Security` password fields works after Back or Forward onto Settings. (#957)
-- A toast that follows another after Back or Forward stays up for its full time instead of closing early. (#957)
-- Tooltips open after Back or Forward even when one was shown before leaving the page. (#957)
+- After Back or Forward, the `Admin > Security` show/hide password button, toasts and tooltips work as they do after a fresh load. (#957)
+- A page reached with Back or Forward is no longer dimmed, and one left with a dialog open can still scroll. (#957)
+- A second Back or Forward while the Logs page is still loading no longer shows Logs under the other page's address. (#957)
 
 ### Security
 

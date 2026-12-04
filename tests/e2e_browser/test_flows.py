@@ -2119,7 +2119,10 @@ def test_back_does_not_restore_the_loading_dim(logged_in_page: Page) -> None:
     _nav_to(page, "Logs", "logs")
     page.go_back()
     expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
-    expect(page.locator("#app-content")).not_to_have_class(re.compile(r"\bis-shell-loading\b"))
+    expect(page.locator("#app-content")).not_to_have_class(_SHELL_LOADING)
+
+
+_SHELL_LOADING = re.compile(r"\bis-shell-loading\b")
 
 
 @pytest.mark.integration
@@ -2196,29 +2199,100 @@ def _release(route: Route) -> None:
 
 @pytest.mark.integration
 def test_back_wins_over_a_navigation_still_in_flight(logged_in_page: Page) -> None:
-    """A nav click whose reply is still on its way loses to a Back pressed
-    after it: the Logs restore stays, under its own address."""
+    """A nav click whose reply is still on its way is dropped, with its
+    loading dim, as soon as Back starts loading Logs."""
     page = logged_in_page
-    _nav_to(page, "Dashboard", "dashboard")
-    _nav_to(page, "Logs", "logs")
-    _nav_to(page, "Settings", "settings")
-
-    pattern = re.compile(r"/(\?.*)?$")
-    held = _hold_requests(page, pattern, restore=False)
+    logs = re.compile(r"/logs(\?.*)?$")
+    root = re.compile(r"/(\?.*)?$")
     failed = _failed_requests(page)
     try:
+        _nav_to(page, "Dashboard", "dashboard")
+        _nav_to(page, "Logs", "logs")
+        _nav_to(page, "Settings", "settings")
+        held_navigations = _hold_requests(page, root, restore=False)
+        held_restores = _hold_requests(page, logs, restore=True)
         page.locator(".pill-nav").get_by_role("link", name="Dashboard", exact=True).click()
-        navigation = _wait_for_held(page, held)
+        navigation = _wait_for_held(page, held_navigations)
         page.go_back()
-        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+        restore = _wait_for_held(page, held_restores)
         _wait_for_failed(page, failed, navigation.request)
+        expect(page.locator("#app-content")).not_to_have_class(_SHELL_LOADING)
         _release(navigation)
+        _release(restore)
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
         page.wait_for_timeout(500)
         expect(page).to_have_url(re.compile(r"/logs$"))
         expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
         expect(page).to_have_title("Logs | Houndarr")
     finally:
-        page.unroute(pattern)
+        page.unroute(logs)
+        page.unroute(root)
+
+
+@pytest.mark.integration
+def test_back_drops_every_navigation_in_flight(logged_in_page: Page) -> None:
+    """Logs then Settings clicked, both still loading, then Back onto the
+    cached Settings: both clicks are dropped, not only the latest."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    _nav_to(page, "Dashboard", "dashboard")
+    logs = re.compile(r"/logs(\?.*)?$")
+    settings = re.compile(r"/settings(\?.*)?$")
+    held_logs = _hold_requests(page, logs, restore=False)
+    held_settings = _hold_requests(page, settings, restore=False)
+    failed = _failed_requests(page)
+    try:
+        page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+        first = _wait_for_held(page, held_logs)
+        page.locator(".pill-nav").get_by_role("link", name="Settings", exact=True).click()
+        second = _wait_for_held(page, held_settings)
+        page.go_back()
+        _wait_for_failed(page, failed, first.request)
+        _wait_for_failed(page, failed, second.request)
+        _release(first)
+        _release(second)
+        page.wait_for_timeout(500)
+        expect(page).to_have_url(re.compile(r"/settings$"))
+        expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+        expect(page).to_have_title("Settings | Houndarr")
+    finally:
+        page.unroute(logs)
+        page.unroute(settings)
+
+
+@pytest.mark.integration
+def test_back_drops_a_repeat_click_htmx_queued(logged_in_page: Page) -> None:
+    """Dashboard clicked twice (htmx queues the second behind the first),
+    then Back onto Logs: dropping the first releases the second, which is
+    dropped too, so Logs lands under its own address."""
+    page = logged_in_page
+    logs = re.compile(r"/logs(\?.*)?$")
+    root = re.compile(r"/(\?.*)?$")
+    failed = _failed_requests(page)
+    try:
+        _nav_to(page, "Logs", "logs")
+        _nav_to(page, "Settings", "settings")
+        held_navigations = _hold_requests(page, root, restore=False)
+        held_restores = _hold_requests(page, logs, restore=True)
+        dashboard = page.locator(".pill-nav").get_by_role("link", name="Dashboard", exact=True)
+        dashboard.click()
+        _wait_for_held(page, held_navigations)
+        dashboard.click()
+        page.go_back()
+        restore = _wait_for_held(page, held_restores)
+        _poll(page, lambda: len(held_navigations) == 2, "htmx never sent the queued click")
+        for navigation in held_navigations:
+            _wait_for_failed(page, failed, navigation.request)
+            _release(navigation)
+        _release(restore)
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+        page.wait_for_timeout(500)
+        expect(page).to_have_url(re.compile(r"/logs$"))
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+        expect(page).to_have_title("Logs | Houndarr")
+    finally:
+        page.unroute(logs)
+        page.unroute(root)
 
 
 @pytest.mark.integration
@@ -2258,17 +2332,28 @@ def _back_onto_logs_with_restore_held(page: Page, logs: re.Pattern[str]) -> Rout
 
 
 @pytest.mark.integration
-def test_restore_landing_first_drops_a_later_navigation(logged_in_page: Page) -> None:
-    """Back onto Logs, a Dashboard click while Logs loads, Logs lands first:
-    the click is dropped, so Logs stays under its own address."""
+@pytest.mark.parametrize(
+    ("scope", "link", "target"),
+    [
+        (".pill-nav", "Dashboard", r"/(\?.*)?$"),
+        ("#app-content", "Settings Guide", r"/settings/help(\?.*)?$"),
+    ],
+    ids=["shell-nav", "page-link"],
+)
+def test_restore_landing_first_drops_a_later_navigation(
+    logged_in_page: Page, scope: str, link: str, target: str
+) -> None:
+    """Back onto Logs, a click while Logs loads, Logs lands first: the
+    click is dropped, so Logs stays under its own address. A link in the
+    page targets the same content area as the nav, so it counts too."""
     page = logged_in_page
     logs = re.compile(r"/logs(\?.*)?$")
-    root = re.compile(r"/(\?.*)?$")
+    clicked = re.compile(target)
     failed = _failed_requests(page)
     try:
         restore = _back_onto_logs_with_restore_held(page, logs)
-        held_navigations = _hold_requests(page, root, restore=False)
-        page.locator(".pill-nav").get_by_role("link", name="Dashboard", exact=True).click()
+        held_navigations = _hold_requests(page, clicked, restore=False)
+        page.locator(scope).get_by_role("link", name=link, exact=True).click()
         navigation = _wait_for_held(page, held_navigations)
         _release(restore)
         expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
@@ -2277,10 +2362,80 @@ def test_restore_landing_first_drops_a_later_navigation(logged_in_page: Page) ->
         page.wait_for_timeout(500)
         expect(page).to_have_url(re.compile(r"/logs$"))
         expect(page).to_have_title("Logs | Houndarr")
-        expect(page.locator("#app-content")).not_to_have_class(re.compile(r"\bis-shell-loading\b"))
     finally:
         page.unroute(logs)
-        page.unroute(root)
+        page.unroute(clicked)
+
+
+@pytest.mark.integration
+def test_second_back_drops_a_slower_first_restore(logged_in_page: Page) -> None:
+    """Two Backs onto pages that both have to be fetched: the first fetch
+    is dropped when the second starts, so it can't land over Logs later."""
+    page = logged_in_page
+    logs = re.compile(r"/logs(\?.*)?$")
+    settings = re.compile(r"/settings(\?.*)?$")
+    failed = _failed_requests(page)
+    try:
+        _nav_to(page, "Logs", "logs")
+        _nav_to(page, "Settings", "settings")
+        _nav_to(page, "Dashboard", "dashboard")
+        held_settings = _hold_requests(page, settings, restore=True)
+        held_logs = _hold_requests(page, logs, restore=True)
+        page.evaluate("() => localStorage.removeItem('htmx-history-cache')")
+        page.go_back()
+        first = _wait_for_held(page, held_settings)
+        page.go_back()
+        second = _wait_for_held(page, held_logs)
+        _wait_for_failed(page, failed, first.request)
+        _release(second)
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+        _release(first)
+        page.wait_for_timeout(500)
+        expect(page).to_have_url(re.compile(r"/logs$"))
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+        expect(page).to_have_title("Logs | Houndarr")
+    finally:
+        page.unroute(logs)
+        page.unroute(settings)
+
+
+@pytest.mark.integration
+def test_navigation_started_before_app_js_reruns_stays_tracked(logged_in_page: Page) -> None:
+    """A Logs click made after Back but before app.js has re-run is still
+    dropped by the next restore that lands."""
+    page = logged_in_page
+    app_js = re.compile(r"/static/js/app\.js(\?.*)?$")
+    logs = re.compile(r"/logs(\?.*)?$")
+    held_scripts: list[Route] = []
+
+    def hold_script(route: Route) -> None:
+        held_scripts.append(route)
+
+    failed = _failed_requests(page)
+    try:
+        _nav_to(page, "Settings", "settings")
+        held_navigations = _hold_requests(page, logs, restore=False)
+        page.route(app_js, hold_script)
+        page.go_back()
+        script = _wait_for_held(page, held_scripts)
+        page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+        navigation = _wait_for_held(page, held_navigations)
+        page.evaluate("() => { window.__testPreviousAppRun = window.__houndarrAppController; }")
+        script.fallback()
+        page.unroute(app_js)
+        page.wait_for_function("() => window.__testPreviousAppRun.signal.aborted")
+        page.evaluate("() => localStorage.removeItem('htmx-history-cache')")
+        page.go_forward()
+        expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+        _wait_for_failed(page, failed, navigation.request)
+        _release(navigation)
+        page.wait_for_timeout(500)
+        expect(page).to_have_url(re.compile(r"/settings$"))
+        expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+        expect(page).to_have_title("Settings | Houndarr")
+    finally:
+        page.unroute(app_js)
+        page.unroute(logs)
 
 
 @pytest.mark.integration

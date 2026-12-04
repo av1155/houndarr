@@ -5,9 +5,10 @@ HEALTHCHECK allows 10 s, so the chart sets every probe's timings explicitly.
 ``helm upgrade --reuse-values`` keeps the previous chart's values, so the
 template also has to render when a probe block or key is missing.
 
-An ``env.urlBase`` whose first segment Houndarr already serves fails the
-render with Houndarr's own message, since the pod would otherwise exit on
-start; the chart's reserved list has to stay equal to the app's.
+An ``env.urlBase`` Houndarr refuses at start (a malformed path, or a first
+segment Houndarr already serves) fails the render with Houndarr's own
+message, since the pod would otherwise exit on start; the chart's path
+pattern and reserved list have to stay equal to the app's.
 """
 
 from __future__ import annotations
@@ -22,7 +23,12 @@ from typing import Any
 import pytest
 import yaml
 
-from houndarr.config import _URL_BASE_RESERVED_SEGMENTS, _parse_url_base, _url_base_error
+from houndarr.config import (
+    _URL_BASE_RE,
+    _URL_BASE_RESERVED_SEGMENTS,
+    _parse_url_base,
+    _url_base_error,
+)
 
 _CHART = Path(__file__).resolve().parents[1] / "charts" / "houndarr"
 
@@ -185,6 +191,13 @@ def test_chart_reserved_url_base_segments_match_houndarr() -> None:
     assert set(segments) == _URL_BASE_RESERVED_SEGMENTS
 
 
+def test_chart_url_base_pattern_matches_houndarr() -> None:
+    helpers = (_CHART / "templates" / "_helpers.tpl").read_text(encoding="utf-8")
+    match = re.search(r'regexMatch "([^"]+)" \$base', helpers)
+    assert match, "the path pattern moved out of the urlBase helper"
+    assert match.group(1) == f"^{_URL_BASE_RE.pattern}$"
+
+
 @pytest.mark.parametrize(
     "url_base",
     [
@@ -206,7 +219,8 @@ def test_reserved_url_base_fails_with_houndarrs_message(url_base: str, ingress: 
 
 
 @pytest.mark.parametrize(
-    "url_base", ["/foo bar", "/..", "/.", "//", "//api", "/a/../b", "/hound%arr", "/api?x"]
+    "url_base",
+    ["/foo bar", "/..", "/.", "//", "//api", "/a/../b", "/hound%arr", "/api?x", "/a+b"],
 )
 def test_malformed_url_base_fails_with_houndarrs_message(url_base: str) -> None:
     expected = _url_base_error(_parse_url_base(url_base))
@@ -214,7 +228,9 @@ def test_malformed_url_base_fails_with_houndarrs_message(url_base: str) -> None:
     assert expected in _render_error("--set-string", f"env.urlBase={url_base}")
 
 
-@pytest.mark.parametrize("url_base", ["/apis", "/houndarr/api", "/houndarr", "houndarr/", "/"])
+@pytest.mark.parametrize(
+    "url_base", ["/apis", "/houndarr/api", "/houndarr", "houndarr/", "/", "/my-app_v1.2~x"]
+)
 def test_unreserved_url_base_renders_unchanged(url_base: str) -> None:
     env = _container_env("--set-string", f"env.urlBase={url_base}")
     assert env["HOUNDARR_URL_BASE"] == url_base

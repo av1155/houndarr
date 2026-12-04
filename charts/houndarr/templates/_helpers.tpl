@@ -45,7 +45,8 @@ env.urlBase normalised the way Houndarr reads HOUNDARR_URL_BASE: a leading
 slash added and one trailing slash dropped.  Empty when served from the root.
 Fails the render with Houndarr's own message on any value Houndarr refuses
 at start (_url_base_error in config.py); the pod would otherwise exit and
-restart in a loop.  Keep the list equal to _URL_BASE_RESERVED_SEGMENTS.
+restart in a loop.  Keep the pattern equal to _URL_BASE_RE and the list
+equal to _URL_BASE_RESERVED_SEGMENTS.
 */}}
 {{- define "houndarr.urlBase" -}}
 {{- $base := .Values.env.urlBase | default "" | toString | trimSuffix "/" -}}
@@ -54,7 +55,7 @@ restart in a loop.  Keep the list equal to _URL_BASE_RESERVED_SEGMENTS.
 {{- $base = printf "/%s" $base -}}
 {{- end -}}
 {{- $segments := rest (splitList "/" $base) -}}
-{{- if or (not (regexMatch "^(/[A-Za-z0-9._~-]+)+$" $base)) (has "." $segments) (has ".." $segments) -}}
+{{- if or (not (regexMatch "^(?:/[A-Za-z0-9._~-]+)+$" $base)) (has "." $segments) (has ".." $segments) -}}
 {{- fail (printf "HOUNDARR_URL_BASE must be a path such as '/houndarr' whose segments use only letters, digits, '.', '_', '~' and '-', got '%s'" $base) -}}
 {{- end -}}
 {{- $first := first $segments -}}

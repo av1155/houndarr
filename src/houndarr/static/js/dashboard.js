@@ -166,7 +166,7 @@ function initDashboardPage() {
 
     function isUnreachable(inst) {
       // Offline means Houndarr could not reach the *arr; any other error
-      // (a 401, an API key it cannot decrypt) came from an *arr that answered.
+      // (a 401, an API key it cannot decrypt) is not a connection failure.
       return inst.active_error?.unreachable === true;
     }
 
@@ -753,12 +753,12 @@ function initDashboardPage() {
       if (disabled) {
         footText = `last dispatch ${escapeHtml(lastDispatch || 'never')} <span class="sep">·</span> paused`;
       } else if (failing) {
-        const when = escapeHtml(formatTimeAgo(inst.active_error.timestamp) || 'just now');
-        // An outage row is written once, so its time is when the outage began;
-        // other error rows are rewritten by each failing cycle.
-        footText = isUnreachable(inst)
-          ? `offline since ${when}`
-          : `needs attention <span class="sep">·</span> last error ${when}`;
+        const err = inst.active_error;
+        const offline = isUnreachable(inst);
+        // The outage row is written once when the outage begins; an earlier
+        // error in the same streak predates the outage, so it is not used.
+        const when = escapeHtml(formatTimeAgo(offline ? err.timestamp : err.since) || 'just now');
+        footText = `${offline ? 'offline' : 'needs attention'} since ${when}`;
       } else {
         const sleep = toNumber(inst.sleep_interval_mins);
         // Countdown anchor preference order:

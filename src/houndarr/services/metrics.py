@@ -45,7 +45,7 @@ import aiosqlite
 from async_lru import alru_cache
 
 from houndarr.database import get_db
-from houndarr.repositories.search_log import mask_stored_text
+from houndarr.repositories.search_log import OUTAGE_PREFIX, mask_stored_text
 
 _METRICS_SQL = """
 SELECT
@@ -112,11 +112,8 @@ FROM (
 WHERE rn = 1
 """
 
-# Mirrors the supervisor's private _UNREACHABLE_PREFIX; a test keeps the two equal.
-_UNREACHABLE_PREFIX = "Could not reach "
-
-# Error run-length since the last non-error row, in the same
-# (timestamp, id) order as _LATEST_ROW_SQL.  Count scoped per instance.
+# Error run-length since the last non-error row, and when the run began,
+# in the same (timestamp, id) order as _LATEST_ROW_SQL.  Scoped per instance.
 _ERROR_STREAK_SQL = """
 WITH last_ok AS (
     SELECT timestamp, id FROM search_log
@@ -124,7 +121,7 @@ WITH last_ok AS (
     ORDER BY timestamp DESC, id DESC
     LIMIT 1
 )
-SELECT COUNT(*) AS count
+SELECT COUNT(*) AS count, MIN(timestamp) AS since
 FROM search_log
 WHERE instance_id = ?
   AND action = 'error'
@@ -606,9 +603,10 @@ async def gather_active_errors(
 
     Self-clearing: when the supervisor's next cycle writes a non-error
     row the instance drops out of the result on the next poll.  An
-    extra per-flagged-instance query computes the failure streak count
-    since the last non-error row, so the banner can show "Nth
-    consecutive failure" without scanning the whole log.
+    extra per-flagged-instance query reads the failure streak since the
+    last non-error row (its length and first timestamp), so the banner
+    can show "Nth consecutive failure" and the card can date the streak
+    without scanning the whole log.
 
     Args:
         db: Open aiosqlite connection.
@@ -617,10 +615,12 @@ async def gather_active_errors(
     Returns:
         Map of ``instance_id`` to
         ``{"timestamp", "message", "reason", "unreachable",
-        "failures_count"}`` for every instance currently in an error
-        streak.  ``unreachable`` is true only for a ``Could not reach``
-        outage row; any other error means the \\*arr answered.  A URL
-        password in ``message`` or ``reason`` comes back masked.
+        "failures_count", "since"}`` for every instance currently in an
+        error streak.  ``timestamp`` is the newest row's and ``since``
+        the streak's first.  ``unreachable`` is true only for a
+        ``Could not reach`` outage row; any other error is not a
+        connection failure.  A URL password in ``message`` or ``reason``
+        comes back masked.
     """
     if not instance_ids:
         return {}
@@ -634,12 +634,14 @@ async def gather_active_errors(
                 continue
             iid = int(row["instance_id"])
             message = mask_stored_text(str(row["message"])) if row["message"] else None
+            timestamp = str(row["timestamp"]) if row["timestamp"] else None
             out[iid] = {
-                "timestamp": str(row["timestamp"]) if row["timestamp"] else None,
+                "timestamp": timestamp,
                 "message": message,
                 "reason": mask_stored_text(str(row["reason"])) if row["reason"] else None,
-                "unreachable": bool(message and message.startswith(_UNREACHABLE_PREFIX)),
+                "unreachable": bool(message and message.startswith(OUTAGE_PREFIX)),
                 "failures_count": 0,
+                "since": timestamp,
             }
     for iid in out:
         async with db.execute(_ERROR_STREAK_SQL, (iid, iid)) as cur:
@@ -647,6 +649,8 @@ async def gather_active_errors(
         out[iid]["failures_count"] = (
             int(streak_row["count"]) if streak_row and streak_row["count"] else 0
         )
+        if streak_row and streak_row["since"]:
+            out[iid]["since"] = str(streak_row["since"])
     return out
 
 

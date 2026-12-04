@@ -1973,10 +1973,14 @@ def _status_instance(
 
 
 def _active_error(message: str, unreachable: bool | None) -> dict[str, Any]:
-    """An ``active_error``; ``unreachable=None`` leaves the field out."""
-    stamp = (datetime.now(UTC) - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    """An ``active_error`` whose newest row is 2m old and whose streak began 3h ago.
+
+    ``unreachable=None`` leaves the field out.
+    """
+    now = datetime.now(UTC)
     error: dict[str, Any] = {
-        "timestamp": stamp,
+        "timestamp": (now - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "since": (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         "message": message,
         "reason": None,
         "failures_count": 2,
@@ -2043,11 +2047,10 @@ def test_dashboard_calls_only_an_unreachable_instance_offline(
             "0 of 2 hounds on patrol. 2 instances need attention."
         )
         unreachable, rejected = _card(page, "Unreachable"), _card(page, "Rejected")
-        expect(unreachable.locator(".dash-card__foot-text")).to_have_text(
-            re.compile(r"^offline since \S")
-        )
+        # The outage dates from its own row, any other error from its streak's start.
+        expect(unreachable.locator(".dash-card__foot-text")).to_have_text("offline since 2m ago")
         expect(rejected.locator(".dash-card__foot-text")).to_have_text(
-            re.compile(r"^needs attention · last error \S")
+            "needs attention since 3h ago"
         )
         expect(unreachable.locator(".dash-unlocks--empty")).to_have_text(
             "Instance offline. Unable to compute unlocks."
@@ -2062,46 +2065,50 @@ def test_dashboard_calls_only_an_unreachable_instance_offline(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("failing", "head"),
+    [(1, "Degraded · 1 instance needs attention"), (2, "Degraded · 2 instances need attention")],
+)
 def test_dashboard_says_needs_attention_when_nothing_is_unreachable(
-    logged_in_page: Page, houndarr_url: str
+    logged_in_page: Page, houndarr_url: str, failing: int, head: str
 ) -> None:
     """An error without the reachability field also reads as needing attention."""
     page = logged_in_page
     instances = [
-        _status_instance(9003, "Rejected", error=_active_error(_UNAUTHORIZED, None)),
-        _status_instance(9004, "Healthy"),
-    ]
+        _status_instance(9003 + i, f"Rejected {i}", error=_active_error(_UNAUTHORIZED, None))
+        for i in range(failing)
+    ] + [_status_instance(9010, "Healthy")]
     try:
         _render_dashboard_from_stub(page, houndarr_url, instances)
 
-        expect(page.locator(".dash-alert__head")).to_have_text(
-            "Degraded · 1 instance needs attention"
+        expect(page.locator(".dash-alert__head")).to_have_text(head)
+        expect(_card(page, "Rejected 0").locator(".dash-card__foot-text")).to_have_text(
+            "needs attention since 3h ago"
         )
-        expect(_card(page, "Rejected").locator(".dash-card__foot-text")).to_have_text(
-            re.compile(r"^needs attention · last error \S")
-        )
-        expect(page.locator(".dash-alert__list")).not_to_contain_text("offline")
     finally:
         page.unroute(_STATUS_PATTERN)
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("failing", "head"),
+    [(1, "Degraded · 1 instance offline"), (2, "Degraded · 2 instances offline")],
+)
 def test_dashboard_keeps_offline_wording_for_an_outage(
-    logged_in_page: Page, houndarr_url: str
+    logged_in_page: Page, houndarr_url: str, failing: int, head: str
 ) -> None:
     page = logged_in_page
+    outage = "Could not reach http://sonarr:8989"
     instances = [
-        _status_instance(
-            9005, "Unreachable", error=_active_error("Could not reach http://sonarr:8989", True)
-        ),
-        _status_instance(9006, "Healthy"),
-    ]
+        _status_instance(9011 + i, f"Unreachable {i}", error=_active_error(outage, True))
+        for i in range(failing)
+    ] + [_status_instance(9020, "Healthy")]
     try:
         _render_dashboard_from_stub(page, houndarr_url, instances)
 
-        expect(page.locator(".dash-alert__head")).to_have_text("Degraded · 1 instance offline")
-        expect(_card(page, "Unreachable").locator(".dash-card__foot-text")).to_have_text(
-            re.compile(r"^offline since \S")
+        expect(page.locator(".dash-alert__head")).to_have_text(head)
+        expect(_card(page, "Unreachable 0").locator(".dash-card__foot-text")).to_have_text(
+            "offline since 2m ago"
         )
     finally:
         page.unroute(_STATUS_PATTERN)

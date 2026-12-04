@@ -98,6 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Logs page, the dashboard, `/api/logs` and `/api/status` mask \*arr URL passwords that 1.13.4 and older logged in clear. (#955)
 - The instance table on the Settings page masks the password in an \*arr URL; the Edit dialog still shows the URL as entered. (#955)
 - New log rows and container log lines mask the password of an \*arr URL whose username contains `@` or whose password contains a space. (#955)
+- The container log at `HOUNDARR_LOG_LEVEL=debug` no longer includes database statement values. (#961)
 
 ---
 

@@ -186,7 +186,8 @@ function initDashboardPage() {
       const failing = failingInstances(instances);
       let sentence;
       if (failing.length > 0) {
-        const on = total - failing.length;
+        // failingInstances only returns enabled instances, so this never goes negative.
+        const on = active - failing.length;
         // Singular: name the instance so the subheader reads naturally.
         // Plural: switch to a count-based phrasing so the line length
         // stays stable regardless of how many instances degraded at

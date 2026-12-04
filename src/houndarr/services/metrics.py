@@ -111,6 +111,9 @@ FROM (
 WHERE rn = 1
 """
 
+# Mirrors the supervisor's private _UNREACHABLE_PREFIX; a test keeps the two equal.
+_UNREACHABLE_PREFIX = "Could not reach "
+
 # Error run-length since the last non-error row, in the same
 # (timestamp, id) order as _LATEST_ROW_SQL.  Count scoped per instance.
 _ERROR_STREAK_SQL = """
@@ -612,8 +615,10 @@ async def gather_active_errors(
 
     Returns:
         Map of ``instance_id`` to
-        ``{"timestamp", "message", "reason", "failures_count"}`` for
-        every instance currently in an error streak.
+        ``{"timestamp", "message", "reason", "unreachable",
+        "failures_count"}`` for every instance currently in an error
+        streak.  ``unreachable`` is true only for a ``Could not reach``
+        outage row; any other error means the \\*arr answered.
     """
     if not instance_ids:
         return {}
@@ -626,10 +631,12 @@ async def gather_active_errors(
             if row["action"] != "error":
                 continue
             iid = int(row["instance_id"])
+            message = str(row["message"]) if row["message"] else None
             out[iid] = {
                 "timestamp": str(row["timestamp"]) if row["timestamp"] else None,
-                "message": str(row["message"]) if row["message"] else None,
+                "message": message,
                 "reason": str(row["reason"]) if row["reason"] else None,
+                "unreachable": bool(message and message.startswith(_UNREACHABLE_PREFIX)),
                 "failures_count": 0,
             }
     for iid in out:

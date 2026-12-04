@@ -60,6 +60,7 @@ from houndarr.config import (
 )
 from houndarr.crypto import ensure_master_key
 from houndarr.database import get_db, init_db
+from houndarr.engine.search_loop import forget_chronological_walks
 from houndarr.engine.supervisor import Supervisor
 from houndarr.errors import ServiceError
 from houndarr.repositories.instances import InstanceUpdate
@@ -174,6 +175,7 @@ async def reset_all_instance_policy(
             await db.commit()
     except Exception as exc:
         raise ServiceError(f"instance policy reset failed: {exc}") from exc
+    forget_chronological_walks()
 
     if supervisor is not None:
         for instance in instances:
@@ -315,6 +317,7 @@ async def _factory_reset_impl(*, app: FastAPI, data_dir: str) -> None:
     new_key = ensure_master_key(str(data_path))
     app.state.master_key = new_key
     reset_auth_caches()
+    forget_chronological_walks()
     new_supervisor = Supervisor(master_key=new_key)
     # Published first, as in the lifespan, so shutdown also stops a partial start.
     app.state.supervisor = new_supervisor

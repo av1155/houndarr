@@ -33,5 +33,9 @@ while IFS= read -r hit; do
 done < <(grep -rno --include='*.md' '`"[^`]*"`' "$skill")
 
 echo "expect-check: $checked fragment(s) checked against $src at $(git -C "$src" rev-parse --short HEAD 2> /dev/null), $missing missing"
-[ "$checked" -gt 0 ] || { echo "expect-check: no fragments found under $skill" >&2; exit 1; }
+# The skill always holds fragments; a matrix named explicitly may legitimately hold none.
+if [ "$checked" -eq 0 ] && { [ -f "$skill/SKILL.md" ] || [ -z "${1:-}" ]; }; then
+  echo "expect-check: no fragments found under $skill" >&2
+  exit 1
+fi
 [ "$missing" -eq 0 ]

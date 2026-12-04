@@ -4,7 +4,7 @@
 #   BROWSER chromium (default), firefox or webkit; LOCK_WAIT_MINUTES 0 to 9 (default 0).
 # Pass: junit tests equal the collected count, no failure, error or skip, the stack torn down,
 # the lock released, git status clean. Exit: 0 PASS, 1 FAIL, 3 foreign stack (NEEDS_USER),
-# 4 lock held (retry later; after 30 minutes of retries, NEEDS_USER).
+# 5 lock held (retry later; after 30 minutes of retries, NEEDS_USER).
 # On any exit after the take, a failure or kill included, an EXIT trap runs `just e2e-down` once
 # `just e2e-up` has started and releases the lock (SIGKILL excepted: then use unlock.sh).
 # The session that owns the run broadcasts the lock's take time (in ~/.cache/houndarr-locks/
@@ -15,7 +15,7 @@ here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 
 browser="${1:-chromium}"
 case "$browser" in chromium | firefox | webkit) ;; *) echo "browser must be chromium, firefox or webkit" >&2; exit 2 ;; esac
-rv_lock e2e-stack "${2:-0}" || { echo "browser-$browser: LOCKED"; exit 4; }
+rv_lock e2e-stack "${2:-0}" || { echo "browser-$browser: LOCKED"; exit 5; }
 stack=0
 down_rc=0
 unlock_rc=0

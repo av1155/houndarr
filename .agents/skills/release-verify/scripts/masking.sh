@@ -4,7 +4,7 @@
 # Usage: bash masking.sh   (port offset 1; about 4 minutes)
 # Adds two instances whose URLs carry a random sentinel password, lets them cycle, cuts the mock
 # off so each writes a Could not reach row, then counts the sentinel (grep -cF) on every surface.
-# Controls: the sentinel is stored in instances.url, at least one Could not reach row exists, and
+# Controls: the sentinel is stored in instances.url, both instances wrote a Could not reach row, and
 # httpx lines show [secure]. Last line: masking: PASS|FAIL.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"

@@ -131,7 +131,7 @@ A W-verify repro takes offset 4 in the quick tier. In the full tier it takes off
 
 ## Names and networks
 
-Every Docker name is `$(rv_n <name>)`. Create with `rv_vol`, `rv_net`, `rv_run`, `rv_mock`, `rv_faults`, `rv_vcopy` and `image-build.sh`; each refuses an existing name and records what it made in `created.txt`. Give each scenario its own network and its own mock (the 1.14.0 run's shared mocks mixed two scenarios' command ledgers); `rv_mock` registers the mock under a stable alias so instance URLs stay `http://<alias>:9100/<app>`. Containers that run Houndarr get `-e TZ=UTC`.
+Every Docker name is `$(rv_n <name>)`. Create with `rv_vol`, `rv_net`, `rv_run`, `rv_mock`, `rv_faults`, `rv_vcopy` and `image-build.sh`; each records what it made in `created.txt`, and each but `image-build.sh` refuses an existing name (`image-build.sh` builds only `RV_IMAGE` or `RV_IMAGE-*`, and rebuilding the run's own tag is intended). Give each scenario its own network and its own mock (the 1.14.0 run's shared mocks mixed two scenarios' command ledgers); `rv_mock` registers the mock under a stable alias so instance URLs stay `http://<alias>:9100/<app>`. Containers that run Houndarr get `-e TZ=UTC`.
 
 ## Locks
 

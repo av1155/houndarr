@@ -34,6 +34,7 @@ SETTINGS_QUERY = re.compile(
     re.IGNORECASE,
 )
 SELECT_WORD = re.compile(r"\bselect\b", re.IGNORECASE)
+QUOTE_CLOSERS = {"'": "'", '"': '"', "`": "`", "[": "]"}
 
 
 def _quote(name: str) -> str:
@@ -58,16 +59,23 @@ def _reads_settings(con: sqlite3.Connection, sql: str) -> bool:
     return seen
 
 
-def _without_comments(sql: str) -> str:
-    """Drop -- and /* */ comments outside string literals, so a comment cannot look keyed."""
+def _guard_text(sql: str) -> str:
+    """Drop comments and turn each quoted identifier into ident, keeping string literals.
+
+    The settings guard reads this text, so neither a comment nor a quoted identifier can hide
+    a comment, a quote or a second statement from its regex.
+    """
     out: list[str] = []
     i = 0
     while i < len(sql):
-        if sql[i] == "'":
+        close = QUOTE_CLOSERS.get(sql[i])
+        if close:
             end = i + 1
-            while end < len(sql) and (sql[end] != "'" or sql[end + 1 : end + 2] == "'"):
-                end += 2 if sql[end] == "'" else 1
-            out.append(sql[i : end + 1])
+            while end < len(sql) and (
+                sql[end] != close or (close != "]" and sql[end + 1 : end + 2] == close)
+            ):
+                end += 2 if sql[end] == close else 1
+            out.append(sql[i : end + 1] if close == "'" else " ident ")
             i = end + 1
         elif sql.startswith("--", i):
             end = sql.find("\n", i)
@@ -174,7 +182,7 @@ def main() -> int:
     con.execute("PRAGMA query_only = ON")
     if mode == "q":
         sql = sys.argv[2]
-        bare = _without_comments(sql)
+        bare = _guard_text(sql)
         keyed = SETTINGS_QUERY.fullmatch(bare) and len(SELECT_WORD.findall(bare)) == 1
         if _reads_settings(con, sql) and not keyed:
             print(

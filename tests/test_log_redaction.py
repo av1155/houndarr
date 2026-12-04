@@ -225,6 +225,8 @@ def test_debug_log_holds_no_database_statement_values(
     resp = app.post("/settings/instances/1", data=edited, headers=csrf_headers(app))
     assert resp.status_code == 200
     collect()
+    sentinel = "debug sentinel"
+    logging.getLogger("houndarr.app").debug(sentinel)
 
     out = stream.getvalue()
     leaked = sum(value in out for value in settings_values | encrypted_values)
@@ -232,12 +234,10 @@ def test_debug_log_holds_no_database_statement_values(
     driver_debug = sum(
         1 for name, level in records.seen if name.startswith("aiosqlite") and level < logging.INFO
     )
-    houndarr_debug = sum(
-        1 for name, level in records.seen if name.startswith("houndarr") and level == logging.DEBUG
-    )
+    sentinel_lines = out.count(ROOT_LOG_FORMAT % {"levelname": "DEBUG", "message": sentinel})
     assert len(settings_values) >= 2, f"{len(settings_values)} stored settings values found"
     assert len(encrypted_values) >= 2, f"{len(encrypted_values)} encrypted instance fields found"
     assert leaked == 0, f"{leaked} stored values appear in the debug log"
     assert statement_lines == 0, f"{statement_lines} database statement lines in the debug log"
     assert driver_debug == 0, f"{driver_debug} database driver records below INFO"
-    assert houndarr_debug > 0, "Houndarr's own DEBUG lines no longer print"
+    assert sentinel_lines == 1, f"{sentinel_lines} Houndarr DEBUG sentinel lines in the debug log"

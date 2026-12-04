@@ -608,9 +608,6 @@ function initSettingsPage() {
       'htmx:afterSwap',
       (evt) => {
         const targetId = evt.detail.target.id;
-        if (targetId === 'app-content') {
-          document.body.style.overflow = '';
-        }
 
         // A save from a dialog cancelled earlier still refreshes the table but must not close
         // the dialog opened since; that save's form is no longer in it.
@@ -771,6 +768,9 @@ function initSettingsPage() {
     const dialog = document.getElementById('confirm-dialog');
     const form = document.getElementById('confirm-form');
     if (!dialog || !form) return;
+    // A history restore can bring the prompt back open with no action
+    // behind it; its button would then submit the form natively.
+    dialog.classList.add('hidden');
 
     const titleEl = document.getElementById('confirm-title');
     const bodyEl = document.getElementById('confirm-body');

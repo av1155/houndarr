@@ -188,6 +188,9 @@ window.__houndarrAppController = new AbortController();
     try { msg = decodeURIComponent(raw); } catch { msg = raw; }
     if (msg) showToast(msg);
   }
+  // A history restore can bring back a toast that was showing; no timer
+  // of this run would ever hide it.
+  document.getElementById('toast')?.setAttribute('hidden', '');
   consumeFlashCookie();
 })();
 
@@ -296,12 +299,19 @@ window.__houndarrAppController = new AbortController();
     }
   }
 
-  // htmx swaps a cache-miss restore whenever its reply lands, even after a
-  // later Back, Forward or navigation has moved on. Kept on window so a
-  // later run of this script can still drop it.
+  // htmx swaps a cache-miss restore, or an #app-content navigation, whenever
+  // its reply lands, even after the other has moved the page on. The
+  // newer of the two wins: a restore drops a navigation still in flight,
+  // and a navigation that lands drops a restore still pending. Both are
+  // kept on window so a later run of this script can still drop them.
   function abandonPendingRestore() {
     window.__houndarrPendingRestore?.abort();
     window.__houndarrPendingRestore = null;
+  }
+
+  function abandonPendingNavigation() {
+    window.__houndarrPendingNavigation?.abort();
+    window.__houndarrPendingNavigation = null;
   }
 
   function settleShellAfterPageChange() {
@@ -327,6 +337,8 @@ window.__houndarrAppController = new AbortController();
       backdrop.classList.toggle('is-visible', expanded);
     }
   };
+  // A history restore can bring the menu back open.
+  setExpanded(false);
 
   if (backdrop) {
     backdrop.addEventListener('click', () => setExpanded(false), { signal });
@@ -347,7 +359,7 @@ window.__houndarrAppController = new AbortController();
 
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
     if (evt.detail.target?.id === 'app-content') {
-      abandonPendingRestore();
+      window.__houndarrPendingNavigation = evt.detail.xhr;
     }
     const triggerEl = evt.detail.elt;
     if (!(triggerEl instanceof Element)) {
@@ -360,7 +372,14 @@ window.__houndarrAppController = new AbortController();
     setShellLoading(true);
   }, { signal });
 
+  document.body.addEventListener('htmx:afterRequest', function (evt) {
+    if (evt.detail.xhr === window.__houndarrPendingNavigation) {
+      window.__houndarrPendingNavigation = null;
+    }
+  }, { signal });
+
   document.body.addEventListener('htmx:historyCacheMiss', function (evt) {
+    abandonPendingNavigation();
     abandonPendingRestore();
     window.__houndarrPendingRestore = evt.detail.xhr;
   }, { signal });
@@ -369,6 +388,7 @@ window.__houndarrAppController = new AbortController();
     if (!evt.detail.target || evt.detail.target.id !== 'app-content') {
       return;
     }
+    abandonPendingRestore();
     settleShellAfterPageChange();
     // Treat every #app-content swap as a page navigation and jump to the
     // top of the viewport, matching the browser's native behaviour for
@@ -390,6 +410,7 @@ window.__houndarrAppController = new AbortController();
     if (evt.detail.cacheMiss) {
       window.__houndarrPendingRestore = null;
     } else {
+      abandonPendingNavigation();
       abandonPendingRestore();
     }
     settleShellAfterPageChange();

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Callable
 from contextlib import suppress
 
 import pytest
@@ -2127,36 +2128,229 @@ def test_quick_second_back_wins_over_a_slow_logs_restore(logged_in_page: Page) -
     _nav_to(page, "Logs", "logs")
     _nav_to(page, "Settings", "settings")
 
-    held: list[Route] = []
-
-    def hold_restore(route: Route) -> None:
-        if route.request.headers.get("hx-history-restore-request") == "true":
-            held.append(route)
-        else:
-            route.continue_()
-
     pattern = re.compile(r"/logs(\?.*)?$")
-    page.route(pattern, hold_restore)
+    held = _hold_requests(page, pattern, restore=True)
+    failed = _failed_requests(page)
     try:
         page.go_back()
         page.wait_for_url(re.compile(r"/logs$"))
-        # The route handler only runs while the page is waited on.
-        for _ in range(50):
-            if held:
-                break
-            page.wait_for_timeout(100)
-        assert held, "the Logs restore fetch never reached the route"
+        restore = _wait_for_held(page, held)
         page.go_back()
         expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
-        with suppress(Exception):
-            route = held[0]
-            route.fulfill(response=route.fetch())
+        _wait_for_failed(page, failed, restore.request)
+        _release(restore)
         page.wait_for_timeout(500)
         expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
         expect(page.locator('[data-page-key="logs"]')).to_have_count(0)
         expect(page).to_have_title("Dashboard | Houndarr")
     finally:
         page.unroute(pattern)
+
+
+def _hold_requests(page: Page, pattern: re.Pattern[str], *, restore: bool) -> list[Route]:
+    """Hold htmx requests to *pattern* that are (or are not) history restores."""
+    held: list[Route] = []
+
+    def handle(route: Route) -> None:
+        is_restore = route.request.headers.get("hx-history-restore-request") == "true"
+        is_htmx = route.request.headers.get("hx-request") == "true"
+        if is_htmx and is_restore == restore:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(pattern, handle)
+    return held
+
+
+def _failed_requests(page: Page) -> list[Request]:
+    failed: list[Request] = []
+
+    # Playwright cannot register a bound builtin such as failed.append.
+    def record(request: Request) -> None:
+        failed.append(request)
+
+    page.on("requestfailed", record)
+    return failed
+
+
+def _poll(page: Page, done: Callable[[], bool], message: str) -> None:
+    # Route and request handlers only run while the test waits on the page.
+    for _ in range(50):
+        if done():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(message)
+
+
+def _wait_for_held(page: Page, held: list[Route]) -> Route:
+    _poll(page, lambda: bool(held), "the request never reached the route")
+    return held[-1]
+
+
+def _wait_for_failed(page: Page, failed: list[Request], request: Request) -> None:
+    _poll(page, lambda: request in failed, f"{request.url} was not abandoned")
+
+
+def _release(route: Route) -> None:
+    """Deliver a held reply; a request the page abandoned refuses it."""
+    with suppress(Exception):
+        route.fulfill(response=route.fetch())
+
+
+@pytest.mark.integration
+def test_back_wins_over_a_navigation_still_in_flight(logged_in_page: Page) -> None:
+    """A nav click whose reply is still on its way loses to a Back pressed
+    after it: the Logs restore stays, under its own address."""
+    page = logged_in_page
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+
+    pattern = re.compile(r"/(\?.*)?$")
+    held = _hold_requests(page, pattern, restore=False)
+    failed = _failed_requests(page)
+    try:
+        page.locator(".pill-nav").get_by_role("link", name="Dashboard", exact=True).click()
+        navigation = _wait_for_held(page, held)
+        page.go_back()
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+        _wait_for_failed(page, failed, navigation.request)
+        _release(navigation)
+        page.wait_for_timeout(500)
+        expect(page).to_have_url(re.compile(r"/logs$"))
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+        expect(page).to_have_title("Logs | Houndarr")
+    finally:
+        page.unroute(pattern)
+
+
+@pytest.mark.integration
+def test_failed_navigation_does_not_drop_a_pending_restore(
+    logged_in_page: Page, console_guard
+) -> None:
+    """A nav click that fails while Back onto Logs is loading leaves that
+    restore to land, so the page matches the address."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+
+    logs = re.compile(r"/logs(\?.*)?$")
+    root = re.compile(r"/(\?.*)?$")
+    held = _hold_requests(page, logs, restore=True)
+    page.route(root, lambda route: route.fulfill(status=500, body="Internal Server Error"))
+    try:
+        page.go_back()
+        page.wait_for_url(re.compile(r"/logs$"))
+        restore = _wait_for_held(page, held)
+        with page.expect_response(lambda r: r.status == 500):
+            page.locator(".pill-nav").get_by_role("link", name="Dashboard", exact=True).click()
+        _release(restore)
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+        expect(page).to_have_url(re.compile(r"/logs$"))
+        expect(page).to_have_title("Logs | Houndarr")
+    finally:
+        page.unroute(logs)
+        page.unroute(root)
+
+
+def _open_whats_new_from_settings(page: Page) -> None:
+    _open_admin_dropdown(page)
+    page.locator("#admin-updates").get_by_role("button", name="What's new").click()
+    expect(page.locator("dialog#changelog-modal:modal")).to_have_count(1)
+
+
+@pytest.mark.integration
+def test_whats_new_reopens_after_back_and_forward(logged_in_page: Page) -> None:
+    """Forward onto a page left with What's new open drops the restored copy
+    and keeps a target for the next open."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    _open_whats_new_from_settings(page)
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    _expect_page_unlocked(page)
+    expect(page.locator("#changelog-slot")).to_have_count(1)
+    _open_whats_new_from_settings(page)
+
+
+@pytest.mark.integration
+def test_modal_outside_the_page_survives_a_page_swap(logged_in_page: Page) -> None:
+    """What's new sits outside #app-content; a page swap under it must not
+    close it or release its scroll lock."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    _open_whats_new_from_settings(page)
+    page.evaluate(
+        "() => htmx.ajax('GET', document.querySelector('.pill-nav a[data-shell-route=\"/logs\"]')"
+        ".getAttribute('hx-get'), { target: '#app-content', swap: 'innerHTML' })"
+    )
+    expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+    expect(page.locator("dialog#changelog-modal:modal")).to_have_count(1)
+    assert page.evaluate("() => document.body.style.overflow") == "hidden"
+
+
+@pytest.mark.integration
+def test_restore_drops_a_stale_toast_and_confirm_prompt(logged_in_page: Page) -> None:
+    """Forward onto a page left with a toast and a confirm prompt showing
+    brings back neither: no timer would hide the toast, and the prompt has
+    no action behind it."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    expect(page.locator("#confirm-dialog")).not_to_have_class(re.compile(r"\bhidden\b"))
+    page.evaluate(
+        "() => document.body.dispatchEvent(new CustomEvent('houndarr-toast', { detail: 'Saved' }))"
+    )
+    expect(page.locator("#toast")).to_be_visible()
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#confirm-dialog")).to_have_class(re.compile(r"\bhidden\b"))
+    expect(page.locator("#toast")).to_be_hidden()
+
+
+@pytest.mark.integration
+def test_restore_closes_a_mobile_menu_left_open(logged_in_page: Page) -> None:
+    page = logged_in_page
+    page.set_viewport_size({"width": 400, "height": 800})
+    page.locator("#mobile-nav-toggle").click()
+    expect(page.locator("#mobile-nav-menu")).to_have_class(re.compile(r"\bis-open\b"))
+    page.locator("#mobile-nav-menu").get_by_role("link", name="Settings", exact=True).click()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    page.locator("#mobile-nav-toggle").click()
+    expect(page.locator("#mobile-nav-menu")).to_have_class(re.compile(r"\bis-open\b"))
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#mobile-nav-menu")).not_to_have_class(re.compile(r"\bis-open\b"))
+
+
+@pytest.mark.integration
+def test_instance_dialog_has_one_scrollbar_after_restore(logged_in_page: Page) -> None:
+    """The dialog's scrollbar, saved in the page snapshot, must not come
+    back frozen next to the live one."""
+    page = logged_in_page
+    bars = page.locator("#add-instance-modal > .hx-scrollbar--modal")
+    _nav_to(page, "Settings", "settings")
+    _open_add_instance_dialog(page)
+    expect(bars).to_have_count(1)
+    page.locator("#add-instance-modal").get_by_role(
+        "link", name="What do these settings mean?"
+    ).click()
+    expect(page.locator('#app-content [data-page-key="settings-help"]')).to_have_count(1)
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    _open_add_instance_dialog(page)
+    expect(bars).to_have_count(1)
 
 
 @pytest.mark.integration

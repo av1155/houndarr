@@ -145,6 +145,9 @@ window.__houndarrScrollbarController = new AbortController();
   var MIN_THUMB_PX = 32;
 
   function attach(dialog, target) {
+    // A history restore can bring back the bar of an earlier open, frozen.
+    var stale = dialog.querySelectorAll(':scope > .hx-scrollbar--modal');
+    for (var i = 0; i < stale.length; i += 1) stale[i].remove();
     var bar = document.createElement('div');
     bar.className = 'hx-scrollbar hx-scrollbar--modal';
     bar.setAttribute('aria-hidden', 'true');

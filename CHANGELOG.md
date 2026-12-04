@@ -93,8 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Back or Forward onto the Logs page keeps the header, nav and `Log out` button, and the tab title reads `Logs | Houndarr`. (#957)
 - The Logs page stops polling `/api/logs/head` once you leave it, instead of every 30 seconds until the next reload. (#957)
 - After Back or Forward, the `Admin > Security` show/hide password button, toasts and tooltips work as they do after a fresh load. (#957)
-- A page reached with Back or Forward is no longer dimmed, and one left with a dialog open can still scroll. (#957)
-- A second Back or Forward while the Logs page is still loading no longer shows Logs under the other page's address. (#957)
+- A page reached with Back or Forward is no longer dimmed or unscrollable, and no toast, menu, prompt or dialog left open comes back with it. (#957)
+- Back or Forward while a page is still loading no longer leaves one page's content under another page's address. (#957)
 
 ### Security
 

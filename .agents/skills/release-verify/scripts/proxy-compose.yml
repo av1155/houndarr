@@ -1,0 +1,84 @@
+# proxy-helm: Traefik with a pass-through and a strip entrypoint in front of two Houndarr
+# containers under one URL base. Every value comes from the environment: run.env's and rv.sh's
+# RV_* (RV_TRAEFIK_IMAGE names the Traefik image) plus the RV_PX_* lines of
+# $RV_TMP/proxy-helm.env (references/scenarios/proxy-helm.md, step 1).
+#   docker compose -p "$RV_PX_PROJECT" -f "$RV_BIN/proxy-compose.yml" up -d
+# The network and both volumes come from rv_net and rv_vol, so cleanup finds them; nothing is
+# pulled (pull_policy: never).
+name: ${RV_PX_PROJECT:?load the proxy-helm env file first}
+services:
+  traefik:
+    image: ${RV_TRAEFIK_IMAGE:?set RV_TRAEFIK_IMAGE in run.env}
+    pull_policy: never
+    container_name: ${RV_PREFIX:?}px-traefik
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=${RV_PX_NET:?}
+      # Route only this run's containers, never another session's Traefik labels.
+      - "--providers.docker.constraints=Label(`rv.proxy`, `${RV_PX_PROJECT}`)"
+      - --entrypoints.pass.address=:8081
+      - --entrypoints.strip.address=:8082
+      - --accesslog=true
+    ports:
+      - "${RV_PX_EP_PASS_PORT:?}:8081"
+      - "${RV_PX_EP_STRIP_PORT:?}:8082"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      px:
+        ipv4_address: ${RV_PX_TRAEFIK_IP:?}
+  pass:
+    image: ${RV_IMAGE:?}
+    pull_policy: never
+    container_name: ${RV_PREFIX}px-pass
+    environment:
+      TZ: UTC
+      HOUNDARR_URL_BASE: ${RV_PX_BASE:?}
+      # Traefik's address alone: a subnet would also trust clients on the direct port.
+      HOUNDARR_TRUSTED_PROXIES: ${RV_PX_TRAEFIK_IP}/32
+    ports:
+      - "${RV_PX_PASS_PORT:?}:8877"
+    volumes:
+      - pass-data:/data
+    networks:
+      - px
+    labels:
+      - "rv.proxy=${RV_PX_PROJECT}"
+      - "traefik.enable=true"
+      - "traefik.http.routers.${RV_PX_PROJECT}-pass.entrypoints=pass"
+      - "traefik.http.routers.${RV_PX_PROJECT}-pass.rule=Path(`${RV_PX_BASE}`) || PathPrefix(`${RV_PX_BASE}/`)"
+      - "traefik.http.services.${RV_PX_PROJECT}-pass.loadbalancer.server.port=8877"
+  strip:
+    image: ${RV_IMAGE}
+    pull_policy: never
+    container_name: ${RV_PREFIX}px-strip
+    environment:
+      TZ: UTC
+      HOUNDARR_URL_BASE: ${RV_PX_BASE}
+      HOUNDARR_TRUSTED_PROXIES: ${RV_PX_TRAEFIK_IP}/32
+    ports:
+      - "${RV_PX_STRIP_PORT:?}:8877"
+    volumes:
+      - strip-data:/data
+    networks:
+      - px
+    labels:
+      - "rv.proxy=${RV_PX_PROJECT}"
+      - "traefik.enable=true"
+      - "traefik.http.routers.${RV_PX_PROJECT}-strip.entrypoints=strip"
+      - "traefik.http.routers.${RV_PX_PROJECT}-strip.rule=Path(`${RV_PX_BASE}`) || PathPrefix(`${RV_PX_BASE}/`)"
+      - "traefik.http.middlewares.${RV_PX_PROJECT}-strip-prefix.stripprefix.prefixes=${RV_PX_BASE}"
+      - "traefik.http.routers.${RV_PX_PROJECT}-strip.middlewares=${RV_PX_PROJECT}-strip-prefix"
+      - "traefik.http.services.${RV_PX_PROJECT}-strip.loadbalancer.server.port=8877"
+volumes:
+  pass-data:
+    name: ${RV_PX_PASS_VOL:?}
+    external: true
+  strip-data:
+    name: ${RV_PX_STRIP_VOL:?}
+    external: true
+networks:
+  px:
+    name: ${RV_PX_NET}
+    external: true

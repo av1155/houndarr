@@ -11,6 +11,10 @@ Houndarr follows Keep a Changelog 1.1.0: every shipped PR adds a bullet under `#
 
 The user's argument is the version bump kind: `patch`, `minor`, or an explicit `X.Y.Z`.
 
+## 0. Check the Release Verification
+
+Find the newest full-tier verdict file of the `release-verify` skill (`ls -t ~/houndarr-verify/verdicts/*-full-*.md`, keeping only files with a `tier: full` line). Its `verdict:` line must read GO or GO WITH NOTES, and `git diff --name-only <its commit>..origin/main` may list only docs paths (`docs/**`, `**/*.md` except `CHANGELOG.md`, `website/**`, `.claude/**`, `scripts/marketing/**`); `CHANGELOG.md` ships in the image and renders in the What's-new modal, so a change to it needs the release-verify quick tier's `whatsnew-render` check on origin/main first. If there is no such file or either check fails, ask the user through AskUserQuestion whether to run the full tier first or go on; do not decide alone.
+
 ## 1. Read Current Version
 
 ```

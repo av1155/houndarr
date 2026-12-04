@@ -21,6 +21,7 @@ via :func:`fetch_log_rows`.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,7 +29,26 @@ from typing import Any
 import aiosqlite
 
 from houndarr.database import get_db
-from houndarr.errors import redact_url_credentials
+from houndarr.errors import redact_url_credentials, redact_url_password
+
+# The supervisor's outage rows name the instance URL in these two shapes.
+# Mirrors supervisor._UNREACHABLE_PREFIX; repositories must not import the engine.
+_OUTAGE_PREFIX = "Could not reach "
+_RECOVERY_URL = re.compile(r"(?<= \()\w+://.*?(?=\) is reachable again)")
+
+
+def mask_stored_text(text: str) -> str:
+    """Return a stored ``reason`` or ``message`` with every URL password masked.
+
+    Releases before insert-time masking stored the password in clear.
+    Free text cannot show where a password with a space in it ends, so
+    the instance URL in an outage row is masked as a URL first.
+    """
+    if text.startswith(_OUTAGE_PREFIX):
+        text = _OUTAGE_PREFIX + redact_url_password(text.removeprefix(_OUTAGE_PREFIX))
+    text = _RECOVERY_URL.sub(lambda match: redact_url_password(match[0]), text)
+    return redact_url_credentials(text)
+
 
 # Columns the fetch query is allowed to filter on.  Declared once so the
 # dynamic WHERE builder in :func:`fetch_log_rows` stays table-driven and

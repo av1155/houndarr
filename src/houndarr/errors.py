@@ -42,8 +42,7 @@ def redact_url_password(url: str) -> str:
     :func:`redact_url_credentials` misses one; a lone URL can, because
     its userinfo runs to the authority's last ``@``.  Mask the instance
     URL with this before it goes into a log line, a ``search_log`` row
-    or a page.  The output matches :func:`redact_url_credentials`'s, and
-    a URL with no password comes back unchanged.
+    or a page.  A URL with no password comes back unchanged.
     """
     try:
         parts = urlsplit(url)

@@ -24,14 +24,15 @@ from houndarr.engine import supervisor as supervisor_module
 from tests.conftest import csrf_headers
 
 STORED_BY_OLD_RELEASES = [
-    "Could not reach http://:s3cret@sonarr:8989/sonarr",
-    "Could not reach http://admin:p@ss@sonarr:8989/sonarr",
-    "Could not reach http://admin:[secure]@ss@sonarr:8989/sonarr",
-    "Could not reach http://me@example.com:s3cret@sonarr:8989/sonarr",
-    "'My Sonarr' (http://:s3cret@sonarr:8989/sonarr) is reachable again, but its last "
-    "error has not been rechecked yet: Client error '401 Unauthorized' for url "
-    "'http://admin:p@ss@sonarr:8989/sonarr/api/v3/wanted/missing'",
+    ("error", "Could not reach http://:s3cret@sonarr:8989/sonarr"),
+    ("error", "Could not reach http://admin:p@ss@sonarr:8989/sonarr"),
+    ("error", "Could not reach http://admin:[secure]@ss@sonarr:8989/sonarr"),
+    ("error", "Could not reach http://me@example.com:s3cret@sonarr:8989/sonarr"),
+    ("error", "Could not reach http://admin:my s3cret@sonarr:8989/sonarr"),
+    ("info", "'My Sonarr' (http://:s3cret@sonarr:8989/sonarr) is reachable again"),
+    ("info", "'My Sonarr' (http://admin:my s3cret@sonarr:8989/sonarr) is reachable again"),
 ]
+OLD_ERRORS = [message for action, message in STORED_BY_OLD_RELEASES if action == "error"]
 LEAKS = ("s3cret", "p@ss", "[secure]@ss")
 
 _CREDENTIAL_URLS = {
@@ -82,26 +83,32 @@ def _create_instance(client: TestClient, url: str = "http://sonarr:8989") -> int
     return int(client.get("/api/status").json()["instances"][0]["id"])
 
 
-async def _seed_errors(instance_id: int, messages: list[str], *, reason: str | None = None) -> None:
-    """Insert error rows straight into search_log, as an old release left them."""
+async def _seed_rows(
+    instance_id: int, rows: list[tuple[str, str]], *, reason: str | None = None
+) -> None:
+    """Insert ``(action, message)`` rows straight into search_log, as an old release left them."""
     now = datetime.now(UTC)
-    rows = [
+    values = [
         (
             instance_id,
-            "error",
+            action,
             reason,
             message,
-            (now - timedelta(minutes=len(messages) - i)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            (now - timedelta(minutes=len(rows) - i)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         )
-        for i, message in enumerate(messages)
+        for i, (action, message) in enumerate(rows)
     ]
     async with get_db() as conn:
         await conn.executemany(
             "INSERT INTO search_log (instance_id, action, reason, message, timestamp)"
             " VALUES (?, ?, ?, ?, ?)",
-            rows,
+            values,
         )
         await conn.commit()
+
+
+async def _seed_errors(instance_id: int, messages: list[str], *, reason: str | None = None) -> None:
+    await _seed_rows(instance_id, [("error", message) for message in messages], reason=reason)
 
 
 def _assert_masked(body: str, *, at_least: int) -> None:
@@ -121,7 +128,7 @@ def _assert_masked(body: str, *, at_least: int) -> None:
 def test_log_surfaces_mask_passwords_old_releases_stored(app: TestClient, path: str) -> None:
     _login(app)
     iid = _create_instance(app)
-    asyncio.run(_seed_errors(iid, STORED_BY_OLD_RELEASES))
+    asyncio.run(_seed_rows(iid, STORED_BY_OLD_RELEASES))
 
     resp = app.get(path)
 
@@ -155,7 +162,7 @@ def test_logs_api_returns_rows_without_a_clear_password_unchanged(app: TestClien
     assert sorted(row["message"] for row in rows if row["message"] in stored) == sorted(stored)
 
 
-@pytest.mark.parametrize("message", STORED_BY_OLD_RELEASES)
+@pytest.mark.parametrize("message", OLD_ERRORS)
 def test_status_masks_the_active_error(app: TestClient, message: str) -> None:
     _login(app)
     iid = _create_instance(app)
@@ -170,7 +177,7 @@ def test_status_masks_the_active_error(app: TestClient, message: str) -> None:
     _assert_masked(resp.text, at_least=2)
 
 
-@pytest.mark.parametrize("message", STORED_BY_OLD_RELEASES)
+@pytest.mark.parametrize("message", OLD_ERRORS)
 def test_dashboard_inline_status_masks_the_active_error(app: TestClient, message: str) -> None:
     _login(app)
     iid = _create_instance(app)

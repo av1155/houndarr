@@ -45,7 +45,7 @@ import aiosqlite
 from async_lru import alru_cache
 
 from houndarr.database import get_db
-from houndarr.errors import redact_url_credentials
+from houndarr.repositories.search_log import mask_stored_text
 
 _METRICS_SQL = """
 SELECT
@@ -628,11 +628,10 @@ async def gather_active_errors(
             if row["action"] != "error":
                 continue
             iid = int(row["instance_id"])
-            # Releases before insert-time masking stored URL passwords in clear.
             out[iid] = {
                 "timestamp": str(row["timestamp"]) if row["timestamp"] else None,
-                "message": redact_url_credentials(str(row["message"])) if row["message"] else None,
-                "reason": redact_url_credentials(str(row["reason"])) if row["reason"] else None,
+                "message": mask_stored_text(str(row["message"])) if row["message"] else None,
+                "reason": mask_stored_text(str(row["reason"])) if row["reason"] else None,
                 "failures_count": 0,
             }
     for iid in out:

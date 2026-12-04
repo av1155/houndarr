@@ -300,18 +300,27 @@ window.__houndarrAppController = new AbortController();
   }
 
   // htmx swaps a cache-miss restore, or an #app-content navigation, whenever
-  // its reply lands, even after the other has moved the page on. The
-  // newer of the two wins: a restore drops a navigation still in flight,
-  // and a navigation that lands drops a restore still pending. Both are
-  // kept on window so a later run of this script can still drop them.
+  // its reply lands, even after the other has replaced the page. A restore
+  // that starts drops the navigations still in flight, and whichever lands
+  // first drops the other. All are kept on window so a later run of this
+  // script can still drop them.
+  window.__houndarrPendingNavigations ||= new Set();
+
   function abandonPendingRestore() {
     window.__houndarrPendingRestore?.abort();
     window.__houndarrPendingRestore = null;
   }
 
-  function abandonPendingNavigation() {
-    window.__houndarrPendingNavigation?.abort();
-    window.__houndarrPendingNavigation = null;
+  function abandonPendingNavigations() {
+    const pending = window.__houndarrPendingNavigations;
+    if (!pending.size) return;
+    // An abort can release a request htmx queued behind it; drop that too.
+    while (pending.size) {
+      const xhrs = Array.from(pending);
+      pending.clear();
+      xhrs.forEach((xhr) => xhr.abort());
+    }
+    setShellLoading(false);
   }
 
   function settleShellAfterPageChange() {
@@ -359,7 +368,7 @@ window.__houndarrAppController = new AbortController();
 
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
     if (evt.detail.target?.id === 'app-content') {
-      window.__houndarrPendingNavigation = evt.detail.xhr;
+      window.__houndarrPendingNavigations.add(evt.detail.xhr);
     }
     const triggerEl = evt.detail.elt;
     if (!(triggerEl instanceof Element)) {
@@ -373,13 +382,11 @@ window.__houndarrAppController = new AbortController();
   }, { signal });
 
   document.body.addEventListener('htmx:afterRequest', function (evt) {
-    if (evt.detail.xhr === window.__houndarrPendingNavigation) {
-      window.__houndarrPendingNavigation = null;
-    }
+    window.__houndarrPendingNavigations.delete(evt.detail.xhr);
   }, { signal });
 
   document.body.addEventListener('htmx:historyCacheMiss', function (evt) {
-    abandonPendingNavigation();
+    abandonPendingNavigations();
     abandonPendingRestore();
     window.__houndarrPendingRestore = evt.detail.xhr;
   }, { signal });
@@ -410,9 +417,10 @@ window.__houndarrAppController = new AbortController();
     if (evt.detail.cacheMiss) {
       window.__houndarrPendingRestore = null;
     } else {
-      abandonPendingNavigation();
       abandonPendingRestore();
     }
+    // The restore detached the target of any navigation still in flight.
+    abandonPendingNavigations();
     settleShellAfterPageChange();
   }, { signal });
 

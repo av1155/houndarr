@@ -768,8 +768,9 @@ function initSettingsPage() {
     const dialog = document.getElementById('confirm-dialog');
     const form = document.getElementById('confirm-form');
     if (!dialog || !form) return;
-    // A history restore can bring the prompt back open with no action
-    // behind it; its button would then submit the form natively.
+    // A history restore can bring the prompt back open from the snapshot,
+    // with no pending action behind it: a generic hx-confirm prompt's button
+    // would then submit the form natively.
     dialog.classList.add('hidden');
 
     const titleEl = document.getElementById('confirm-title');

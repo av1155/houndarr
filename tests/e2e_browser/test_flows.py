@@ -2124,17 +2124,10 @@ def test_quick_second_back_wins_over_a_slow_logs_restore(logged_in_page: Page) -
     """Back onto Logs fetches the page; a second Back before that reply
     lands must leave the Dashboard showing when it finally arrives."""
     page = logged_in_page
-    _nav_to(page, "Dashboard", "dashboard")
-    _nav_to(page, "Logs", "logs")
-    _nav_to(page, "Settings", "settings")
-
     pattern = re.compile(r"/logs(\?.*)?$")
-    held = _hold_requests(page, pattern, restore=True)
     failed = _failed_requests(page)
     try:
-        page.go_back()
-        page.wait_for_url(re.compile(r"/logs$"))
-        restore = _wait_for_held(page, held)
+        restore = _back_onto_logs_with_restore_held(page, pattern)
         page.go_back()
         expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
         _wait_for_failed(page, failed, restore.request)
@@ -2234,18 +2227,11 @@ def test_failed_navigation_does_not_drop_a_pending_restore(
     for p in _EXPECTED_500_CONSOLE_NOISE:
         console_guard.allow(p)
     page = logged_in_page
-    _nav_to(page, "Dashboard", "dashboard")
-    _nav_to(page, "Logs", "logs")
-    _nav_to(page, "Settings", "settings")
-
     logs = re.compile(r"/logs(\?.*)?$")
     root = re.compile(r"/(\?.*)?$")
-    held = _hold_requests(page, logs, restore=True)
-    page.route(root, lambda route: route.fulfill(status=500, body="Internal Server Error"))
     try:
-        page.go_back()
-        page.wait_for_url(re.compile(r"/logs$"))
-        restore = _wait_for_held(page, held)
+        restore = _back_onto_logs_with_restore_held(page, logs)
+        page.route(root, lambda route: route.fulfill(status=500, body="Internal Server Error"))
         with page.expect_response(lambda r: r.status == 500):
             page.locator(".pill-nav").get_by_role("link", name="Dashboard", exact=True).click()
         _release(restore)
@@ -2255,6 +2241,88 @@ def test_failed_navigation_does_not_drop_a_pending_restore(
     finally:
         page.unroute(logs)
         page.unroute(root)
+
+
+def _back_onto_logs_with_restore_held(page: Page, logs: re.Pattern[str]) -> Route:
+    """From Settings (Dashboard, Logs, Settings), press Back with the Logs fetch held."""
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+    held = _hold_requests(page, logs, restore=True)
+    page.go_back()
+    page.wait_for_url(re.compile(r"/logs$"))
+    return _wait_for_held(page, held)
+
+
+@pytest.mark.integration
+def test_restore_landing_first_drops_a_later_navigation(logged_in_page: Page) -> None:
+    """Back onto Logs, a Dashboard click while Logs loads, Logs lands first:
+    the click is dropped, so Logs stays under its own address."""
+    page = logged_in_page
+    logs = re.compile(r"/logs(\?.*)?$")
+    root = re.compile(r"/(\?.*)?$")
+    failed = _failed_requests(page)
+    try:
+        restore = _back_onto_logs_with_restore_held(page, logs)
+        held_navigations = _hold_requests(page, root, restore=False)
+        page.locator(".pill-nav").get_by_role("link", name="Dashboard", exact=True).click()
+        navigation = _wait_for_held(page, held_navigations)
+        _release(restore)
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+        _wait_for_failed(page, failed, navigation.request)
+        _release(navigation)
+        page.wait_for_timeout(500)
+        expect(page).to_have_url(re.compile(r"/logs$"))
+        expect(page).to_have_title("Logs | Houndarr")
+        expect(page.locator("#app-content")).not_to_have_class(re.compile(r"\bis-shell-loading\b"))
+    finally:
+        page.unroute(logs)
+        page.unroute(root)
+
+
+@pytest.mark.integration
+def test_navigation_landing_first_drops_a_pending_restore(logged_in_page: Page) -> None:
+    """Back onto Logs, then a Dashboard click that lands before Logs does:
+    the restore is dropped, so the Dashboard stays under its own address."""
+    page = logged_in_page
+    logs = re.compile(r"/logs(\?.*)?$")
+    failed = _failed_requests(page)
+    try:
+        restore = _back_onto_logs_with_restore_held(page, logs)
+        _nav_to(page, "Dashboard", "dashboard")
+        _wait_for_failed(page, failed, restore.request)
+        _release(restore)
+        page.wait_for_timeout(500)
+        expect(page).to_have_url(re.compile(r"/$"))
+        expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+        expect(page).to_have_title("Dashboard | Houndarr")
+    finally:
+        page.unroute(logs)
+
+
+@pytest.mark.integration
+def test_cached_restore_drops_a_navigation_in_flight(logged_in_page: Page) -> None:
+    """A Logs click still loading, then Back onto the cached Dashboard: the
+    click is dropped, so the Dashboard stays under its own address."""
+    page = logged_in_page
+    _nav_to(page, "Dashboard", "dashboard")
+    _nav_to(page, "Settings", "settings")
+    logs = re.compile(r"/logs(\?.*)?$")
+    held = _hold_requests(page, logs, restore=False)
+    failed = _failed_requests(page)
+    try:
+        page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+        navigation = _wait_for_held(page, held)
+        page.go_back()
+        expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+        _wait_for_failed(page, failed, navigation.request)
+        _release(navigation)
+        page.wait_for_timeout(500)
+        expect(page).to_have_url(re.compile(r"/$"))
+        expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+        expect(page).to_have_title("Dashboard | Houndarr")
+    finally:
+        page.unroute(logs)
 
 
 def _open_whats_new_from_settings(page: Page) -> None:

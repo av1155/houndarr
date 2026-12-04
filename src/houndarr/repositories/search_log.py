@@ -34,7 +34,10 @@ from houndarr.errors import redact_url_credentials, redact_url_password
 # The supervisor's outage rows name the instance URL in these two shapes.
 # Mirrors supervisor._UNREACHABLE_PREFIX; repositories must not import the engine.
 _OUTAGE_PREFIX = "Could not reach "
-_RECOVERY_URL = re.compile(r"(?<= \()\w+://.*?(?=\) is reachable again)")
+# The leading repr()'d name is matched whole, so a URL inside the name is not taken for the URL.
+_RECOVERY_ROW = re.compile(
+    r"""(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*") \((?P<url>\w+://.*?)\) is reachable again"""
+)
 
 
 def mask_stored_text(text: str) -> str:
@@ -46,7 +49,9 @@ def mask_stored_text(text: str) -> str:
     """
     if text.startswith(_OUTAGE_PREFIX):
         text = _OUTAGE_PREFIX + redact_url_password(text.removeprefix(_OUTAGE_PREFIX))
-    text = _RECOVERY_URL.sub(lambda match: redact_url_password(match[0]), text)
+    if match := _RECOVERY_ROW.match(text):
+        start, end = match.span("url")
+        text = text[:start] + redact_url_password(match["url"]) + text[end:]
     return redact_url_credentials(text)
 
 

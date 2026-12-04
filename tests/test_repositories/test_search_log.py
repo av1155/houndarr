@@ -143,6 +143,16 @@ _UNCHANGED = [
             id="recovery-space-in-password-parenthesised-name",
         ),
         pytest.param(
+            "'Sonarr (http://old)' (http://admin:my s3cret@sonarr:8989) is reachable again",
+            "'Sonarr (http://old)' (http://admin:[secure]@sonarr:8989) is reachable again",
+            id="recovery-space-in-password-url-in-name",
+        ),
+        pytest.param(
+            '"It\'s (ftp://x)" (http://admin:my s3cret@sonarr:8989) is reachable again',
+            '"It\'s (ftp://x)" (http://admin:[secure]@sonarr:8989) is reachable again',
+            id="recovery-space-in-password-double-quoted-name",
+        ),
+        pytest.param(
             "'n' (http://admin:my s3cret@h:8989) is reachable again, but its last error "
             "has not been rechecked yet: HTTP 401 from /api/v3/tag",
             "'n' (http://admin:[secure]@h:8989) is reachable again, but its last error "

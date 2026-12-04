@@ -7,9 +7,12 @@ errors are caught by an autouse fixture in ``conftest.py``.
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from contextlib import suppress
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from playwright.sync_api import Locator, Page, Request, Route, expect
@@ -1922,3 +1925,190 @@ def test_error_toast_skips_gets_and_reports_unreachable_server(
         expect(page.locator("#toast")).to_contain_text("Could not reach Houndarr", timeout=4_000)
     finally:
         page.unroute(probe)
+
+
+_STATUS_PATTERN = re.compile(r"/api/status(\?|$)")
+
+
+def _status_instance(
+    iid: int, name: str, *, enabled: bool = True, error: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """One ``/api/status`` instance with every field the dashboard reads."""
+    return {
+        "id": iid,
+        "name": name,
+        "type": "sonarr",
+        "enabled": enabled,
+        "missing_enabled": True,
+        "last_search_at": None,
+        "last_cycle_end": None,
+        "searched_24h": 0,
+        "skipped_24h": 0,
+        "errors_24h": 0,
+        "searches_last_hour": 0,
+        "last_activity_action": None,
+        "last_activity_at": None,
+        "batch_size": 2,
+        "sleep_interval_mins": 30,
+        "hourly_cap": 4,
+        "cooldown_days": 14,
+        "cutoff_enabled": False,
+        "cutoff_batch_size": 1,
+        "cutoff_hourly_cap": 1,
+        "post_release_grace_hrs": 6,
+        "queue_limit": 0,
+        "lifetime_searched": 0,
+        "last_dispatch_at": None,
+        "active_error": error,
+        "cooldown_breakdown": {"missing": 0, "cutoff": 0, "upgrade": 0},
+        "unlocking_next": [],
+        "cooldown_total": 0,
+        "monitored_total": 10,
+        "unreleased_count": 0,
+        "snapshot_refreshed_at": None,
+        "upgrade_enabled": False,
+        "upgrade_cooldown_days": 90,
+        "upgrade_hourly_cap": 1,
+    }
+
+
+def _active_error(message: str, unreachable: bool | None) -> dict[str, Any]:
+    """An ``active_error`` whose newest row is 2m old and whose streak began 3h ago.
+
+    ``unreachable=None`` leaves the field out.
+    """
+    now = datetime.now(UTC)
+    error: dict[str, Any] = {
+        "timestamp": (now - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "since": (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "message": message,
+        "reason": None,
+        "failures_count": 2,
+    }
+    if unreachable is not None:
+        error["unreachable"] = unreachable
+    return error
+
+
+def _render_dashboard_from_stub(
+    page: Page, houndarr_url: str, instances: list[dict[str, Any]]
+) -> None:
+    """Load the dashboard, then refresh the grid from a stubbed ``/api/status``.
+
+    ``htmx.ajax`` on ``#instance-grid`` goes through the same beforeSwap path
+    as the 30-second poll.  The caller unroutes ``_STATUS_PATTERN``.
+    """
+    envelope = json.dumps({"instances": instances, "recent_searches": []})
+    page.route(
+        _STATUS_PATTERN,
+        lambda route: route.fulfill(status=200, content_type="application/json", body=envelope),
+    )
+    page.goto(f"{houndarr_url}/")
+    page.wait_for_function("() => window.htmx && document.getElementById('instance-grid')")
+    page.evaluate(
+        "() => { const grid = document.getElementById('instance-grid');"
+        " return htmx.ajax('GET', grid.getAttribute('hx-get'),"
+        " {source: grid, target: grid, swap: 'innerHTML'}); }"
+    )
+    expect(page.locator(".dash-card__name")).to_have_text([i["name"] for i in instances])
+
+
+def _card(page: Page, name: str) -> Locator:
+    return page.locator("article.dash-card").filter(
+        has=page.locator(".dash-card__name", has_text=re.compile(rf"^{re.escape(name)}$"))
+    )
+
+
+_UNAUTHORIZED = (
+    "unhandled error in search cycle for 'Rejected': Client error '401 Unauthorized' "
+    "for url 'http://sonarr:8989/api/v3/wanted/missing'"
+)
+
+
+@pytest.mark.integration
+def test_dashboard_calls_only_an_unreachable_instance_offline(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """A 401 reads as needing attention; only a Could not reach outage is offline (#959)."""
+    page = logged_in_page
+    instances = [
+        _status_instance(
+            9001, "Unreachable", error=_active_error("Could not reach http://sonarr:8989", True)
+        ),
+        _status_instance(9002, "Rejected", error=_active_error(_UNAUTHORIZED, False)),
+    ]
+    try:
+        _render_dashboard_from_stub(page, houndarr_url, instances)
+
+        expect(page.locator(".dash-alert__head")).to_have_text(
+            "Degraded · 2 instances need attention, 1 offline"
+        )
+        expect(page.locator(".dash-sub__sentence")).to_have_text(
+            "0 of 2 hounds on patrol. 2 instances need attention."
+        )
+        unreachable, rejected = _card(page, "Unreachable"), _card(page, "Rejected")
+        # The outage dates from its own row, any other error from its streak's start.
+        expect(unreachable.locator(".dash-card__foot-text")).to_have_text("offline since 2m ago")
+        expect(rejected.locator(".dash-card__foot-text")).to_have_text(
+            "needs attention since 3h ago"
+        )
+        expect(unreachable.locator(".dash-unlocks--empty")).to_have_text(
+            "Instance offline. Unable to compute unlocks."
+        )
+        expect(rejected.locator(".dash-unlocks--empty")).to_have_text(
+            "Instance needs attention. Unable to compute unlocks."
+        )
+        for card in (unreachable, rejected):
+            expect(card.locator('[data-run-now-btn="true"]')).to_be_disabled()
+    finally:
+        page.unroute(_STATUS_PATTERN)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("failing", "head"),
+    [(1, "Degraded · 1 instance needs attention"), (2, "Degraded · 2 instances need attention")],
+)
+def test_dashboard_says_needs_attention_when_nothing_is_unreachable(
+    logged_in_page: Page, houndarr_url: str, failing: int, head: str
+) -> None:
+    """An error without the reachability field also reads as needing attention."""
+    page = logged_in_page
+    instances = [
+        _status_instance(9003 + i, f"Rejected {i}", error=_active_error(_UNAUTHORIZED, None))
+        for i in range(failing)
+    ] + [_status_instance(9010, "Healthy")]
+    try:
+        _render_dashboard_from_stub(page, houndarr_url, instances)
+
+        expect(page.locator(".dash-alert__head")).to_have_text(head)
+        expect(_card(page, "Rejected 0").locator(".dash-card__foot-text")).to_have_text(
+            "needs attention since 3h ago"
+        )
+    finally:
+        page.unroute(_STATUS_PATTERN)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("failing", "head"),
+    [(1, "Degraded · 1 instance offline"), (2, "Degraded · 2 instances offline")],
+)
+def test_dashboard_keeps_offline_wording_for_an_outage(
+    logged_in_page: Page, houndarr_url: str, failing: int, head: str
+) -> None:
+    page = logged_in_page
+    outage = "Could not reach http://sonarr:8989"
+    instances = [
+        _status_instance(9011 + i, f"Unreachable {i}", error=_active_error(outage, True))
+        for i in range(failing)
+    ] + [_status_instance(9020, "Healthy")]
+    try:
+        _render_dashboard_from_stub(page, houndarr_url, instances)
+
+        expect(page.locator(".dash-alert__head")).to_have_text(head)
+        expect(_card(page, "Unreachable 0").locator(".dash-card__foot-text")).to_have_text(
+            "offline since 2m ago"
+        )
+    finally:
+        page.unroute(_STATUS_PATTERN)

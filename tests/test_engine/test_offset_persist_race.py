@@ -499,6 +499,31 @@ async def test_an_edit_save_starts_a_walk_on_page_1_over(db: None) -> None:
     assert await _searched_by(instance.core.id) == [101]
 
 
+@respx.mock
+async def test_a_save_during_a_pass_on_page_1_starts_the_list_over(
+    db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The save lands while the pass dispatches; the offset write cannot tell, the walk can."""
+    respx.get(f"{SONARR_URL}/api/v3/wanted/missing").mock(side_effect=_ten_record_page)
+    respx.post(f"{SONARR_URL}/api/v3/command").mock(
+        return_value=httpx.Response(201, json=_COMMAND_RESP),
+    )
+    instance = await _instance()
+    await _save(instance.core.id, cooldown_days=0, cutoff_enabled=False, upgrade_enabled=False)
+    assert [await _searched_by(instance.core.id) for _ in range(2)] == [[101], [102]]
+    original = search_loop._dispatch_with_typed_wrap
+
+    async def dispatch_then_save(*args: Any, **kwargs: Any) -> None:
+        await original(*args, **kwargs)
+        monkeypatch.setattr(search_loop, "_dispatch_with_typed_wrap", original)
+        await _save(instance.core.id)
+
+    monkeypatch.setattr(search_loop, "_dispatch_with_typed_wrap", dispatch_then_save)
+
+    assert await _searched_by(instance.core.id) == [103]
+    assert await _searched_by(instance.core.id) == [101]
+
+
 async def test_a_reset_forgets_every_walk(db: None) -> None:
     instance = await _instance()
     walk = search_loop._ChronologicalWalk(SONARR_URL, 1, 10, {101})

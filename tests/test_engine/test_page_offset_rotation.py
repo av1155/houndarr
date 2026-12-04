@@ -28,6 +28,7 @@ from tests.mock_arr.server import SeedConfig, create_app
 from .conftest import (
     _COMMAND_RESP,
     _EPISODE_RECORD,
+    _FUTURE_AIR_DATE,
     _MOVIE_RECORD,
     MASTER_KEY,
     SONARR_URL,
@@ -399,17 +400,22 @@ def _episodes(count: int, first_id: int = 101) -> list[dict[str, Any]]:
 
 
 def _serve_pages(
-    records: list[dict[str, Any]], *, fail_pages: set[int] | None = None
+    records: list[dict[str, Any]],
+    *,
+    fail_pages: frozenset[int] = frozenset(),
+    down_pages: frozenset[int] = frozenset(),
 ) -> Callable[[httpx.Request], httpx.Response]:
     """Answer a wanted-list read with the slice its ``page`` and ``pageSize`` ask for.
 
-    A page in *fail_pages* answers 503 once.
+    A page in *fail_pages* answers 503 once; a page in *down_pages* always does.
     """
-    failing = set(fail_pages or ())
+    failing = set(fail_pages)
 
     def handler(request: httpx.Request) -> httpx.Response:
         page = int(request.url.params["page"])
         size = int(request.url.params["pageSize"])
+        if page in down_pages:
+            return httpx.Response(503)
         if page in failing:
             failing.discard(page)
             return httpx.Response(503)
@@ -425,11 +431,12 @@ def _mock_sonarr(
     *,
     kind: str = "missing",
     base_url: str = SONARR_URL,
-    fail_pages: set[int] | None = None,
+    fail_pages: frozenset[int] = frozenset(),
+    down_pages: frozenset[int] = frozenset(),
 ) -> None:
     other = "cutoff" if kind == "missing" else "missing"
     respx.get(f"{base_url}/api/v3/wanted/{kind}").mock(
-        side_effect=_serve_pages(records, fail_pages=fail_pages)
+        side_effect=_serve_pages(records, fail_pages=fail_pages, down_pages=down_pages)
     )
     respx.get(f"{base_url}/api/v3/wanted/{other}").mock(
         return_value=httpx.Response(200, json=_EMPTY_PAGE)
@@ -474,6 +481,13 @@ async def _walk_instance(**overrides: Any) -> Instance:
     instance = _sonarr_instance(**{"cooldown_days": 0, **overrides})
     await sync_instance_row(instance)
     return instance
+
+
+def _seasons_over_two_pages() -> list[dict[str, Any]]:
+    """Page 1: season A (series 55) nine times, then B (56); page 2: A twice, then C (57)."""
+    season_b = [_make_episode(110, series_id=56)]
+    season_c = [_make_episode(113 + i, series_id=57) for i in range(3)]
+    return _episodes(9) + season_b + _episodes(2, first_id=111) + season_c
 
 
 def _chunks(ids: list[int], size: int, count: int) -> list[list[int]]:
@@ -579,8 +593,8 @@ async def test_a_cycle_from_an_old_offset_leaves_the_newer_walk(
 async def test_a_failed_page_read_keeps_the_walk(
     seeded_instances: None,
 ) -> None:
-    """A pass that fails mid-walk stores nothing, so the next cycle picks up the held walk."""
-    _mock_sonarr(_episodes(25), fail_pages={4})
+    """A pass that searches 125, then fails, keeps it; the next cycle wraps without repeating it."""
+    _mock_sonarr(_episodes(25), fail_pages=frozenset({4}))
     instance = await _walk_instance()
     await _cycles(instance, 12)
 
@@ -590,7 +604,62 @@ async def test_a_failed_page_read_keeps_the_walk(
             MASTER_KEY,
         )
 
-    assert await _cycle(instance) == ([125, 101], 1)
+    assert await _cycle(instance) == ([101, 102], 1)
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_page_that_keeps_failing_does_not_repeat_the_page_before_it(
+    seeded_instances: None,
+) -> None:
+    """A pass that searched the rest of its page, then cannot read the next one, keeps that."""
+    unreleased = {**_make_episode(110), "airDateUtc": _FUTURE_AIR_DATE}
+    _mock_sonarr(
+        [*_episodes(9), unreleased, *_episodes(5, first_id=111)], down_pages=frozenset({2})
+    )
+    instance = await _walk_instance()
+    await _cycles(instance, 4)
+
+    searched: list[list[int]] = []
+    for _ in range(2):
+        before = await _searched_ids("missing")
+        with pytest.raises(EngineError):
+            await run_instance_search(instance, MASTER_KEY)
+        searched.append((await _searched_ids("missing"))[len(before) :])
+
+    assert searched == [[109], []]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_refused_offset_write_leaves_no_walk_behind(
+    seeded_instances: None,
+) -> None:
+    """A cycle that ran from an older offset and found no walk leaves none for the row's page."""
+    _mock_sonarr(_episodes(25))
+    instance = await _walk_instance(missing_page_offset=2)
+
+    stale = replace(instance, schedule=replace(instance.schedule, missing_page_offset=1))
+    assert await _run(stale) == [101, 102]
+
+    assert (instance.core.id, "missing") not in search_loop._chronological_walks
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_items_skipped_before_a_wrap_count_in_the_new_lap(
+    seeded_instances: None,
+) -> None:
+    """A pass that wraps and reads its start page again searches what it skipped there."""
+    records = _episodes(120)
+    _mock_sonarr(records)
+    instance = await _walk_instance(batch_size=100)
+    ids = [r["id"] for r in records]
+
+    searched = await _cycles(instance, 3)
+
+    assert searched[1] == ids[100:] + ids[:80]
+    assert searched[2] == ids[80:] + ids[:60]
 
 
 @pytest.mark.asyncio()
@@ -655,22 +724,39 @@ async def test_a_walk_held_for_another_url_is_dropped(
 
 @pytest.mark.asyncio()
 @respx.mock
-async def test_a_season_spanning_two_pages_is_searched_once_per_lap(
+async def test_season_context_walks_each_page_once_at_cooldown_zero(
     seeded_instances: None,
 ) -> None:
-    """Season context: a season met again on the next page is not searched again that lap."""
-    season_b = [_make_episode(110, series_id=56)]
-    season_c = [_make_episode(113 + i, series_id=57) for i in range(3)]
-    _mock_sonarr(_episodes(9) + season_b + _episodes(2, first_id=111) + season_c)
+    """Season context: no season twice on one page; met again on the next page, it is searched."""
+    _mock_sonarr(_seasons_over_two_pages())
     instance = await _walk_instance(
         batch_size=1, sonarr_search_mode=SonarrSearchMode.season_context
     )
 
-    searched = await _cycles(instance, 7)
+    results = [await _cycle(instance) for _ in range(5)]
 
-    # A pass that wraps has already met season A on page 2, so lap two starts with B.
     a, b, c = [-55001], [-56001], [-57001]
-    assert searched == [a, b, c, b, a, c, b]
+    assert results == [(a, 1), (b, 2), (a, 2), (c, 2), (a, 1)]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_long_cooldown_still_decides_past_the_page(
+    seeded_instances: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Season A, searched on page 1, is searched again on page 2 once its cooldown has ended."""
+    _mock_sonarr(_seasons_over_two_pages())
+    instance = await _walk_instance(
+        batch_size=1, cooldown_days=14, sonarr_search_mode=SonarrSearchMode.season_context
+    )
+    now = [datetime(2026, 1, 1, tzinfo=UTC)]
+    monkeypatch.setattr("houndarr.repositories.cooldowns._now_utc", lambda: now[0])
+
+    searched = await _cycles(instance, 2)
+    now[0] += timedelta(days=15)
+    searched += await _cycles(instance, 1)
+
+    assert searched == [[-55001], [-56001], [-55001]]
 
 
 @pytest.mark.asyncio()

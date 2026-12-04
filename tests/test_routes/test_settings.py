@@ -487,7 +487,7 @@ def test_delete_instance_gone_from_settings(app: TestClient) -> None:
 
 
 def test_delete_instance_forgets_its_chronological_walk(app: TestClient) -> None:
-    """A later instance that reuses the id must not skip what the deleted one searched."""
+    """The deleted instance's walk is dropped, not kept in memory until a restart."""
     _login(app)
     app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
     for instance_id in (1, 2):

@@ -72,8 +72,8 @@ upgrade pass already had this treatment; the fix extended it to
 missing and cutoff passes.
 
 A pass that stops partway down a page also remembers what it searched
-since it last started over from page 1, so the next cycle moves on
-even when nothing is on cooldown, as with `Cooldown (days)` at 0. That
+on that page, so the next cycle moves on even when nothing is on
+cooldown, as with `Cooldown (days)` or `Cutoff Cooldown` at 0. That
 memory is not saved: after a restart, items already searched on the
 current page are searched again unless they are on cooldown.
 

@@ -196,10 +196,10 @@ def _reset_random_deck(instance_id: int, search_kind: SearchKind | str) -> None:
 # Cooldowns are what move that cycle past the items already searched, so with
 # Cooldown 0, or a cooldown that ends before the walk leaves the page, nothing
 # else would move it on (#954).  Each (instance, missing/cutoff) pair
-# therefore remembers the ids it has searched since its walk last started at
-# page 1, and a pass that resumes on the page, page size and URL the walk
-# stopped at skips them.  Ids from earlier pages stay, so a season, artist or
-# author met again further down is searched once per lap.  An Edit save or a
+# therefore remembers the ids it has searched on the page its walk stopped
+# at, and a pass that resumes on that page, page size and URL skips them.
+# Only that page: past it, cooldowns decide as before, so a season met again
+# further down after its cooldown ends is searched again.  An Edit save or a
 # reset, which put the offset back to page 1, forgets the walk, and so does
 # deleting the instance.
 #
@@ -209,7 +209,7 @@ def _reset_random_deck(instance_id: int, search_kind: SearchKind | str) -> None:
 
 @dataclass(slots=True)
 class _ChronologicalWalk:
-    """Where one (instance, kind) walk stopped, and the ids it searched this lap."""
+    """Where one (instance, kind) walk stopped, and the ids it searched on that page."""
 
     url: str
     page: int
@@ -1259,11 +1259,14 @@ async def _run_search_pass(
                 use_random_deck = True
                 page = _draw_next_random_page(instance.core.id, search_kind, random_max_page)
 
-    chronological = instance.schedule.search_order == SearchOrder.chronological
     walk_key = _walk_key(instance.core.id, search_kind)
-    walk_ids = (
-        _held_walk_ids(walk_key, instance.core.url, page, page_size) if chronological else set()
-    )
+    start_walk: _ChronologicalWalk | None = None
+    walk_ids: set[int] = set()
+    if instance.schedule.search_order == SearchOrder.chronological:
+        walk_ids = _held_walk_ids(walk_key, instance.core.url, page, page_size)
+        # Held from the start, so a pass that raises keeps what it searched on this page.
+        start_walk = _ChronologicalWalk(instance.core.url, page, page_size, walk_ids)
+        _chronological_walks[walk_key] = start_walk
 
     for _ in range(_MAX_LIST_PAGES_PER_PASS):
         if searched >= target or scanned >= scan_budget:
@@ -1308,7 +1311,7 @@ async def _run_search_pass(
             if start_page > 1 and not wrapped:
                 page = 1
                 wrapped = True
-                walk_ids.clear()
+                walk_ids = set()
                 continue
             break
 
@@ -1573,8 +1576,13 @@ async def _run_search_pass(
                     )
                 continue
 
-            # Searched earlier this lap and no longer on cooldown, or never put on one.
+            # Searched on this page by an earlier cycle and no longer on cooldown, or
+            # never put on one.  Its seen slots go back, so after a wrap to page 1 the
+            # same pass can search it again as part of the new lap.
             if candidate.item_id in walk_ids:
+                seen_item_ids.discard(candidate.item_id)
+                if candidate.group_key is not None:
+                    seen_group_keys.discard(candidate.group_key)
                 continue
 
             if await queued_skips.skip(candidate, ref, seen_item_ids, seen_group_keys):
@@ -1610,15 +1618,20 @@ async def _run_search_pass(
                 page = _draw_next_random_page(instance.core.id, search_kind, random_max_page)
             else:
                 page += 1
+                walk_ids = set()
 
     await queued_skips.flush(seen_group_keys)
     await release_skips.flush(cleared_group_keys)
-    if chronological and walk_ids:
-        _chronological_walks[walk_key] = _ChronologicalWalk(
-            instance.core.url, page, page_size, walk_ids
-        )
-    else:
+    if start_walk is None:
         _chronological_walks.pop(walk_key, None)
+    # Otherwise a save, reset or delete during the pass forgot the walk; leave it forgotten.
+    elif _chronological_walks.get(walk_key) is start_walk:
+        if walk_ids:
+            _chronological_walks[walk_key] = _ChronologicalWalk(
+                instance.core.url, page, page_size, walk_ids
+            )
+        else:
+            _chronological_walks.pop(walk_key, None)
     return searched, page
 
 

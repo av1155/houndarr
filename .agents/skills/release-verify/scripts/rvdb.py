@@ -23,7 +23,6 @@ from typing import Any
 DB = os.environ.get("RVDB", "/data/houndarr.db")
 SECRET_COLUMNS = {"encrypted_api_key"}
 PLAIN_SETTINGS = re.compile(r"^(schema_version|changelog_last_seen_version|v\d+_\w+_complete)$")
-SETTINGS_READ = re.compile(r"\b(from|join)\s+settings\b", re.IGNORECASE)
 SETTINGS_KEYED = re.compile(
     r"\bkey\s*=\s*'[^']*'"
     r"|\bkey\s+in\s*\(\s*'[^']*'(\s*,\s*'[^']*')*\s*\)"
@@ -35,6 +34,49 @@ SETTINGS_WIDENED = re.compile(r"\b(or|not|union)\b", re.IGNORECASE)
 
 def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
+
+
+def _reads_settings(con: sqlite3.Connection, sql: str) -> bool:
+    """Prepare SQL under an authorizer: true when it reads the settings table in any spelling."""
+    seen = False
+
+    def watch(action: int, arg1: str | None, *_: str | None) -> int:
+        nonlocal seen
+        if action == sqlite3.SQLITE_READ and (arg1 or "").lower() == "settings":
+            seen = True
+        return sqlite3.SQLITE_OK
+
+    con.set_authorizer(watch)
+    try:
+        con.execute("EXPLAIN " + sql)
+    finally:
+        con.set_authorizer(None)
+    return seen
+
+
+def _without_comments(sql: str) -> str:
+    """Drop -- and /* */ comments outside string literals, so a comment cannot look keyed."""
+    out: list[str] = []
+    i = 0
+    while i < len(sql):
+        if sql[i] == "'":
+            end = i + 1
+            while end < len(sql) and (sql[end] != "'" or sql[end + 1 : end + 2] == "'"):
+                end += 2 if sql[end] == "'" else 1
+            out.append(sql[i : end + 1])
+            i = end + 1
+        elif sql.startswith("--", i):
+            end = sql.find("\n", i)
+            i = len(sql) if end < 0 else end
+            out.append(" ")
+        elif sql.startswith("/*", i):
+            end = sql.find("*/", i + 2)
+            i = len(sql) if end < 0 else end + 2
+            out.append(" ")
+        else:
+            out.append(sql[i])
+            i += 1
+    return "".join(out)
 
 
 def _rows(con: sqlite3.Connection, sql: str) -> list[dict[str, Any]]:
@@ -128,8 +170,9 @@ def main() -> int:
     con.execute("PRAGMA query_only = ON")
     if mode == "q":
         sql = sys.argv[2]
-        if SETTINGS_READ.search(sql) and (
-            not SETTINGS_KEYED.search(sql) or SETTINGS_WIDENED.search(sql)
+        bare = _without_comments(sql)
+        if _reads_settings(con, sql) and (
+            not SETTINGS_KEYED.search(bare) or SETTINGS_WIDENED.search(bare)
         ):
             print(
                 "rvdb: name the keys in a settings query (key = '<key>', key IN (...), or "

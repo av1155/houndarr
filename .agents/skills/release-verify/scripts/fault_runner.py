@@ -125,6 +125,10 @@ def checked_rules(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
             raise ValueError(f"rule {index}: match is not a regular expression: {exc}") from exc
         if "rewrite" in rule and not isinstance(rule["rewrite"], dict):
             raise ValueError(f"rule {index}: rewrite must be an object")
+        for name, kind in (("times", int), ("status", int), ("delay", (int, float))):
+            value = rule.get(name)
+            if name in rule and (isinstance(value, bool) or not isinstance(value, kind)):
+                raise ValueError(f"rule {index}: {name} must be a number")
         rules.append({**{k: v for k, v in rule.items() if k != "hits"}, "hits": 0})
     return rules
 

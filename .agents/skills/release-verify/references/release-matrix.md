@@ -7,7 +7,7 @@ Code blocks leave out the prefix `. ~/houndarr-verify/<run>/bin/rv.sh <agent-id>
 ## 1. Rows from [Unreleased]
 
 ```bash
-awk '/^## \[Unreleased\]/ {f = 1; next} f && /^## \[/ {exit} f {print NR ": " $0}' "$RV_WT/CHANGELOG.md" > "$RV_ART/logs/unreleased.txt"
+awk '/^## \[Unreleased\]/ {f = 1; next} f && (/^---/ || /^## \[/) {exit} f {print NR ": " $0}' "$RV_WT/CHANGELOG.md" > "$RV_ART/logs/unreleased.txt"
 grep -c '^[0-9]*: - ' "$RV_ART/logs/unreleased.txt"
 grep '^[0-9]*: ###' "$RV_ART/logs/unreleased.txt"
 ```

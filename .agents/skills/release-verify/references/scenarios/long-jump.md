@@ -57,7 +57,7 @@ rv_snap "$vd" lj-direct-base
 rv_vcopy "$vd" "$vdd"
 rv_dry "$vdd" > "$l/lj-direct-dry-1.log" 2>&1; echo "dry run 1 exit $?"
 rv_snap "$vdd" lj-direct-dry-1
-rv_vol "$vf" && rv_dry "$vf" > "$l/lj-fresh.log" 2>&1
+rv_vol "$vf" && rv_dry "$vf" > "$l/lj-fresh.log" 2>&1 && rv_dry "$vf" >> "$l/lj-fresh.log" 2>&1
 rv_snap "$vf" lj-fresh
 jq -n --slurpfile a "$s/lj-direct-base.json" --slurpfile b "$s/lj-direct-dry-1.json" \
   --slurpfile fresh "$s/lj-fresh.json" -f "$RV_BIN/snap-compare.jq" > "$l/lj-direct-compare.json"

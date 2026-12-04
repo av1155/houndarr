@@ -5,7 +5,8 @@
 Run from RV_WT. CONTAINER is a running, healthy Houndarr container whose API keys all decrypt,
 VOLUME its data volume, BASE its browser URL (rv_bhost LABEL OFFSET), HEALTH its /api/health
 URL (rv_url OFFSET + /api/health) and INSTANCE_ID an enabled instance whose card has Run now.
-Reads RV_PASS, RV_ART, RV_IMAGE and RV_TMP from the environment (rv.sh exports them).
+CONTAINER and VOLUME must start with RV_PREFIX. Reads RV_PASS, RV_ART, RV_IMAGE, RV_TMP and
+RV_PREFIX from the environment (rv.sh exports them).
 
 Opens the dashboard, waits for a status poll, then: docker stop -t 30 CONTAINER, removes the
 key file from VOLUME (never reading it), writes $RV_TMP/since-CONTAINER as rv_start does,
@@ -107,6 +108,10 @@ def _run(args: list[str], out: dict[str, object], events: list[str]) -> None:
             page.fill('input[name="password"]', os.environ["RV_PASS"])
             page.click('button[type="submit"]')
             page.wait_for_load_state("networkidle")
+            if "/login" in page.url:
+                raise RuntimeError(
+                    "login failed: is RV_PASS the password this database was set up with?"
+                )
             page.goto(f"{base}/")
             page.wait_for_load_state("networkidle")
             _card(page, iid).wait_for(timeout=15000)
@@ -169,16 +174,20 @@ def main() -> int:
     if len(sys.argv) != 6 or not sys.argv[5].isdigit():
         print(USAGE, file=sys.stderr)
         return 2
-    for key in ("RV_PASS", "RV_ART", "RV_IMAGE", "RV_TMP"):
+    for key in ("RV_PASS", "RV_ART", "RV_IMAGE", "RV_TMP", "RV_PREFIX"):
         if not os.environ.get(key):
             print(f"stale-toast.py: {key} is not set; source rv.sh first", file=sys.stderr)
             return 2
+    prefix = os.environ["RV_PREFIX"]
+    if not (sys.argv[1].startswith(prefix) and sys.argv[2].startswith(prefix)):
+        print(f"stale-toast.py: CONTAINER and VOLUME must start with {prefix}", file=sys.stderr)
+        return 2
     out: dict[str, object] = {}
     events: list[str] = []
     rc = 0
     try:
         _run(sys.argv[1:], out, events)
-    except (PlaywrightError, subprocess.SubprocessError, OSError) as exc:
+    except (PlaywrightError, subprocess.SubprocessError, OSError, RuntimeError) as exc:
         out["error"] = f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0]}"
     if "error" in out:
         rc = 1

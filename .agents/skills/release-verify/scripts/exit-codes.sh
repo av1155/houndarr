@@ -16,7 +16,11 @@ case_run() {  # case_run LABEL WANT_CODE WANT_TEXT [docker run args]
   shift 3
   n=$((n + 1))
   ctr="$(rv_n "x$n-$sfx")"
-  rv_run "$ctr" -e TZ=UTC "$@" "$RV_IMAGE" > /dev/null || return 1
+  if ! rv_run "$ctr" -e TZ=UTC "$@" "$RV_IMAGE" > /dev/null; then
+    echo "FAIL  $label: the container did not start"
+    fails=$((fails + 1))
+    return 1
+  fi
   ex="$(rv_wait_exit "$ctr" 90)"
   found="$(rv_count "$ctr" "$text")"
   case "$ex" in

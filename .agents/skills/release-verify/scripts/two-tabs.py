@@ -51,6 +51,8 @@ def _login(page: Page, base: str) -> None:
     page.fill('input[name="password"]', os.environ["RV_PASS"])
     page.click('button[type="submit"]')
     page.wait_for_load_state("networkidle")
+    if "/login" in page.url:
+        raise RuntimeError("login failed: is RV_PASS the password this database was set up with?")
 
 
 def _open_settings(page: Page, base: str) -> None:
@@ -192,7 +194,7 @@ def main() -> int:
                 _toast_shot(a, b, args.ids[0], out)
             else:
                 _full_run(a, b, args.ids[0], args.ids[1], out)
-        except PlaywrightError as exc:
+        except (PlaywrightError, RuntimeError) as exc:
             out["error"] = (str(exc).splitlines() or [type(exc).__name__])[0]
             rc = 1
         finally:

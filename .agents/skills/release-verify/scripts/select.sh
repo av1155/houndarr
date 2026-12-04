@@ -6,7 +6,8 @@
 #   RANGE is anything git diff takes: origin/main...<sha> for a PR, <prev tag>..<sha> for a release.
 # Reads triggers.tsv beside this script. Exit 2 on a bad range. The first line names the
 # range's end commit (the part after the dots, or HEAD when the range has none).
-# A check fires on any changed file its globs match; TESTS lists only changed test_*.py files.
+# A check fires on any changed file its globs match; touched-tests counts only test_*.py files
+# outside tests/e2e_browser and tests/mock_arr, the files TESTS lists (deleted ones aside).
 # Last lines, for scripts: QUICK: <checks>, FULL: <scenarios>, TESTS: <changed test files>.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
@@ -26,6 +27,8 @@ files="$(git diff --name-only "$range")" || {
   exit 2
 }
 total="$(printf '%s\n' "$files" | grep -c .)"
+unit_tests() { grep -E '(^|/)test_[^/]*\.py$' | grep -v -E '^tests/(e2e_browser|mock_arr)/'; }
+unit="$(printf '%s\n' "$files" | unit_tests)"
 case "$range" in
   *..*) end="${range##*..}" ;;
   *) end="" ;;
@@ -40,22 +43,21 @@ for check in $checks; do
   globs="$(printf '%s\n' "$rows" | awk -F '\t' -v c="$check" '$1 == c {print $2}')"
   hits=0
   first=""
+  src="$files"
+  [ "$check" != touched-tests ] || src="$unit"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     for g in $globs; do
       # shellcheck disable=SC2254
       case "$f" in
         $g)
-          if [ "$check" = touched-tests ]; then
-            case "$f" in tests/e2e_browser/* | tests/mock_arr/*) continue ;; esac
-          fi
           hits=$((hits + 1))
           [ -n "$first" ] || first="$f"
           break
           ;;
       esac
     done
-  done <<< "$files"
+  done <<< "$src"
   if [ "$hits" -gt 0 ]; then
     printf 'fires  %-22s %4d file(s), e.g. %s\n' "$check" "$hits" "$first"
     case "$check" in
@@ -73,8 +75,7 @@ case " $quick " in
     ;;
 esac
 
-tests="$(git diff --name-only --diff-filter=d "$range" -- 'tests/*.py' \
-  | grep -E '(^|/)test_[^/]*\.py$' | grep -v -E '^tests/(e2e_browser|mock_arr)/' | tr '\n' ' ')"
+tests="$(git diff --name-only --diff-filter=d "$range" -- 'tests/*.py' | unit_tests | tr '\n' ' ')"
 echo "QUICK: ${quick# }"
 echo "FULL: ${full# }"
 echo "TESTS: ${tests% }"

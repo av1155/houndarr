@@ -10,7 +10,7 @@ here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 
 current="$(tr -d '[:space:]' < "$RV_WT/VERSION")"
 next="${1:-${RV_TARGET_VERSION:-$(printf '%s' "$current" | awk -F. '{print $1 "." $2 "." $3 + 1}')}}"
-block="$(awk '/^## \[Unreleased\]/ {f = 1; next} f && /^## \[/ {exit} f' "$RV_WT/CHANGELOG.md")"
+block="$(awk '/^## \[Unreleased\]/ {f = 1; next} f && (/^---/ || /^## \[/) {exit} f' "$RV_WT/CHANGELOG.md")"
 lines="$(printf '%s\n' "$block" | grep -c '^- ')"
 if [ "$lines" -eq 0 ]; then
   echo "whatsnew-render: N/A ([Unreleased] has no bullets)"

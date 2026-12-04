@@ -64,6 +64,8 @@ RV_SESSION="$RV_RUN-$RV_AGENT"
 export RV_BIN RV_HOME RV_AGENT RV_SKILL RV_ART RV_LOG RV_IMAGE RV_FIXTURES RV_LOCKS RV_ROLE
 export RV_TMP RV_CREATED RV_BODY RV_PW RV_SESSION
 mkdir -p "$RV_TMP" "$RV_PW" "$RV_ART/logs" "$RV_ART/snap" "$RV_ART/shots" "$RV_ART/evidence"
+# Cookie jars, response bodies and run-code parameter and output files live here.
+chmod 700 "$RV_TMP"
 touch "$RV_CREATED"
 
 rv_port() { echo $((RV_PORT_BASE + $1)); }  # rv_port OFFSET
@@ -180,9 +182,10 @@ rv_alive() {  # rv_alive CONTAINER: true while it runs; otherwise prints its sta
   return 1
 }
 
-rv_is_debug() {  # rv_is_debug CONTAINER: true when the container logs at debug level
+rv_is_debug() {  # rv_is_debug CONTAINER: true when the container logs at debug level (env or --log-level)
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2> /dev/null \
-    | grep -qixF 'HOUNDARR_LOG_LEVEL=debug'
+    | grep -qixF 'HOUNDARR_LOG_LEVEL=debug' && return 0
+  docker inspect -f '{{json .Args}}' "$1" 2> /dev/null | grep -qiE -- '--log-level(=|",")debug'
 }
 
 rv_logs() {  # rv_logs CONTAINER LABEL: save the log to $RV_ART/logs/LABEL.log; refuses debug-level logs
@@ -263,7 +266,7 @@ bootstrap_non_web("/data")
 print("bootstrap finished")'
 }
 
-rv_keys() {  # rv_keys VOLUME [IMAGE]: decrypt every instance key with the volume's master key; prints ids and ok/FAIL only
+rv_keys() {  # rv_keys VOLUME [IMAGE]: decrypt every instance key with the volume's master key; prints ids and ok/FAIL only; fails unless every one of at least one decrypts
   docker run --rm -v "$1:/data" --entrypoint python "${2:-$RV_IMAGE}" -c '
 import sqlite3
 from pathlib import Path
@@ -280,7 +283,8 @@ for iid, token in rows:
     bad += not ok
     verdict = "ok" if ok else "FAIL"
     print(f"instance {iid}: {verdict}")
-print(f"keys: {len(rows) - bad} of {len(rows)} decrypt")'
+print(f"keys: {len(rows) - bad} of {len(rows)} decrypt")
+raise SystemExit(1 if bad or not rows else 0)'
 }
 
 rv_mcall() {  # rv_mcall CONTAINER METHOD PATH [JSON]: call a mock from inside its own container

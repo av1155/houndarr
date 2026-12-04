@@ -22,7 +22,7 @@ Code blocks leave out the prefix `. ~/houndarr-verify/<run>/bin/rv.sh upgrade ||
 ```bash
 bash "$RV_BIN/upgrade-dry.sh" predict
 git -C "$RV_WT" diff "$RV_PREV_TAG" HEAD -- src/houndarr/database.py
-awk '/^## \[Unreleased\]/ {f = 1; next} f && /^## \[/ {exit} f' "$RV_WT/CHANGELOG.md"
+awk '/^## \[Unreleased\]/ {f = 1; next} f && (/^---/ || /^## \[/) {exit} f' "$RV_WT/CHANGELOG.md"
 ```
 
 Write into `$RV_ART/evidence/upgrade.md`, before any container starts:
@@ -160,14 +160,14 @@ Expect: every planted value is stored in `upgrade-base.json`'s `instances` (a pl
 
 ### 8. Dry run and snapshot compare
 
-The same reads `upgrade-dry.sh run` makes, on this baseline instead of a fresh restore:
+The same reads `upgrade-dry.sh run` makes, on this baseline instead of a fresh restore (the fresh reference migrates twice, as a server's first boot does):
 
 ```bash
 vbase=$(rv_n up-base); vdry=$(rv_n up-dry); vfresh=$(rv_n up-fresh); s="$RV_ART/snap"; l="$RV_ART/logs"
 rv_vcopy "$vbase" "$vdry"
 rv_dry "$vdry" > "$l/upgrade-dry-1.log" 2>&1; echo "dry run 1 exit $?"
 rv_snap "$vdry" upgrade-dry-1
-rv_vol "$vfresh" && rv_dry "$vfresh" > "$l/upgrade-fresh.log" 2>&1
+rv_vol "$vfresh" && rv_dry "$vfresh" > "$l/upgrade-fresh.log" 2>&1 && rv_dry "$vfresh" >> "$l/upgrade-fresh.log" 2>&1
 rv_snap "$vfresh" upgrade-fresh
 jq -n --slurpfile a "$s/upgrade-base.json" --slurpfile b "$s/upgrade-dry-1.json" \
   --slurpfile fresh "$s/upgrade-fresh.json" -f "$RV_BIN/snap-compare.jq" > "$l/upgrade-compare.json"

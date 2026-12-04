@@ -2,6 +2,8 @@
 #   jq -n --slurpfile a BEFORE.json --slurpfile b AFTER.json -f snap-compare.jq
 # Add --slurpfile fresh FRESH.json (a new database at AFTER's version) to compare AFTER's
 # structure with a fresh install's as well. Every difference it lists needs an explanation.
+# difference_count sums the table, index, trigger, view, settings and instance differences;
+# seq_changed, orphans and integrity are reported apart.
 def sqln: if . == null then null else gsub("\\s"; "") | ascii_downcase end;
 def colnames: [.[] | .[1]];
 def byname: map({key: .name, value: (.sql | sqln)}) | from_entries;
@@ -30,7 +32,7 @@ def table_change($x; $y):
       foreign_keys_same: ($x.foreign_keys == $y.foreign_keys)
     };
 ($a[0]) as $A | ($b[0]) as $B |
-{
+({
   integrity_after: $B.integrity,
   foreign_key_check_after: $B.foreign_key_check,
   orphans: {before: $A.orphans, after: $B.orphans},
@@ -43,6 +45,7 @@ def table_change($x; $y):
   unchanged_tables: [($B.tables | keys[]) as $t | select(($A.tables | has($t)) and $A.tables[$t] == $B.tables[$t]) | $t],
   indexes: objdiff($A.indexes | byname; $B.indexes | byname),
   triggers: objdiff($A.triggers | byname; $B.triggers | byname),
+  views: objdiff(($A.views // []) | byname; ($B.views // []) | byname),
   seq_changed: [($B.seq | keys[]) as $k | select($A.seq[$k] != $B.seq[$k]) | {table: $k, before: $A.seq[$k], after: $B.seq[$k]}],
   settings: (($A.settings // {}) as $sa | ($B.settings // {}) as $sb | {
     added: [$sb | to_entries[] | select(.key as $k | $sa | has($k) | not)],
@@ -63,6 +66,13 @@ def table_change($x; $y):
     | select(.changed != [] or .added != [] or .removed != [])
   ]
 }
+| .difference_count = ([
+    .tables.added, .tables.removed, .changed_tables,
+    .indexes.added, .indexes.removed, .indexes.changed,
+    .triggers.added, .triggers.removed, .triggers.changed,
+    .views.added, .views.removed, .views.changed,
+    .settings.added, .settings.removed, .settings.changed, .instance_diffs
+  ] | map(length) | add))
 + (if $ARGS.named | has("fresh") then
     ($ARGS.named.fresh[0]) as $F | structure($B) as $sb | structure($F) as $sf
     | {

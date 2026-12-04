@@ -79,8 +79,8 @@ jq -c '{integrity_after, foreign_key_check_after, orphans}' "$cmp1"
 integ="$(jq -c '.integrity_after' "$cmp1")"
 fkc="$(jq -c '.foreign_key_check_after' "$cmp1")"
 judge integrity "$([ "$integ" = '["ok"]' ] && [ "$fkc" = '[]' ] && echo OK || echo NO)" "integrity $integ, foreign_key_check $fkc"
-changes="$(jq -c '{tables, changed_tables: [.changed_tables[] | {table, count, rows_same, columns_added, columns_removed, column_order_same, sql_same}], indexes, triggers, settings, instance_diffs: (.instance_diffs | length)}' "$cmp1")"
-same="$(jq '(.tables.added + .tables.removed + .changed_tables + .indexes.added + .indexes.removed + .indexes.changed + .settings.added + .settings.removed + .settings.changed + .instance_diffs) | length' "$cmp1")"
+changes="$(jq -c '{tables, changed_tables: [.changed_tables[] | {table, count, rows_same, columns_added, columns_removed, column_order_same, sql_same}], indexes, triggers, views, settings, instance_diffs: (.instance_diffs | length)}' "$cmp1")"
+same="$(jq '.difference_count' "$cmp1")"
 if [ "$from" = "$to" ]; then
   judge unchanged "$([ "$same" = 0 ] && echo OK || echo NO)" "$same difference(s): $changes"
 else
@@ -92,13 +92,15 @@ fi
 mig2="$(grep -c -F 'Migrated database from schema version' "$log2")"
 fin2="$(grep -c -F 'bootstrap finished' "$log2")"
 again="$(jq -n --slurpfile a "$snap/up-after-$sfx.json" --slurpfile b "$snap/up-again-$sfx.json" -f "$RV_BIN/snap-compare.jq" \
-  | jq '(.tables.added + .tables.removed + .changed_tables + .settings.added + .settings.removed + .settings.changed + .instance_diffs) | length')"
+  | jq '.difference_count')"
 judge second-run "$([ "$mig2" = 0 ] && [ "$fin2" = 1 ] && [ "$again" = 0 ] && echo OK || echo NO)" \
   "migrated x$mig2, bootstrap finished x$fin2, $again difference(s) from the first run's result"
 
 keys="$(rv_keys "$vol")"
+keys_rc=$?
 printf '%s\n' "$keys" | sed 's/^/      /'
-judge keys "$(printf '%s\n' "$keys" | grep -q '^instance .*FAIL' && echo NO || echo OK)" "$(printf '%s\n' "$keys" | tail -1)"
+summary="$(printf '%s\n' "$keys" | tail -1)"
+judge keys "$([ "$keys_rc" -eq 0 ] && echo OK || echo NO)" "${summary:-rv_keys printed nothing}"
 
 echo "evidence: $log1, $log2, $cmp1, $snap/up-*-$sfx.json"
 echo "upgrade-dry: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")$([ "$review" -gt 0 ] && echo ", $review REVIEW item(s) to judge")"

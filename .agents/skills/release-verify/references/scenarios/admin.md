@@ -184,12 +184,13 @@ Expect: tab A's DELETE 200; tab B's stale toggle 404 with the body `"Not found"`
 ```bash
 uv run --frozen --group e2e python "$RV_BIN/runnow-refused.py" "$web" --id 2 --shot-prefix adm-7-runnow-refused > "$RV_ART/logs/adm-7-runnow-refused.json"; echo "exit $?"
 jq -c '{secs_since_poll_at_click, b_run_now_disabled_at_click, run_now_http, run_now_body, b_toasts, error}' "$RV_ART/logs/adm-7-runnow-refused.json"
-echo "enable Radarr $(rv_req POST "$base" "$jar" /settings/instances/2/toggle-enabled)"
+[ "$(rv_q "$c" "SELECT enabled FROM instances WHERE id = 2" | jq -r '.[0].enabled')" = 0 ] && echo "enable Radarr $(rv_req POST "$base" "$jar" /settings/instances/2/toggle-enabled)"
+rv_q "$c" "SELECT id, enabled FROM instances WHERE id = 2" | jq -c '.[0]'
 ```
 
 The script waits for a status poll first, since a stale tab must click within 30 s of its last poll before the redraw disables the button.
 
-Expect: Run now 409 with the detail `"Instance is disabled"` (`routes/api/status.py`), and tab B's toast shows that text, since `app.js` shows a 409's JSON detail. When `secs_since_poll_at_click` is 25 or more, or the button was already disabled at the click, the card was not stale: enable Radarr and run it again.
+Expect: Run now 409 with the detail `"Instance is disabled"` (`routes/api/status.py`), and tab B's toast shows that text, since `app.js` shows a 409's JSON detail. When `secs_since_poll_at_click` is 25 or more, or the button was already disabled at the click, the card was not stale: run the block again (it enables Radarr only while it is disabled, and the last line must show `enabled` 1 before the rerun).
 
 ## 8. Run now clicked again while it shows Queued
 

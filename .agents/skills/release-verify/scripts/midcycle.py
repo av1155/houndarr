@@ -130,6 +130,8 @@ def login(page: Page, base: str) -> None:
     page.fill('input[name="password"]', os.environ["RV_PASS"])
     page.click('button[type="submit"]')
     page.wait_for_load_state("networkidle")
+    if "/login" in page.url:
+        raise RuntimeError("login failed: is RV_PASS the password this database was set up with?")
 
 
 def click_run_now(dash: Page, iid: int) -> int:

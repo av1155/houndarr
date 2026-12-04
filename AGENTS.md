@@ -65,7 +65,7 @@ If `just` is unavailable, read `justfile` for the underlying
 
 ## Running Tests
 
-~3800 tests. `just test`, `test-quick`, `test-integration`, and `pin`
+~5000 tests. `just test`, `test-quick`, `test-integration`, and `pin`
 run with `pytest -n auto` (pytest-xdist). Override with
 `PYTEST_WORKERS=0` for serial triage, or `PYTEST_WORKERS=4` to constrain.
 
@@ -81,7 +81,7 @@ just e2e-down                   # tear the stack down
 ```
 
 Markers: `@pytest.mark.integration` (12 async engine-cycle cases in
-`tests/test_e2e/` + 39 Playwright cases in `tests/e2e_browser/`; browser
+`tests/test_e2e/` + 52 Playwright cases in `tests/e2e_browser/`; browser
 tree excluded from default collection via `norecursedirs`),
 `@pytest.mark.pinning` (characterisation tests, runs in default suite).
 Fixture graph, FK-seeding pattern, and route-test helpers live in the
@@ -228,6 +228,22 @@ Full workflow (when the rule fires, the four required steps, the
 mock-arr / probe tooling, anti-patterns, and the list of already-measured
 emergent behaviours that should not be re-investigated) lives in the
 `verify-algorithms` skill (loads on `src/houndarr/engine/**`).
+
+---
+
+## Release Verification
+
+Run the release verification before merging a PR that touches risky
+paths and before every version bump. The quick tier (about 15 minutes)
+picks its checks from the paths the PR changes: probes, the browser
+suite, a fresh boot, an upgrade dry run on a database built by the
+previous tag, exit codes, credential masking, debug-level log content
+and the What's-new render. The full tier reruns every recurring
+scenario plus checks built from the `[Unreleased]` block and ends in
+GO, GO WITH NOTES or NO-GO, which `/bump` asks for.
+
+Tiers, triggers, helper scripts, safety rules, and the release bar that
+decides which findings hold a bump live in the `release-verify` skill.
 
 ---
 

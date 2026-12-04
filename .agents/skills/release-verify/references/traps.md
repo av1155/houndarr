@@ -1,0 +1,181 @@
+# Traps and tool limits
+
+What the 1.14.0 verification ran into, rewritten for this skill's helpers. Read it before using Docker, zsh, a browser tool, Helm or kind, and again whenever a command misbehaves. Code blocks leave out the prefix `. ~/houndarr-verify/<run>/bin/rv.sh <agent-id> || exit 1;`, which inline helper calls need (Bash tool and shells).
+
+## Never run
+
+- Anything that changes the release: bumping `VERSION`, editing or promoting `CHANGELOG.md` in any checkout, `/bump`, creating or pushing a tag, any push, merge, release or pull request. `Bash(git push *)` is in the project's ask list, so a push prompts; a prompt is no permission, and the user runs the bump.
+- A GitHub write (issue, comment, label, pull request) before the user said yes to the draft you showed. `Bash(gh *)` is allowed in the project settings, so no prompt catches a write. Read-only `gh` calls are fine.
+- `just dev`, `just serve` and `docker-compose.dev.yml`: they migrate `data-dev/` in place and search the *arrs it points at, which can be real ones on the LAN.
+- `just sync`, a bare `uv sync` and `just test-browser`: they run uv without `--frozen` and can rewrite `uv.lock`. Use `uv sync --frozen`, `uv run --frozen --group e2e` and `browser-suite.sh`.
+- `just mock-arr`: the mock binds 127.0.0.1 by default, which the SSRF guard refuses, and the recipe's named-argument form (`just mock-arr port=9200`) passes `--port port=9200`. Start mocks with `rv_mock` or `rv_faults`.
+- `scripts/marketing/capture_screenshots.py`, unless `--website-dir` and `--readme-dir` point outside the repo: by default it overwrites tracked images.
+- `docker system prune`, `docker volume prune`, removing anything `created.txt` does not list, `playwright-cli close-all`, or a `kill` of a PID the run did not start.
+- The e2e stack's names and ports (`houndarr-e2e`, `mock-sonarr`, `mock-radarr`, `arr-net`, ports 8877 and 9100) outside `browser-suite.sh`, which takes the `e2e-stack` lock first and refuses a stack that is up without it.
+- `:latest` as the old version: it moves at each release. Use `RV_PREV_IMAGE` and the other pinned tags.
+- Houndarr pointed at an *arr the run did not start, an image pull, `pnpm install` on the host, a manual `playwright install` (the one `browser-suite.sh` runs is the repo's own `just test-browser` step and downloads only a browser that is missing) or a kind node image, before the user's yes ([full.md](full.md), section 1).
+- Printing a secret: a master key file, a real API key or password, the widget key a check generates, a real *arr container's API key. The fixture's URL password, the `rv-<type>-key` keys `rv_add` sends and `RV_PASS` are test values and may appear in evidence. The leak check for `RV_PASS` in proxy-helm searches only proxy-helm's own files.
+
+## Bash tool and shells
+
+- Every Bash call starts a fresh shell, and a `cd` sticks only inside the session's working directories. A helper script sources `rv.sh` itself, so call it with no prefix, as `RV_AGENT_ID=<agent-id> bash ~/houndarr-verify/<run>/bin/<script> ...`, or as `bash "$RV_BIN/<script>"` in a call that already starts with the prefix. `RV_AGENT_ID` gives the script the caller's body file, cookie jars, scratch folder and playwright-cli sessions; without it the script runs under its own default id. An inline helper call (`rv_q`, `rv_lock`, `rv_wait` and the rest) starts with the prefix, which loads `run.env`, defines the helpers and moves the shell into `RV_WT`. If the worktree is gone, `rv.sh` says so and the `|| exit 1` ends the call; restore the worktree ([setup.md](setup.md), step 2) before anything else.
+- A Claude Code session isolated in a worktree refuses most Bash calls that source a file: it refused the prefix followed by `git`, `uv` or inline helpers such as `rv_port` and `rv_n`, and `playwright-cli eval` (even with `--help`), and let only a few through, so treat the prefix as unavailable there. Script calls need no prefix, so the quick tier, which uses only script calls, runs in an isolated session; the full tier uses inline helpers throughout and runs from a session that is not isolated in a worktree. In either, run `git` on a line of its own ([setup.md](setup.md), step 2), and read a page value with `playwright-cli --raw run-code "async page => page.evaluate(() => ...)"`, which works where `eval` is refused.
+- Inside a script that changes folder, write worktree paths from the variable, as `$RV_WT/...` in double quotes: a relative path run from another folder reads another checkout at another commit, with no error.
+- zsh: a variable named `path` or `status` breaks the shell, since zsh reserves both; an unquoted variable that holds a command does not split into words; `$t:src/...` reads `:s` as a modifier, so write `${t}:src/...` inside double quotes; `ls` is aliased to eza, so use `/bin/ls`; `$?` after a pipe is the last command's (`${pipestatus[1]}` in zsh, `${PIPESTATUS[0]}` in bash).
+- In an interactive zsh, `cd` may be a zoxide function that rejects `cd -P --`. Code that runs inside the caller's shell, such as `rv.sh`, uses `builtin cd`; a script that `bash` runs gets the plain builtin.
+- macOS `date` has no `%N`. For sub-second times use `zmodload zsh/datetime` and `$EPOCHREALTIME`. Turn a stamp into seconds with `date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "<stamp>" +%s`.
+- Redirect order matters: `docker logs <c> > file 2>&1` keeps both streams in the file, while `2>&1 > file` sends the log to the terminal. In `sed` replacements escape `&`, which stands for the match.
+- A `grep -c` pattern that ends in `$` anchors to the end of the line, so a literal that ends in `$` counts 0 on a log that holds it. Count literals with `grep -cF` (`rv_count` does).
+- `uv run` warns that the inherited `VIRTUAL_ENV` does not match the worktree's; it uses the worktree's `.venv`, so the warning is harmless.
+
+## Waiting and background work
+
+- A capped loop with `sleep` inside runs in the foreground, in the main session and in subagents; a bare `sleep` as the whole command can be refused. Keep one Bash call under 10 minutes and set the call's timeout above the loop's cap (600000 ms at most). A call that outlives its timeout moves to the background, and its output arrives later.
+- Give each wait a wall-clock cap so it cannot overrun its call, and stop it early when the container stops. `rv_wait` and `rv_wait_exit` do both; for anything else:
+
+  ```bash
+  end=$(($(date -u +%s) + 540)); while [ "$(date -u +%s)" -lt "$end" ]; do rv_has "$(rv_n <name>)" '<text>' && break; sleep 10; done
+  ```
+
+- `docker logs` keeps every earlier boot of a container, so after `docker start` or `docker restart` a plain wait matches the last boot's line at once. Start with `rv_start <c>`, which saves the time first, and wait with `rv_wait <c> '<text>' <cap> "$(rv_since <c>)"`. Docker stamps lines with the Colima VM's clock; if `date -u` and `docker run --rm --entrypoint date "$RV_IMAGE" -u` differ, take the time from the VM.
+- `run_in_background` notifies a subagent only while it is mid-turn, and a background poller that writes to a file shows nothing in its task output until it ends.
+- Subagents cannot call AskUserQuestion; they return NEEDS_USER and the main session asks.
+
+## Docker and Colima
+
+- Colima mounts only `$HOME`, so Docker cannot see `/private/tmp`, where agents' scratchpads live. Everything a container reads sits under the run folder, the worktree or a named volume, and Houndarr databases live only in named volumes read through `rv_q`, `rv_vq` and `rv_snap`. The `/tmp/houndarr-e2e-data` bind of `just e2e-up` lands inside the VM, and `just e2e-down` clears it; leave its `DATA_DIR` at the default, since an override makes `e2e-down` keep the data.
+- Colima publishes container ports on every host interface, so a native process reaches a published container at `http://$RV_LAN_IP:<port>`. The SSRF guard refuses loopback, link-local and unspecified addresses and `localhost`, so native runs use the LAN IP, and containers reach their mock by its alias on the scenario's network.
+- curl and Python use `rv_url` (127.0.0.1): curl tries `::1` first for `localhost`, and Colima listens on IPv4.
+- A request through a published port reaches the container from its network's gateway address. So every client of one container (curl, playwright-cli, Python Playwright, Chrome) shares that container's per-IP login limit (`_LOGIN_MAX_ATTEMPTS` per `_LOGIN_WINDOW_SECONDS` in `auth/rate_limit.py`), and a `HOUNDARR_TRUSTED_PROXIES` range that covers the network also trusts direct-port clients. Trust the proxy container's own address.
+- The app logs to stderr (`log_redaction.py` sends its handler to `ext://sys.stderr`), so `docker logs <c> | grep` sees none of its lines. Always add `2>&1`, as `rv_has`, `rv_count` and `rv_wait` do.
+- Mocks run from `RV_IMAGE` with `--entrypoint python` and inherit its healthcheck on 8877, so `docker ps` shows them `(unhealthy)`. Cosmetic.
+- The image declares `VOLUME /data` and the linuxserver *arr images declare `/config`, so a container with no named volume there gets an anonymous one, which a plain `docker rm` leaves behind among the host's other anonymous volumes. `rv_cleanup --do` removes containers with `docker rm -f -v`; `-v` removes anonymous volumes only.
+- `docker volume create` on an existing name succeeds silently and reuses the volume. `rv_vol` refuses an existing name, so a rerun "on a fresh volume" needs a new name.
+- `docker image inspect <image> --format '{{.Config.User}}'` fails with `map has no entry for key "User"` when the user is empty. Read `docker image inspect <image> | jq '.[0].Config'`.
+- While a container is `restarting`, `RestartCount` already counts the pending start. Read `rv_exit` a few seconds apart before judging a restart loop.
+- Stop Houndarr with `docker stop -t 30` so its shutdown lines get written, then save the log again with `rv_logs`, so the saved file holds them.
+- Traefik v3.3's Docker provider was refused by this Docker engine (29.x) while planning 1.14.0, and v3.6 worked. proxy-helm runs `RV_TRAEFIK_IMAGE` (`traefik:v3.6` in `run.env.example`); check another tag against this engine before setting it.
+
+## Native runs
+
+- The native server exits 3 before serving when `src/houndarr/static/css/app.built.css` is missing. The file is gitignored and absent from a new worktree; a pytest run leaves an 18-byte stub there, which lets the server start without the real styles. Copy the real bundle out of the image, which leaves `git status` clean: `docker run --rm --entrypoint cat "$RV_IMAGE" /app/src/houndarr/static/css/app.built.css > "$RV_WT/src/houndarr/static/css/app.built.css"`.
+- Run the server with `run_in_background` and end the command with an explicit exit, so the notification carries Python's code:
+
+  ```bash
+  "$RV_WT/.venv/bin/python" -m houndarr --data-dir "$RV_HOME/native-<label>" --host 127.0.0.1 --port "$(rv_port <offset>)" > "$RV_ART/logs/<label>.log" 2>&1; rc=$?; echo "python exit code: $rc at $(rv_now)"; exit $rc
+  ```
+
+- A terminal Ctrl-C reaches the whole process group, so with `--dev` signal both the reloader and the worker PID. `kill -0` succeeds on a zombie, and with `--dev` the exited worker stays defunct until the reloader exits; check `ps -o stat= -p <pid>`. Record every PID in the State block; cleanup ends them with `kill -INT`.
+
+## SQLite and the database helpers
+
+- `rv_q` and `rv_x` run as root through `docker exec` and are safe while the app runs (WAL). `rv_vq`, `rv_vx`, `rv_snap`, `rv_vsh`, `rv_keys` and `rv_dry` start a helper container on a stopped volume; never point them at a volume a running container uses. Files they leave owned by root are fixed by the entrypoint's `chown -R` at the next start.
+- `rv_vq` and `rv_snap` open the database normally with `query_only`, and that close folds a leftover WAL into the database and deletes `-wal` and `-shm`. `rv_keys` opens it with `mode=ro`, which can create `-shm` and an empty `-wal` and leave them. To see what the app itself left at exit, list the volume right after `docker stop`, before any helper opens it: `rv_vsh "$(rv_n <volume>)" 'ls -la /data'`.
+- `rv_dry` does more than load the key and migrate: it writes a master key when none exists, runs the schema setup and the boot purge (off through `HOUNDARR_LOG_RETENTION_DAYS=0`), so on a lived-in volume its database effects equal a boot's.
+- A settings query must name its keys (`WHERE key IN (...)`); `rvdb.py` refuses one that does not, since that table stores secrets. `rv_q <c> "PRAGMA foreign_keys"` reports the helper's own connection, never the app's.
+- Leave `encrypted_api_key` out of row comparisons: every save writes a new Fernet token for the same key. Running cycles also move offsets and snapshot columns, so compare only the columns a check is about.
+- A message with a newline breaks jq; select `replace(message, char(10), '\n')`, as `rv_newest` and `rv_rows` do.
+- In SQLite, `UPDATE t SET c = f(c), c = g(c)` keeps only the rightmost assignment. Nest the calls instead: `SET c = g(f(c))`.
+- A restored fixture keeps the admin password of the run that built it. Its manifest records that password's hash as `admin_password_sha256`, and `fixture-restore.sh` warns when this run's `RV_PASS` hashes differently; logins on the restored volume then fail. Keep `RV_PASS` the same across runs, or rebuild the fixture with this run's `run.env` (`REBUILD=1`).
+
+## Houndarr behaviour that trips checks
+
+The constants below are in `src/houndarr/engine/supervisor.py`; read their values at the commit under test.
+
+- Every instance start (a boot, an add, an Enable toggle) runs an immediate "prime" snapshot refresh, so wanted-list reads and refresh warnings come within a second or two. The refresh after `_SNAPSHOT_INITIAL_DELAY_SECS` is a second one; then one runs every `_SNAPSHOT_REFRESH_INTERVAL_SECS`.
+- First cycles start `_STARTUP_GRACE_SECS` after boot plus `_STARTUP_STAGGER_SECS` per instance index (at 4f2098c, 10 s plus 30 s each, so index 3 waits 100 s). An outage retries every `_CONNECT_RETRY_SECS`.
+- Any Edit save resets the missing and cutoff page offsets to 1 (`services/instance_submit.py`). An edit applies only after the loop's current sleep, and it neither restarts the loop nor runs a prime refresh; toggling Enabled does both.
+- The skip-log throttle lives in memory, so after a restart each skipped item is logged once more. Count rows by reason, not raw totals.
+- Edit dialogs open with Save disabled until Test Connection passes, on old releases and new, and a failed test turns Save off again.
+- An old release's What's-new modal is injected after the page loads and makes the page inert. Check for an open `dialog` right before each click and dismiss it with `"Got it"`. The modal opens only when the stored last-seen version is below the running one.
+- When a Delete click does not land, `#confirm-dialog` still holds its default factory-reset text. Check the panel's text before clicking `#confirm-go`.
+- Houndarr writes no access log outside `--dev` (`__main__.py` passes `access_log=dev` to uvicorn). Take HTTP statuses from curl's `%{http_code}`, an `htmx:afterRequest` recorder, `page.waitForResponse` or the browser's network reads.
+- A rejected API key writes an error row on every failing cycle, while an outage writes one `"Could not reach "` row per outage.
+
+## Mocks and faults
+
+- `rv_mock` serves all six apps under `http://<alias>:9100/<app>` (`sonarr`, `radarr`, `lidarr`, `readarr`, `whisparr_v2`, `whisparr_v3`) and accepts any API key. Each mock keeps its own command ledger, page log, tags, queue and faults; `POST /__reset__/<app>` clears one app, and a restart clears everything.
+- The plain mock cannot answer 401 or 302, fail on demand with a 5xx, add latency, return a non-JSON queue status, fail `/episode` or report a different sort key; `rv_faults` adds those through `/__rules__`. Neither completes a search or serves unmonitored records.
+- Each searched id gets its own command, so a cycle with batch size N shows as the last N commands of `/__commands__/<app>`. The id field differs by app (`episodeIds`, `movieIds`, `albumIds`, `bookIds`); `rv_overlap` handles all four.
+- Two scenarios on one mock mix their command ledgers, so each scenario starts its own. Where one is shared anyway, attribute commands by client with `rv_cmds_by_client <mock> <since>`.
+- `rv_mcall` goes through `docker exec`, so it works while the mock is disconnected from its network.
+- A check on items a random cycle rarely reaches passes whether or not the feature works. Make the condition cover every item the pass can reach (tag every item with `rv_tag_all`), then prove the control: after `rv_tag_clear` the next Run now sends commands.
+- The mock's seeded release dates rise with id, so a date-order check on a plain mock passes whether or not Houndarr sorts. Start the mock with `--shuffle-dates` for an order check, as engine does.
+- The upgrade-coverage probe (`tests/mock_arr/probe_upgrade_coverage.py`) seeds its mock but not the engine's random order (`random.shuffle` in `engine/search_loop.py`), so its random-order figures vary run to run: 132 to 139 of 150 across runs on main. Judge Sonarr random by quick.md's floor (128 of 150), never against an earlier run's figure, and rerun it with `probe.sh upgrade`, which keeps each sample's log.
+
+## Browser tools: which for what
+
+- Claude in Chrome does the walk a person would do (dashboard cards, dialogs, Logs, Admin) and the console and network reads, without screenshots or GIFs. Take the `chrome` lock right before each walk and release it right after.
+- playwright-cli makes the repeatable assertions and the visual record, with one named session per server.
+- Python Playwright (the repo's `e2e` group) handles two tabs, toasts and dialog races, and anything timed or longer than about 25 s.
+
+Every browser opens a server at `rv_bhost <label> <offset>`, its own host name: cookies ignore ports, so two servers on plain `localhost` log each other out.
+
+## Claude in Chrome
+
+- Load the Chrome skill the session lists first, then every tool in one ToolSearch call: `select:mcp__claude-in-chrome__tabs_context_mcp,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__tabs_close_mcp,mcp__claude-in-chrome__navigate,mcp__claude-in-chrome__computer,mcp__claude-in-chrome__read_page,mcp__claude-in-chrome__find,mcp__claude-in-chrome__form_input,mcp__claude-in-chrome__javascript_tool,mcp__claude-in-chrome__read_console_messages,mcp__claude-in-chrome__read_network_requests`. Call `tabs_context_mcp` first and work only in tabs you open with `tabs_create_mcp`.
+- This is the user's real Chrome. Never use plain `localhost`: Houndarr sets `houndarr_session` and `houndarr_csrf` with path `/` and no domain, so a login there replaces the user's own session on any `localhost` port, such as 8877. Never type real credentials. Log out in the app before closing a tab, since the session cookie stays in the user's Chrome.
+- Never trigger a native `alert`, `confirm` or `prompt`: it freezes the extension until the user dismisses it. Three buttons carry `hx-confirm`: Delete instance, and Regenerate and Revoke API key. On the Settings page `settings.js` swaps htmx's native `confirm()` for the in-page `#confirm-dialog`; before clicking one of those buttons, check with `javascript_tool` that `document.getElementById('confirm-dialog')` exists, or drive the click with playwright-cli, which can `dialog-accept`. The confirm panel animates in over 220 ms, so wait before clicking `#confirm-go`. The What's-new and instance dialogs are native `<dialog>` elements; the extension keeps working while one is open, and the page behind it is inert.
+- Screenshots failed with `Error capturing screenshot: Detached while handling command.`, at the first screenshot after `navigate` or at every one after the first, and a `gif_creator` recording captured 0 frames. The cause is unknown. Work without screenshots or GIFs; playwright-cli carries the visual record. Without them more than 300 calls across five scenarios worked, and the only other `Detached` came from a `javascript_tool` call made right after a click that navigates; wait for the new page first.
+- Tools that worked: `tabs_context_mcp`, `tabs_create_mcp`, `navigate`, `read_page`, `find`, `form_input`, `computer` clicks, typing and waits by ref, `javascript_tool`, `read_console_messages`, `read_network_requests`, `tabs_close_mcp`. `browser_batch` works and stops at the first failing item.
+- `get_page_text` returns only the first `<article>`; read every card with `javascript_tool`.
+- A result that holds a query string or a property named like a key comes back as `[BLOCKED: ...]`. Return neutral names and booleans, and split query strings yourself.
+- Console and network reads record only from their first call, so make one before the actions you want to see.
+- `createIfEmpty` opens an empty tab in a new group, and closing that tab while it was selected dropped the group and stranded the agent's own tab. Open your own tab before closing anything.
+- A password manager's overlay made a click by ref fail with `Cannot access a chrome-extension:// URL of different extension`; a `javascript_tool` `.click()` worked. Another extension's autofill throws `NotFoundError ... insertBefore` into the page console, so filter console reads by source.
+- `form_input` sets a field in one input event while `computer` typing sends one per key, and the instance dialog reacts differently to the two; type where key handling is what the check is about.
+- A `navigate` batched right after a sign-in click interrupted the login. Wait for the page after sign-in first.
+- If the extension is not connected, a site permission prompt appears, or two or three attempts fail, stop and return NEEDS_USER.
+
+## playwright-cli
+
+- It writes `.playwright-cli/` into the current folder, and the prefix leaves the shell in `RV_WT`, so run it from the agent's scratch folder with a session name of its own:
+
+  ```bash
+  cd "$RV_PW" && playwright-cli -s="$RV_SESSION-<label>" open "$(rv_bhost <label> <offset>)"
+  ```
+
+- `playwright-cli list` shows other agents' sessions. A helper script that opens a session closes it before it exits. Close each session you opened yourself, by name and from `$RV_PW`: `(cd "$RV_PW" && playwright-cli -s="$RV_SESSION-<label>" close)`; never `close-all`.
+- `run-code --filename=<file>` takes one `async page => { ... }` expression, and playwright-cli 0.1.17 wraps the file in parentheses before it evaluates it. So the caller passes parameters by prepending one line, `P = <JSON from jq>,` (an assignment and a comma; a `const` line is a syntax error inside the parentheses), built with `jq`, never with `sed`:
+
+  ```bash
+  { jq -rn --arg sel '<selector>' '"P = " + ({selector: $sel} | tojson) + ","'; cat "$RV_BIN/<file>.js"; } > "$RV_PW/<file>.js"
+  ```
+
+- Keep each `run-code` under about 25 s, add no `page.on` listener, and expect no `URL` global. `--raw` prints a returned string JSON-quoted and a returned object as plain JSON; read either with `jq 'if type == "string" then fromjson else . end'`.
+- `screenshot` captures the viewport only. For a full page use `run-code` with `page.screenshot({ path: '<abs>', fullPage: true })`, and for one card `page.locator('article', { hasText: '<text>' }).first().screenshot({ path: '<abs>' })`, with absolute paths under `$RV_ART/shots/`.
+- Compare labels styled in uppercase through `textContent`; `innerText` returns the transformed text.
+- The snapshot YAML missed an open modal's content; read `document.querySelectorAll('dialog')` through `run-code` and `page.evaluate` (`eval` is refused in an isolated session).
+- `requests --static` restarts at each `goto` or full load, and `console` at each full load. Read both before navigating.
+- A `run-code` whose `waitForResponse` timed out left its click running in the background, and its fallback later logged the session out. Give the click its own timeout, shorter than the response wait.
+- A toast fades in over 240 ms (`toast-in` in `static/css/app.css`); screenshot it at least 300 ms after `#toast` turns visible.
+
+## Python Playwright
+
+- Run scripts from `RV_WT` with the locked e2e group: `uv run --frozen --group e2e python "$RV_BIN/<script>.py" <args>`. Headless Chromium ran from the existing cache with no download. The `run.env` keys reach the script because `rv.sh` loads them with `set -a`.
+- Call `wait_for_load_state('networkidle')` before inspecting. The webapp-testing skill's `with_server.py` is for native servers; the containers are already running, so run the scripts directly.
+- Polling the database through `docker exec` takes about 0.1 s a query, fast enough to act about a second after a cycle's first searched row.
+- Full-page screenshots draw the fixed nav bar over the content. PIL is not in the e2e group; crop with macOS `sips --cropToHeightWidth`.
+
+## Helm, kind and Trivy
+
+- `helm` must be on PATH, or `test_chart_passes_strict_lint` skips, and a skip is no pass. Helm 4 accepts `helm install --dry-run=client` with no kube context, so the chart's NOTES render offline.
+- `yq` prints `[]` for documents that do not match, so prove absence with a count: `yq ea '[select(.kind == "Ingress")] | length'`.
+- kind's default node image, about 1 GB, may already be local without a tag. Compare `strings "$(command -v kind)" | grep -o 'kindest/node:v[0-9.]*@sha256:[0-9a-f]*' | head -1` with `docker images --digests | grep kindest` before asking the user about a pull; with the image local, `kind create cluster` took 7 s.
+- Check offset 0 with `lsof -nP -iTCP:"$(rv_port 0)" -sTCP:LISTEN` before a kind port-forward, and record the forward's PID in the State block. proxy-helm creates the cluster with its own kubeconfig file, so cleanup deletes it with the same file, before setup's cleanup removes `tmp/`: `kind delete cluster --name "$(rv_n kind)" --kubeconfig "$RV_TMP/kind-kubeconfig"`. Without `--kubeconfig`, kind works on the user's `~/.kube/config`.
+- Trivy downloads a new vulnerability database on the first scan once the local one is past its NextUpdate; the whole scan took about 10 s in 1.14.0. Use CI's flags: `trivy image --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "$RV_IMAGE"`.
+
+## Debug-level logs
+
+- At `HOUNDARR_LOG_LEVEL=debug` the container log can repeat the values Houndarr writes to its database. Treat every debug-level log as sensitive: count its lines with `grep -c` straight from `docker logs <c> 2>&1` (`debug-values-count.sh` prints counts only), and never print, save or attach one. `rv_logs` refuses a container at debug level.
+- They grow fast: 6 to 8 MB in about half an hour in 1.14.0. Read them only through counts; a `tail` prints lines too.
+- Run any container that talks to a real *arr at the default level.
+
+## Security smoke script
+
+- `scripts/security_smoke_test.sh` keeps its state in four fixed files, `/tmp/houndarr_smoke_cookies`, `/tmp/houndarr_smoke_login_body`, `/tmp/houndarr_smoke_rl_cookies` and `/tmp/houndarr_smoke_rl2_cookies`, so two runs at once corrupt each other. Take the `smoke-script` lock; then, in a Bash call of its own, check that `pgrep -fl 'security_smoke_tes[t].sh'` prints nothing (the bracket keeps the pattern from matching a command line that only quotes it, such as a shell running the check); run the script; release the lock. Delete those files by name only when no other session reported running the script.
+- Each run trips the per-IP login limit of the server it targets for 60 s. Wait 60 s between two runs against one server and before the next login there.
+
+## GitHub writes
+
+- The push guard (hook 4) treats any Bash command that has `git` and later `push` in it as a push, and refuses it unless the whole command is one plain `git push` line, so an issue body or commit message that mentions both is refused. Write the text to a file with the Write tool and pass the file: `gh issue create -R av1155/houndarr --title "<title>" --label "type: <type>" --label "priority: <priority>" --body-file <file>`.

@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Helm chart refuses an `env.urlBase` Houndarr would refuse at start, such as `/api`, with Houndarr's error instead of a pod that restarts in a loop. (#956)
 - Chronological search no longer searches the same first items every cycle when `Cooldown (days)` or `Cutoff Cooldown` is 0 or runs out first. (#954)
 - The dashboard calls an instance offline only when Houndarr cannot reach it; an \*arr error or an unreadable API key reads as needing attention. (#959)
+- A wanted read the \*arr refuses or garbles logs `snapshot refresh failed` or `reconcile fetch failed` once at WARNING, not an ERROR every 10 minutes. (#960)
 
 ### Security
 

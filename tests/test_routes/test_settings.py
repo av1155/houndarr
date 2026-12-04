@@ -10,6 +10,7 @@ from httpx import Response
 
 from houndarr.clients._wire_models import SystemStatus
 from houndarr.clients.base import ArrClient
+from houndarr.engine import search_loop
 from houndarr.services import instance_submit
 from tests.conftest import csrf_headers
 
@@ -483,6 +484,19 @@ def test_delete_instance_gone_from_settings(app: TestClient) -> None:
     resp = app.get("/settings")
     assert resp.status_code == 200
     assert b"No instances configured" in resp.content
+
+
+def test_delete_instance_forgets_its_chronological_walk(app: TestClient) -> None:
+    """A later instance that reuses the id must not skip what the deleted one searched."""
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    for instance_id in (1, 2):
+        walk = search_loop._ChronologicalWalk(_VALID_FORM["url"], 1, 10, {101})
+        search_loop._chronological_walks[(instance_id, "missing")] = walk
+
+    app.delete("/settings/instances/1", headers=csrf_headers(app))
+
+    assert list(search_loop._chronological_walks) == [(2, "missing")]
 
 
 def test_delete_nonexistent_returns_200(app: TestClient) -> None:

@@ -37,7 +37,14 @@ from houndarr.services.instances import (
     update_instance,
 )
 
-from .conftest import _COMMAND_RESP, _EPISODE_RECORD, MASTER_KEY, SONARR_URL, stored_offsets
+from .conftest import (
+    _COMMAND_RESP,
+    _EPISODE_RECORD,
+    MASTER_KEY,
+    SONARR_URL,
+    get_log_rows,
+    stored_offsets,
+)
 
 _SERIES_COUNT = 10
 _DEFAULTS = {
@@ -219,12 +226,12 @@ def _before_write(
     original = search_loop._persist_offset_with_typed_wrap
     pending = True
 
-    async def persist(*args: Any, **kwargs: Any) -> None:
+    async def persist(*args: Any, **kwargs: Any) -> bool:
         nonlocal pending
         if pending and (column is None or _written_column(args, kwargs) == column):
             pending = False
             await action()
-        await original(*args, **kwargs)
+        return await original(*args, **kwargs)
 
     monkeypatch.setattr(search_loop, "_persist_offset_with_typed_wrap", persist)
 
@@ -450,3 +457,53 @@ async def test_a_row_deleted_during_a_cycle_ends_it_quietly(
 
     assert await get_instance(instance.core.id, master_key=MASTER_KEY) is None
     assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+# ---------------------------------------------------------------------------
+# Chronological walk (#954): a save or reset puts page 1 back and starts the list over
+# ---------------------------------------------------------------------------
+
+
+def _ten_record_page(request: httpx.Request) -> httpx.Response:
+    page = int(request.url.params["page"])
+    records = [{**_EPISODE_RECORD, "id": 101 + i} for i in range(10)] if page == 1 else []
+    return httpx.Response(
+        200, json={"page": page, "pageSize": 10, "totalRecords": 10, "records": records}
+    )
+
+
+async def _searched_by(instance_id: int) -> list[int]:
+    """Run one cycle from the stored row and return the missing items it searched."""
+    before = await _searched_ids()
+    await run_instance_search(await _snapshot(instance_id), MASTER_KEY)
+    return (await _searched_ids())[len(before) :]
+
+
+async def _searched_ids() -> list[int]:
+    return [row["item_id"] for row in await get_log_rows() if row["action"] == "searched"]
+
+
+@respx.mock
+async def test_an_edit_save_starts_a_walk_on_page_1_over(db: None) -> None:
+    """Cooldown 0, walk still on page 1: the save writes page 1 back and the list starts over."""
+    respx.get(f"{SONARR_URL}/api/v3/wanted/missing").mock(side_effect=_ten_record_page)
+    respx.post(f"{SONARR_URL}/api/v3/command").mock(
+        return_value=httpx.Response(201, json=_COMMAND_RESP),
+    )
+    instance = await _instance()
+    await _save(instance.core.id, cooldown_days=0, cutoff_enabled=False, upgrade_enabled=False)
+
+    assert [await _searched_by(instance.core.id) for _ in range(2)] == [[101], [102]]
+    await _save(instance.core.id)
+
+    assert await _searched_by(instance.core.id) == [101]
+
+
+async def test_a_reset_forgets_every_walk(db: None) -> None:
+    instance = await _instance()
+    walk = search_loop._ChronologicalWalk(SONARR_URL, 1, 10, {101})
+    search_loop._chronological_walks[(instance.core.id, "missing")] = walk
+
+    await _reset()
+
+    assert search_loop._chronological_walks == {}

@@ -2,15 +2,28 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
 import respx
 
+from houndarr.engine import search_loop
+from houndarr.engine.adapters import get_adapter
 from houndarr.engine.search_loop import run_instance_search
+from houndarr.errors import EngineError
 from houndarr.services.cooldown import record_search
-from houndarr.services.instances import InstanceType, get_instance
+from houndarr.services.instances import (
+    Instance,
+    InstanceType,
+    SearchOrder,
+    SonarrSearchMode,
+    get_instance,
+)
+from tests.mock_arr.server import SeedConfig, create_app
 
 from .conftest import (
     _COMMAND_RESP,
@@ -18,7 +31,9 @@ from .conftest import (
     _MOVIE_RECORD,
     MASTER_KEY,
     SONARR_URL,
+    get_log_rows,
     make_instance,
+    stored_offsets,
     sync_instance_row,
 )
 
@@ -372,3 +387,368 @@ async def test_no_wrap_when_start_page_is_one(
     assert count == 0
     # Only one fetch: page 1 empty, no wrap attempted
     assert len(route.calls) == 1
+
+
+# ---------------------------------------------------------------------------
+# Chronological walk across cycles when cooldowns mark nothing (#954)
+# ---------------------------------------------------------------------------
+
+
+def _episodes(count: int, first_id: int = 101) -> list[dict[str, Any]]:
+    return [_make_episode(first_id + i) for i in range(count)]
+
+
+def _serve_pages(
+    records: list[dict[str, Any]], *, fail_pages: set[int] | None = None
+) -> Callable[[httpx.Request], httpx.Response]:
+    """Answer a wanted-list read with the slice its ``page`` and ``pageSize`` ask for.
+
+    A page in *fail_pages* answers 503 once.
+    """
+    failing = set(fail_pages or ())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params["page"])
+        size = int(request.url.params["pageSize"])
+        if page in failing:
+            failing.discard(page)
+            return httpx.Response(503)
+        chunk = records[(page - 1) * size : page * size]
+        body = {"page": page, "pageSize": size, "totalRecords": len(records), "records": chunk}
+        return httpx.Response(200, json=body)
+
+    return handler
+
+
+def _mock_sonarr(
+    records: list[dict[str, Any]],
+    *,
+    kind: str = "missing",
+    base_url: str = SONARR_URL,
+    fail_pages: set[int] | None = None,
+) -> None:
+    other = "cutoff" if kind == "missing" else "missing"
+    respx.get(f"{base_url}/api/v3/wanted/{kind}").mock(
+        side_effect=_serve_pages(records, fail_pages=fail_pages)
+    )
+    respx.get(f"{base_url}/api/v3/wanted/{other}").mock(
+        return_value=httpx.Response(200, json=_EMPTY_PAGE)
+    )
+    respx.post(f"{base_url}/api/v3/command").mock(
+        return_value=httpx.Response(201, json=_COMMAND_RESP)
+    )
+
+
+async def _searched_ids(kind: str) -> list[int]:
+    return [
+        row["item_id"]
+        for row in await get_log_rows()
+        if row["action"] == "searched" and row["search_kind"] == kind
+    ]
+
+
+async def _run(instance: Instance, kind: str = "missing") -> list[int]:
+    """Run one cycle as *instance* reads; return the ids it searched."""
+    before = await _searched_ids(kind)
+    await run_instance_search(instance, MASTER_KEY)
+    return (await _searched_ids(kind))[len(before) :]
+
+
+async def _cycle(instance: Instance, kind: str = "missing") -> tuple[list[int], int]:
+    """Run one cycle from the offsets stored now; return its searched ids and the offset after."""
+    stored = await stored_offsets(instance.core.id)
+    schedule = replace(
+        instance.schedule,
+        missing_page_offset=stored["missing_page_offset"],
+        cutoff_page_offset=stored["cutoff_page_offset"],
+    )
+    searched = await _run(replace(instance, schedule=schedule), kind)
+    return searched, (await stored_offsets(instance.core.id))[f"{kind}_page_offset"]
+
+
+async def _cycles(instance: Instance, count: int, kind: str = "missing") -> list[list[int]]:
+    return [(await _cycle(instance, kind))[0] for _ in range(count)]
+
+
+async def _walk_instance(**overrides: Any) -> Instance:
+    instance = _sonarr_instance(**{"cooldown_days": 0, **overrides})
+    await sync_instance_row(instance)
+    return instance
+
+
+def _chunks(ids: list[int], size: int, count: int) -> list[list[int]]:
+    """Return *count* consecutive chunks of *ids*, wrapping at the end of the list."""
+    return [[ids[(n * size + i) % len(ids)] for i in range(size)] for n in range(count)]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_missing_walk_continues_mid_page_at_cooldown_zero(
+    seeded_instances: None,
+) -> None:
+    """Cooldown 0: each cycle searches the next items, the offset follows, the wrap starts over."""
+    records = _episodes(25)
+    _mock_sonarr(records)
+    instance = await _walk_instance()
+
+    results = [await _cycle(instance) for _ in range(14)]
+
+    ids = [r["id"] for r in records]
+    assert [searched for searched, _ in results] == _chunks(ids, 2, 14)
+    assert [offset for _, offset in results] == [1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 1, 1]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_cutoff_walk_continues_mid_page_at_cutoff_cooldown_zero(
+    seeded_instances: None,
+) -> None:
+    """Cutoff Cooldown 0 shares the walk rule: no cutoff item twice before the list runs out."""
+    records = _episodes(10, first_id=301)
+    _mock_sonarr(records, kind="cutoff")
+    instance = await _walk_instance(
+        missing_enabled=False,
+        cutoff_enabled=True,
+        cutoff_batch_size=2,
+        cutoff_cooldown_days=0,
+        cutoff_hourly_cap=0,
+    )
+
+    results = [await _cycle(instance, "cutoff") for _ in range(5)]
+
+    assert [searched for searched, _ in results] == _chunks([r["id"] for r in records], 2, 5)
+    assert [offset for _, offset in results] == [1, 1, 1, 2, 3]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_walk_moves_on_when_the_cooldown_ends_before_the_page_does(
+    seeded_instances: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cooldown 1 with a cycle every 8 hours: the first items come off cooldown mid-page."""
+    records = _episodes(25)
+    _mock_sonarr(records)
+    instance = await _walk_instance(cooldown_days=1)
+    now = [datetime(2026, 1, 1, tzinfo=UTC)]
+    monkeypatch.setattr("houndarr.repositories.cooldowns._now_utc", lambda: now[0])
+
+    searched: list[list[int]] = []
+    for _ in range(6):
+        searched.append((await _cycle(instance))[0])
+        now[0] += timedelta(hours=8)
+
+    assert searched == _chunks([r["id"] for r in records], 2, 6)
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_walk_leaves_a_long_cooldown_cycle_as_it_was(
+    seeded_instances: None,
+) -> None:
+    """Cooldown 7: the page is re-read from the top and the same cooldown rows are written."""
+    _mock_sonarr(_episodes(25))
+    instance = await _walk_instance(cooldown_days=7)
+
+    assert await _cycles(instance, 3) == [[101, 102], [103, 104], [105, 106]]
+
+    rows = await get_log_rows()
+    skipped = [(r["item_id"], r["reason"]) for r in rows if r["action"] == "skipped"]
+    assert skipped == [(i, "on cooldown (7d)") for i in (101, 102, 103, 104)]
+    assert (await stored_offsets(1))["missing_page_offset"] == 1
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_cycle_from_an_old_offset_leaves_the_newer_walk(
+    seeded_instances: None,
+) -> None:
+    """A cycle queued behind another runs from the offset it read before; the walk keeps going."""
+    _mock_sonarr(_episodes(25))
+    instance = await _walk_instance()
+    await _cycles(instance, 6)
+
+    stale = replace(instance, schedule=replace(instance.schedule, missing_page_offset=1))
+    assert await _run(stale) == [101, 102]
+    assert (await stored_offsets(1))["missing_page_offset"] == 2
+
+    assert await _cycle(instance) == ([113, 114], 2)
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_failed_page_read_keeps_the_walk(
+    seeded_instances: None,
+) -> None:
+    """A pass that fails mid-walk stores nothing, so the next cycle picks up the held walk."""
+    _mock_sonarr(_episodes(25), fail_pages={4})
+    instance = await _walk_instance()
+    await _cycles(instance, 12)
+
+    with pytest.raises(EngineError):
+        await run_instance_search(
+            replace(instance, schedule=replace(instance.schedule, missing_page_offset=3)),
+            MASTER_KEY,
+        )
+
+    assert await _cycle(instance) == ([125, 101], 1)
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_walk_carries_a_batch_across_a_page_boundary(
+    seeded_instances: None,
+) -> None:
+    """Batch 13 reads pages of 50, so a cycle runs off the end of a page into the next."""
+    records = _episodes(60)
+    _mock_sonarr(records)
+    instance = await _walk_instance(batch_size=13)
+
+    results = [await _cycle(instance) for _ in range(5)]
+
+    assert [searched for searched, _ in results] == _chunks([r["id"] for r in records], 13, 5)
+    assert [offset for _, offset in results] == [1, 1, 1, 2, 1]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_new_page_size_starts_the_page_over(
+    seeded_instances: None,
+) -> None:
+    """A batch change moves page boundaries, so the walk held for the old ones is dropped."""
+    _mock_sonarr(_episodes(25))
+    instance = await _walk_instance()
+    await _cycles(instance, 2)
+
+    bigger = replace(instance, missing=replace(instance.missing, batch_size=3))
+    assert await _cycles(bigger, 1) == [[101, 102, 103]]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_walk_held_for_another_page_is_dropped(
+    seeded_instances: None,
+) -> None:
+    """The row's offset went back to page 1, so a walk held for page 2 no longer applies."""
+    _mock_sonarr(_episodes(25))
+    instance = await _walk_instance()
+    await _cycles(instance, 6)
+    await sync_instance_row(instance)
+
+    assert await _cycle(instance) == ([101, 102], 1)
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_walk_held_for_another_url_is_dropped(
+    seeded_instances: None,
+) -> None:
+    """Pointing the instance at another *arr starts that *arr's list from the top."""
+    other_url = "http://sonarr-two:8989"
+    _mock_sonarr(_episodes(25))
+    _mock_sonarr(_episodes(25), base_url=other_url)
+    instance = await _walk_instance()
+    await _cycles(instance, 2)
+
+    moved = replace(instance, core=replace(instance.core, url=other_url))
+    assert await _cycles(moved, 1) == [[101, 102]]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_season_spanning_two_pages_is_searched_once_per_lap(
+    seeded_instances: None,
+) -> None:
+    """Season context: a season met again on the next page is not searched again that lap."""
+    season_b = [_make_episode(110, series_id=56)]
+    season_c = [_make_episode(113 + i, series_id=57) for i in range(3)]
+    _mock_sonarr(_episodes(9) + season_b + _episodes(2, first_id=111) + season_c)
+    instance = await _walk_instance(
+        batch_size=1, sonarr_search_mode=SonarrSearchMode.season_context
+    )
+
+    searched = await _cycles(instance, 7)
+
+    # A pass that wraps has already met season A on page 2, so lap two starts with B.
+    a, b, c = [-55001], [-56001], [-57001]
+    assert searched == [a, b, c, b, a, c, b]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_random_order_holds_no_walk(
+    seeded_instances: None,
+) -> None:
+    _mock_sonarr(_episodes(25))
+    instance = await _walk_instance(search_order=SearchOrder.random)
+
+    await _cycles(instance, 3)
+
+    assert search_loop._chronological_walks == {}
+
+
+_MOCK = "http://mock-arr"
+_MOCK_SEED = SeedConfig(
+    seed=42, sonarr_series=200, sonarr_episodes_per_series=10, shuffle_dates=True
+)
+
+
+async def _mock_walk_order(instance: Instance, kind: str, page_size: int) -> list[int]:
+    """Read the whole list the way a pass does and return its ids in order."""
+    adapter = get_adapter(instance.core.type)
+    order: list[int] = []
+    async with adapter.make_client(instance) as client:
+        fetch = client.get_missing if kind == "missing" else client.get_cutoff_unmet
+        adapt = adapter.adapt_missing if kind == "missing" else adapter.adapt_cutoff
+        page = 1
+        while items := await fetch(page=page, page_size=page_size):
+            order.extend(adapt(item, instance).item_id for item in items)
+            page += 1
+    return order
+
+
+@pytest.mark.integration()
+@pytest.mark.asyncio()
+@respx.mock
+@pytest.mark.parametrize(
+    ("instance_id", "itype", "kind", "cycles"),
+    [
+        (1, InstanceType.sonarr, "missing", 52),
+        (1, InstanceType.sonarr, "cutoff", 22),
+        (2, InstanceType.radarr, "missing", 15),
+        (6, InstanceType.whisparr_v3, "missing", 15),
+    ],
+)
+async def test_walk_covers_every_mock_item_once_per_lap(
+    seeded_instances: None, instance_id: int, itype: InstanceType, kind: str, cycles: int
+) -> None:
+    """Batch 20 at cooldown 0 against the seeded mock: the list in order, then a new lap."""
+    respx.route(host="mock-arr").mock(side_effect=respx.ASGIHandler(create_app(_MOCK_SEED)))
+    missing = kind == "missing"
+    instance = make_instance(
+        instance_id=instance_id,
+        itype=itype,
+        url=f"{_MOCK}/{itype.value}",
+        missing_enabled=missing,
+        batch_size=20,
+        hourly_cap=0,
+        cooldown_days=0,
+        post_release_grace_hrs=0,
+        cutoff_enabled=not missing,
+        cutoff_batch_size=20,
+        cutoff_cooldown_days=0,
+        cutoff_hourly_cap=0,
+    )
+    await sync_instance_row(instance)
+    page_size = search_loop._missing_page_size(20) if missing else search_loop._cutoff_page_size(20)
+    order = await _mock_walk_order(instance, kind, page_size)
+
+    results = [await _cycle(instance, kind) for _ in range(cycles)]
+
+    assert len(set(order)) == len(order)
+    assert [searched for searched, _ in results] == _chunks(order, 20, cycles)
+    pages = -(-len(order) // page_size)
+    expected_offsets = [
+        pages + 1 if done % len(order) == 0 else done % len(order) // page_size + 1
+        for done in range(20, 20 * cycles + 1, 20)
+    ]
+    assert [offset for _, offset in results] == expected_offsets

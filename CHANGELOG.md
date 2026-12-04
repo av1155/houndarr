@@ -92,6 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A lone error row outside a search cycle, such as `Could not reach <url>`, opens on the Logs page with a `1 error` pill instead of collapsed as `system`. (#943)
 - The Helm chart refuses an `env.urlBase` Houndarr would refuse at start, such as `/api`, with Houndarr's error instead of a pod that restarts in a loop. (#956)
 - Chronological search no longer searches the same first items every cycle when `Cooldown (days)` or `Cutoff Cooldown` is 0 or runs out first. (#954)
+- The dashboard calls an instance offline only when Houndarr cannot reach it; an \*arr error or an unreadable API key reads as needing attention. (#959)
 
 ### Security
 

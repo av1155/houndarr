@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -1055,3 +1056,94 @@ def test_status_reconciled_invariant_holds(app: TestClient) -> None:
         f"invariant violated: gated={gated} unreleased={unreleased} "
         f"monitored={monitored} breakdown={bd}"
     )
+
+
+# Only a "Could not reach" outage is offline (#959)
+
+_WANTED_401 = (
+    "unhandled error in search cycle for 'My Sonarr': Client error '401 Unauthorized' "
+    "for url 'http://sonarr:8989/api/v3/wanted/missing?page=1&pageSize=10'"
+)
+_NOT_RECHECKED = (
+    "'My Sonarr' (http://sonarr:8989) is reachable again, but its last error has not "
+    "been rechecked yet: upgrade pool fetch failed: HTTP 401 from /api/v3/series"
+)
+
+
+@pytest.mark.parametrize(
+    ("message", "unreachable"),
+    [
+        pytest.param("Could not reach http://sonarr:8989", True, id="outage"),
+        pytest.param(
+            "Could not reach http://admin:[secure]@sonarr:8989", True, id="outage-masked-url"
+        ),
+        pytest.param(_WANTED_401, False, id="wanted-list-401"),
+        pytest.param(
+            "upgrade pool fetch failed: HTTP 401 from /api/v3/series", False, id="pool-401"
+        ),
+        pytest.param(supervisor_module.KEY_UNREADABLE_ERROR, False, id="unreadable-key"),
+        pytest.param(_NOT_RECHECKED, False, id="not-rechecked-carry"),
+    ],
+)
+def test_status_active_error_says_whether_the_instance_is_unreachable(
+    app: TestClient, message: str, unreachable: bool
+) -> None:
+    _login(app)
+    iid = _create_instance(app)
+    stamp = (datetime.now(UTC) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    asyncio.run(_seed_search_log([(iid, None, None, None, "error", None, None, message, stamp)]))
+
+    error = app.get("/api/status").json()["instances"][0]["active_error"]
+    page = app.get("/").text
+
+    assert error["unreachable"] is unreachable
+    inline = re.search(
+        r'<script id="dash-initial-status" type="application/json">(.*?)</script>', page, re.S
+    )
+    assert inline is not None
+    assert json.loads(inline.group(1))["instances"][0]["active_error"]["unreachable"] is (
+        unreachable
+    )
+
+
+def test_unreachable_prefix_matches_the_supervisor_outage_row() -> None:
+    """The repository keeps its own copy of the supervisor's private prefix."""
+    from houndarr.repositories.search_log import OUTAGE_PREFIX
+
+    assert OUTAGE_PREFIX == supervisor_module._UNREACHABLE_PREFIX
+
+
+def test_active_error_dates_the_streak_from_its_first_error(app: TestClient) -> None:
+    """A row written once, such as the unreadable-key error, keeps the streak's start."""
+    _login(app)
+    iid = _create_instance(app)
+    now = datetime.now(UTC)
+
+    def stamp(minutes: int) -> str:
+        return (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+    asyncio.run(
+        _seed_search_log(
+            [
+                (iid, None, None, None, "info", None, None, "cycle complete", stamp(90)),
+                (iid, None, None, None, "error", None, None, "HTTP 401", stamp(60)),
+                (
+                    iid,
+                    None,
+                    None,
+                    None,
+                    "error",
+                    None,
+                    None,
+                    supervisor_module.KEY_UNREADABLE_ERROR,
+                    stamp(5),
+                ),
+            ]
+        )
+    )
+
+    error = app.get("/api/status").json()["instances"][0]["active_error"]
+
+    assert error["timestamp"] == stamp(5)
+    assert error["since"] == stamp(60)
+    assert error["failures_count"] == 2

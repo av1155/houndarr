@@ -75,8 +75,8 @@ Expect, judged against the code at `RV_SHA`:
 
 - Dry run 1 exits 0 with one `bootstrap finished`, 0 `Traceback`, `ERROR` or `CRITICAL` lines, exactly one `"Migrated database from schema version"` line naming the fixture's schema and `SCHEMA_VERSION`, and every other `houndarr.database` line one that step 2 predicted.
 - `lj-direct-compare.json`: `integrity_after` `["ok"]`, an empty `foreign_key_check_after`, every `orphans.after` count 0. `seq_changed` never lowers `instances` (the AUTOINCREMENT high-water mark survives a rebuild). `search_log` and `cooldowns` keep their counts (an unplanted fixture has no orphans to repair). `instance_diffs` holds only new columns at their defaults and predicted resets, and every renamed or copied value step 2 picked is kept. Every `tables`, `changed_tables`, `indexes`, `triggers` and `settings` entry, and every `vs_fresh` difference, has an explanation.
-- Dry run 2 prints no migration, rebuild, reset or repair line, and `lj-direct-compare-again.json` lists no difference.
-- `rv_keys`: every instance `ok`.
+- Dry run 2 exits 0 with one `bootstrap finished` and 0 `Traceback`, prints no migration, rebuild, reset or repair line, and `lj-direct-compare-again.json` lists no difference (`difference_count` 0).
+- `rv_keys`: exit 0, every instance `ok`.
 
 Steps 4 to 9 run only when this scenario's trigger fires (see Runs).
 

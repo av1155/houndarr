@@ -184,8 +184,8 @@ Expect, judged against the code at `RV_SHA`:
 
 - Dry run 1 exits 0 with one `bootstrap finished` and 0 `Traceback`, `ERROR` or `CRITICAL` lines. Exactly one `"Migrated database from schema version"` line when the fixture's schema is below `SCHEMA_VERSION`, none when they are equal. Every other `houndarr.database` line is one step 1 predicted, and each plant appears in its reset line with its id, name and old value. `rv_dry` also writes a master key when none exists, runs the schema DDL and the boot purge (off here); on this volume its database effects equal a boot's.
 - `upgrade-compare.json`: `integrity_after` `["ok"]` and an empty `foreign_key_check_after`. Every entry under `tables`, `changed_tables`, `indexes`, `triggers`, `settings` and `seq_changed` matches a prediction. `instance_diffs` holds only planted cells moving to their defaults and new columns at their defaults: offsets, snapshot columns and timestamps stay, since a dry run runs no cycle. `search_log` and `cooldowns` keep `rows_same: true` unless the release migrates them (with the purge off, a count drop is a failure). Every difference under `vs_fresh` has an explanation (columns added by `ALTER TABLE` sit at the end, where a fresh table may order them otherwise).
-- Dry run 2 prints no migration and no reset line, and `upgrade-compare-again.json` lists no difference.
-- `rv_keys`: every instance `ok`.
+- Dry run 2 exits 0 with one `bootstrap finished` and 0 `Traceback`, prints no migration and no reset line, and `upgrade-compare-again.json` lists no difference (`difference_count` 0).
+- `rv_keys`: exit 0, every instance `ok`.
 
 ### 9. Real boot during the outage
 

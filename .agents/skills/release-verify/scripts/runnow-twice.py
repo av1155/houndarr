@@ -42,23 +42,27 @@ INSTRUMENT = """
   const now = () => Math.round(performance.now() - t0);
   const sel = `button.dash-run-now[data-instance-id="${id}"]`;
   let last = null;
-  setInterval(() => {
+  const snap = force => {
     const b = document.querySelector(sel);
     const span = b ? b.querySelector('[data-run-now-label]') : null;
     const text = span ? span.textContent.trim() : '';
     const l = b ? text + (b.disabled ? '|disabled' : '|enabled') : 'no button';
-    if (l !== last) {
+    if (force || l !== last) {
       last = l;
       window.__rvEvents.push({ t: now(), type: 'label', v: l });
     }
-  }, 10);
+  };
+  setInterval(() => snap(false), 10);
   const mine = e => e.detail.elt && e.detail.elt.matches(sel);
   document.body.addEventListener('htmx:beforeRequest', e => {
     if (mine(e)) window.__rvEvents.push({ t: now(), type: 'beforeRequest' });
   });
   document.body.addEventListener('htmx:afterRequest', e => {
+    if (!mine(e)) return;
+    // A response faster than the 10 ms poll would leave no label inside the request window.
+    snap(true);
     const status = e.detail.xhr ? e.detail.xhr.status : 0;
-    if (mine(e)) window.__rvEvents.push({ t: now(), type: 'afterRequest', v: status });
+    window.__rvEvents.push({ t: now(), type: 'afterRequest', v: status });
   });
   window.__rvHold = false;
   const open = XMLHttpRequest.prototype.open;

@@ -4,8 +4,9 @@
 #   bash upgrade-dry.sh predict   prints the schema step and the database.py diff; write the
 #                                 predicted changes into the evidence log before running
 #   bash upgrade-dry.sh run       restore, snapshot, dry run twice, compare, decrypt every key
-# Needs the fixture (fixture-build.sh); exit 3 without it. About 2 minutes. Last line:
+# Needs the fixture (fixture-build.sh). About 2 minutes. Last line:
 # upgrade-dry: PASS|FAIL, where differences the rule leaves to judgement print as REVIEW.
+# Exit: 0 PASS (REVIEW items included), 1 FAIL, 2 bad usage, 3 no fixture.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-upgrade}" || exit 1

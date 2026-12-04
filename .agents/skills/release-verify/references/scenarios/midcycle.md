@@ -75,7 +75,7 @@ RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/cycle-fixture.sh" set "$c" "$base" "$jar" 
 Expect, from `_policy_defaults` and `reset_all_instance_policy` in `services/admin.py` and `update_instance_offset` with `_OFFSET_UPDATE_SQL` in `repositories/instances.py`:
 
 - `midcycle.py` exits 0 and `reset_status` is 200;
-- the `action done` time lies after the `first searched row` and before the `cycle end`: the reset landed inside the cycle (otherwise INCONCLUSIVE; put the fixture back and rerun);
+- the reset landed inside the cycle: the `action done` time lies after the `first searched row`, and `counts.upgrade_end` in the `action done` note still equals its value in `before run now` (the `cycle end` note is stamped after the action, so its time proves nothing). Otherwise INCONCLUSIVE: put the fixture back and rerun;
 - the `final` offsets equal the values `_policy_defaults` sets, although the cycle that was running had advanced them on its own copy of the row: each offset write needs the row to still hold the cycle's start value and the mode that advances it, and the reset changed both;
 - the `not_written` count in `final` is above the one in `before run now`.
 

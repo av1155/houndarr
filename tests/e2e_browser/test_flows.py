@@ -1843,9 +1843,15 @@ def test_error_toast_handed_over_after_history_restore(
 
 
 def _nav_to(page: Page, label: str, page_key: str) -> None:
-    """Click a header nav pill and wait for its page to settle in ``#app-content``."""
+    """Click a header nav pill and wait for its page to settle in ``#app-content``.
+
+    Also waits for the load-triggered fetches (the update check, the
+    What's new slot) to land: a history snapshot taken while one of their
+    swaps settles keeps its htmx-* classes, and no restore clears them.
+    """
     page.locator(".pill-nav").get_by_role("link", name=label, exact=True).click()
     expect(page.locator(f'#app-content [data-page-key="{page_key}"]')).to_have_count(1)
+    page.wait_for_function("() => !document.querySelector('[hx-trigger*=\"load\"]')")
     _wait_for_htmx_idle(page)
 
 

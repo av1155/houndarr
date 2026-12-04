@@ -245,17 +245,16 @@ function initDashboardPage() {
       // column grid with right-aligned metadata.  renderAlertMessage
       // continues to wrap any http(s):// URL in .mono so the URL keeps
       // the red monospace accent.
-      const err = inst.active_error || {};
+      const err = inst.active_error;
       const failures = toNumber(err.failures_count);
       const failText = failures > 0
         ? `${failures} failure${failures === 1 ? '' : 's'}`
         : (isUnreachable(inst) ? 'Connection error' : 'Error');
       const whenAgo = formatTimeAgo(err.timestamp);
-      const msg = err.message || '';
       return `
     <li class="dash-alert__row">
       <strong>${escapeHtml(inst.name)}</strong><span class="muted">:</span>
-      ${renderAlertMessage(msg)}
+      ${renderAlertMessage(err.message)}
       <span class="dash-alert__row-meta"><span class="muted dash-alert__row-meta-lead">·</span> ${escapeHtml(failText)} <span class="muted">·</span> last ${escapeHtml(whenAgo || 'just now')}</span>
     </li>`;
     }
@@ -840,13 +839,9 @@ function initDashboardPage() {
         : neverSynced
           ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">-</dd>`
           : `<dd class="dash-card__stat-value">${wantedVal}</dd>`;
-      const eligibleText = failing
+      const eligibleText = failing || disabled || neverSynced
         ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">-</dd>`
-        : disabled
-          ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">-</dd>`
-          : neverSynced
-            ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">-</dd>`
-            : `<dd class="dash-card__stat-value dash-card__stat-value--eligible">${eligibleVal}</dd>`;
+        : `<dd class="dash-card__stat-value dash-card__stat-value--eligible">${eligibleVal}</dd>`;
       const searchedText = failing || disabled
         ? `<dd class="dash-card__stat-value dash-card__stat-value--muted">${searched24hVal}</dd>`
         : `<dd class="dash-card__stat-value dash-card__stat-value--searched">${searched24hVal}</dd>`;

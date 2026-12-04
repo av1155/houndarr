@@ -1571,18 +1571,7 @@ def test_api_key_reveal_copy_fallback_targets_open_dialog(
     """
     page = logged_in_page
     page.goto(f"{houndarr_url}/settings")
-    _open_admin_dropdown(page)
-
-    # Open the reveal dialog. Generate from a clean state, or regenerate
-    # if a previous test in the session already configured a key.
-    submit = page.locator('form[action="/settings/api-key/generate"] button[type="submit"]')
-    if submit.inner_text().strip() == "Regenerate key":
-        submit.click()
-        page.locator("#confirm-go").click()
-    else:
-        submit.click()
-    reveal = page.locator("dialog#api-key-reveal-modal[open]")
-    expect(reveal).to_be_visible(timeout=4_000)
+    _open_api_key_reveal(page)
 
     # Force the non-secure-context fallback path by removing the
     # clipboard API, and instrument execCommand to capture the textarea

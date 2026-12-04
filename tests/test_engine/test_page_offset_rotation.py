@@ -764,6 +764,41 @@ async def test_season_context_searches_each_season_once_per_lap_at_cooldown_zero
 
 @pytest.mark.asyncio()
 @respx.mock
+@pytest.mark.parametrize(
+    ("air_date", "reason"),
+    [
+        (
+            (datetime.now(UTC) - timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+            "post-release grace",
+        ),
+        (_FUTURE_AIR_DATE, "not yet released"),
+    ],
+    ids=["grace", "held"],
+)
+async def test_a_page_read_twice_in_one_pass_writes_its_release_rows_once(
+    seeded_instances: None, air_date: str, reason: str
+) -> None:
+    """Season context: the wrap back to page 1 meets the blocked season a second time."""
+    blocked = {**_make_episode(201, series_id=60), "airDateUtc": air_date}
+    others = [_make_episode(202 + i, series_id=61 + i) for i in range(3)]
+    _mock_sonarr([blocked, *others])
+    instance = await _walk_instance(
+        batch_size=2, sonarr_search_mode=SonarrSearchMode.season_context
+    )
+
+    assert await _cycles(instance, 2) == [[-61001, -62001], [-63001, -61001]]
+
+    release_rows = [
+        r["cycle_id"]
+        for r in await get_log_rows()
+        if r["action"] == "skipped" and (r["reason"] or "").startswith(reason)
+    ]
+    assert len(release_rows) == 2
+    assert len(set(release_rows)) == 2
+
+
+@pytest.mark.asyncio()
+@respx.mock
 async def test_a_list_on_one_page_starts_its_next_lap_without_a_lost_cycle(
     seeded_instances: None,
 ) -> None:

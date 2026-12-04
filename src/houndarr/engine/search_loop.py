@@ -207,7 +207,8 @@ def _reset_random_deck(instance_id: int, search_kind: SearchKind | str) -> None:
 # forgets the walk, and so does deleting the instance.
 #
 # The walk lives in memory: after a restart the pass re-searches what it had
-# already done on its page, or at cooldown 0 in its lap, once.
+# already done on its current page, and at cooldown 0 a season, artist or
+# author it meets again before the lap ends, once.
 
 
 @dataclass(slots=True)
@@ -612,9 +613,18 @@ class _ReleaseGateSkips:
     cycle_id: str
     cycle_trigger: CycleTrigger | str
     deferred: list[tuple[tuple[int, int], SearchCandidate, ItemRef]] = field(default_factory=list)
+    handled: set[tuple[int, int | None]] = field(default_factory=set)
 
     async def skip(self, candidate: SearchCandidate, ref: ItemRef, *, is_grace: bool) -> None:
-        """Log the gate's skip, or hold it back for a sibling to settle."""
+        """Log the gate's skip, or hold it back for a sibling to settle.
+
+        A record met again in the same pass, after a wrap back to a page
+        already read, is handled once.
+        """
+        record = (candidate.item_id, candidate.leaf_id)
+        if record in self.handled:
+            return
+        self.handled.add(record)
         if candidate.group_key is None or is_grace:
             await self._log(candidate, ref)
             return
@@ -1268,7 +1278,8 @@ async def _run_search_pass(
     walk_skipped = False
     if instance.schedule.search_order == SearchOrder.chronological:
         walk_ids = _held_walk_ids(walk_key, instance.core.url, page, page_size)
-        # Held from the start, so a pass that raises keeps what it searched.
+        # Held from the start, so a pass that raises keeps what it searched on its
+        # start page, or at cooldown 0 everything before its wrap.
         start_walk = _ChronologicalWalk(instance.core.url, page, page_size, walk_ids)
         _chronological_walks[walk_key] = start_walk
 

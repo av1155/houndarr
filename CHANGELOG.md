@@ -90,7 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A second Ctrl-C while Houndarr shuts down logs `Houndarr shutting down` instead of an ERROR traceback; only a request it cuts off still logs one. (#942)
 - The dashboard's `View logs` link and error pill open the Logs page with `Hide system` off, so an error from the snapshot refresh shows. (#943)
 - A lone error row outside a search cycle, such as `Could not reach <url>`, opens on the Logs page with a `1 error` pill instead of collapsed as `system`. (#943)
-- Chronological search no longer searches the same first items every cycle when `Cooldown (days)` or `Cutoff Cooldown` is 0 or ends before Houndarr moves past them. (#954)
+- Chronological search no longer searches the same first items every cycle when `Cooldown (days)` or `Cutoff Cooldown` is 0 or runs out first. (#954)
 
 ### Security
 

@@ -368,14 +368,19 @@ def test_real_changelog_bullets_render_without_markdown_escapes() -> None:
             bullets.append(line[2:])
         elif bullets and line.startswith("  "):
             bullets[-1] = f"{bullets[-1]} {line.strip()}"
-    starred = [bullet for bullet in bullets if r"\*arr" in bullet]
+
+    def outside_code(text: str) -> str:
+        return re.sub(r"<code[^>]*>.*?</code>|`[^`]+`", "", text)
+
+    starred = [bullet for bullet in bullets if r"\*arr" in outside_code(bullet)]
     assert starred
     for bullet in starred:
-        assert "*arr" in str(_render_changelog_bullet(bullet))
+        rendered = outside_code(str(_render_changelog_bullet(bullet)))
+        assert "*arr" in rendered
+        assert r"\*arr" not in rendered
     escape_re = re.compile(r"\\[!-/:-@\[-`{-~]")
     for bullet in bullets:
-        outside_code = re.sub(r"<code[^>]*>.*?</code>", "", str(_render_changelog_bullet(bullet)))
-        assert not escape_re.search(outside_code), bullet
+        assert not escape_re.search(outside_code(str(_render_changelog_bullet(bullet)))), bullet
 
 
 def test_link_substitution_blocks_data_scheme() -> None:

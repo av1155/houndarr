@@ -56,7 +56,8 @@ _ANCHOR_ATTRS = (
 _CODE_OR_ESCAPE_RE = re.compile(rf"`([^`]+)`|\\([{re.escape(string.punctuation)}])")
 # An escaped character waits in the Private Use Area while the markup
 # patterns run, so it can never open or close one, and comes back last as
-# HTML-escaped text.
+# HTML-escaped text.  A bullet that holds such a character itself renders
+# it as that punctuation, still escaped and still behind the URL check.
 _ESCAPE_PLACEHOLDER_BASE = 0xE000
 _RESTORE_ESCAPES = str.maketrans(
     {chr(_ESCAPE_PLACEHOLDER_BASE + ord(c)): escape(c) for c in string.punctuation}

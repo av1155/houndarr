@@ -175,6 +175,18 @@ class TestRenderChangelogBulletEscapes:
             ),
             pytest.param(r"\a", "\\a", id="backslash-before-letter"),
             pytest.param("end\\", "end\\", id="trailing-backslash"),
+            pytest.param(
+                "`<b>`", '<code class="text-brand-300">&lt;b&gt;</code>', id="html-in-code"
+            ),
+            pytest.param(
+                "<b> `c`",
+                '&lt;b&gt; <code class="text-brand-300">c</code>',
+                id="html-before-code",
+            ),
+            pytest.param(r"<b> \*", "&lt;b&gt; *", id="html-before-escape"),
+            pytest.param(
+                r"[x](/a\"b)", f'<a href="/a&quot;b"{_LINK_ATTRS}>x</a>', id="escaped-quote-in-url"
+            ),
         ],
     )
     def test_escape_renders(self, raw: str, expected: str) -> None:

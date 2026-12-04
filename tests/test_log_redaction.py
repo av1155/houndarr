@@ -1,4 +1,4 @@
-"""The container log never prints an *arr URL's password."""
+"""The container log never prints an *arr URL's password or database statement values."""
 
 from __future__ import annotations
 
@@ -6,19 +6,25 @@ import io
 import logging
 import logging.config
 import os
+import sqlite3
 import sys
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import pytest
 import uvicorn
 from click.testing import CliRunner
+from fastapi.testclient import TestClient
 from uvicorn.config import LOGGING_CONFIG
 
 from houndarr.__main__ import cli
+from houndarr.clients._wire_models import SystemStatus
+from houndarr.clients.base import ArrClient
 from houndarr.config import AppSettings
 from houndarr.log_redaction import ROOT_LOG_FORMAT, RedactingFormatter, uvicorn_log_config
+from tests.conftest import csrf_headers
 
 URL = "http://user:hunter2@sonarr:8989/api/v3/series"
 MASKED = "http://user:[secure]@sonarr:8989/api/v3/series"
@@ -52,7 +58,8 @@ def test_formatter_masks_a_traceback() -> None:
 @pytest.fixture()
 def restore_logging() -> Iterator[None]:
     """Put back the handlers, levels and propagation ``dictConfig`` replaces."""
-    loggers = [logging.getLogger(n) for n in ("", "uvicorn", "uvicorn.error", "uvicorn.access")]
+    names = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "aiosqlite")
+    loggers = [logging.getLogger(n) for n in names]
     saved = [(lg, lg.handlers[:], lg.level, lg.propagate) for lg in loggers]
     yield
     for logger, handlers, level, propagate in saved:
@@ -113,9 +120,124 @@ def test_dev_reload_child_logs_houndarr_debug(
     root = logging.getLogger()
     root.handlers.clear()
     root.setLevel(logging.WARNING)
+    logging.getLogger("aiosqlite").setLevel(logging.NOTSET)
 
     # What uvicorn's spawned reload child runs before serving.
     config.configure_logging()
 
     assert root.handlers
     assert logging.getLogger("houndarr.engine.supervisor").isEnabledFor(logging.DEBUG)
+    assert logging.getLogger("aiosqlite").getEffectiveLevel() == logging.INFO
+
+
+@pytest.mark.usefixtures("restore_logging")
+@pytest.mark.parametrize(
+    ("log_level", "expected"),
+    [
+        ("debug", logging.INFO),
+        ("info", logging.INFO),
+        ("warning", logging.WARNING),
+        ("error", logging.ERROR),
+    ],
+)
+def test_database_driver_stays_at_info_or_above(log_level: str, expected: int) -> None:
+    logging.config.dictConfig(uvicorn_log_config(log_level))
+
+    driver = logging.getLogger("aiosqlite")
+    assert driver.getEffectiveLevel() == expected
+    assert driver.propagate
+
+
+class _RecordLevels(logging.Handler):
+    """Collect the logger name and level of every record the root handlers see."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen: list[tuple[str, int]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.seen.append((record.name, record.levelno))
+
+
+def _stored_values(db_path: Path) -> tuple[set[str], set[str]]:
+    """Return the stored settings values long enough to be secrets, and the encrypted fields."""
+    with closing(sqlite3.connect(db_path)) as conn:
+        settings = {v for (v,) in conn.execute("SELECT value FROM settings") if len(v) >= 16}
+        columns = [
+            row[1]
+            for row in conn.execute("PRAGMA table_info(instances)")
+            if row[1].startswith("encrypted_")
+        ]
+        encrypted = {
+            v for column in columns for (v,) in conn.execute(f"SELECT {column} FROM instances") if v
+        }
+    return settings, encrypted
+
+
+async def _ping_ok(self: ArrClient) -> SystemStatus | None:
+    return SystemStatus(app_name="Sonarr", version="4.0.0")
+
+
+@pytest.mark.usefixtures("restore_logging")
+def test_debug_log_holds_no_database_statement_values(
+    app: TestClient, test_settings: AppSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Setup, a password change and an instance add and edit at debug level."""
+    stream = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", stream)
+    monkeypatch.setattr(ArrClient, "ping", _ping_ok)
+    logging.config.dictConfig(uvicorn_log_config("debug"))
+    records = _RecordLevels()
+    logging.getLogger().addHandler(records)
+    settings_values: set[str] = set()
+    encrypted_values: set[str] = set()
+
+    def collect() -> None:
+        found_settings, found_encrypted = _stored_values(test_settings.db_path)
+        settings_values.update(found_settings)
+        encrypted_values.update(found_encrypted)
+
+    password = {"password": "ValidPass1!", "password_confirm": "ValidPass1!"}
+    assert app.post("/setup", data={"username": "admin", **password}).status_code == 200
+    login = {"username": "admin", "password": "ValidPass1!"}
+    assert app.post("/login", data=login).status_code == 200
+    collect()
+    change = {
+        "current_password": "ValidPass1!",
+        "new_password": "BetterPass2!",
+        "new_password_confirm": "BetterPass2!",
+    }
+    resp = app.post("/settings/account/password", data=change, headers=csrf_headers(app))
+    assert resp.status_code == 200
+    collect()
+    form = {
+        "name": "My Sonarr",
+        "type": "sonarr",
+        "url": "http://sonarr:8989",
+        "api_key": "first-api-key",
+        "sonarr_search_mode": "episode",
+        "connection_verified": "true",
+    }
+    resp = app.post("/settings/instances", data=form, headers=csrf_headers(app))
+    assert resp.status_code == 200
+    collect()
+    edited = {**form, "api_key": "second-api-key"}
+    resp = app.post("/settings/instances/1", data=edited, headers=csrf_headers(app))
+    assert resp.status_code == 200
+    collect()
+
+    out = stream.getvalue()
+    leaked = sum(value in out for value in settings_values | encrypted_values)
+    statement_lines = out.count("functools.partial")
+    driver_debug = sum(
+        1 for name, level in records.seen if name.startswith("aiosqlite") and level < logging.INFO
+    )
+    houndarr_debug = sum(
+        1 for name, level in records.seen if name.startswith("houndarr") and level == logging.DEBUG
+    )
+    assert len(settings_values) >= 2, f"{len(settings_values)} stored settings values found"
+    assert len(encrypted_values) >= 2, f"{len(encrypted_values)} encrypted instance fields found"
+    assert leaked == 0, f"{leaked} stored values appear in the debug log"
+    assert statement_lines == 0, f"{statement_lines} database statement lines in the debug log"
+    assert driver_debug == 0, f"{driver_debug} database driver records below INFO"
+    assert houndarr_debug > 0, "Houndarr's own DEBUG lines no longer print"

@@ -82,11 +82,14 @@ async def insert_log_row(
         item_label: Human-readable label for the item, or ``None``.
         reason: Structured skip reason for ``action='skipped'`` rows.
         message: Free-form detail for ``action='error'`` / ``'info'``
-            rows.  A ``//user:password@`` credential is masked here
-            rather than at each call site, so a future writer cannot
-            reintroduce the leak; the reconnect rows interpolate
-            ``instance.core.url`` straight into this field.
+            rows.  A ``//user:password@`` credential in ``reason`` or
+            ``message`` is masked here rather than at each call site, so
+            a future writer cannot reintroduce the leak.  Free text cannot
+            show where a password with a space in it ends, so a writer
+            that pastes in the instance URL masks the URL first.
     """
+    if reason is not None:
+        reason = redact_url_credentials(reason)
     if message is not None:
         message = redact_url_credentials(message)
     async with get_db() as db:

@@ -11,8 +11,9 @@ callers pick the narrowest useful base.
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
-_URL_CREDENTIAL = re.compile(r"//([^/?#\s:@]*):[^/?#\s]*@")
+_URL_CREDENTIAL = re.compile(r"//([^/?#\s:]*):[^/?#\s]*@")
 
 
 def redact_url_credentials(text: str) -> str:
@@ -25,10 +26,37 @@ def redact_url_credentials(text: str) -> str:
     redacts it.
 
     The username is left alone; only the secret is masked, following
-    httpx's own ``repr`` convention.  Text carrying no such credential
-    is returned byte-identical.
+    httpx's own ``repr`` convention.  The username may hold an ``@``
+    (``me@example.com``), so a host followed by ``:`` and a later ``@``
+    reads as a credential too: ``//user@host:8989,x@y`` comes out as
+    ``//user@host:[secure]@y``.  Text carrying no such credential is
+    returned byte-identical, and masking masked text changes nothing.
     """
     return _URL_CREDENTIAL.sub(r"//\1:[secure]@", text)
+
+
+def redact_url_password(url: str) -> str:
+    """Return the single URL *url* with its userinfo password replaced.
+
+    Free text cannot show where a password with a space in it ends, so
+    :func:`redact_url_credentials` misses one; a lone URL can, because
+    its userinfo runs to the authority's last ``@``.  Mask the instance
+    URL with this before it goes into a log line, a ``search_log`` row
+    or a page.  The output matches :func:`redact_url_credentials`'s, and
+    a URL with no password comes back unchanged.
+    """
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return redact_url_credentials(url)
+    userinfo, at, hostport = parts.netloc.rpartition("@")
+    if not at or ":" not in userinfo:
+        return url
+    masked = f"{userinfo.partition(':')[0]}:[secure]@{hostport}"
+    if parts.netloc in url:
+        return url.replace(parts.netloc, masked, 1)
+    # urlsplit drops tabs and newlines, so the netloc may not appear verbatim.
+    return parts._replace(netloc=masked).geturl()
 
 
 class HoundarrError(Exception):

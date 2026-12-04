@@ -26,7 +26,13 @@ from houndarr.engine.adapters.protocols import AppAdapterProto
 from houndarr.engine.retry import CycleOutcome, run_with_reconnect
 from houndarr.engine.search_loop import CycleReport, _write_log, run_instance_search
 from houndarr.enums import CycleTrigger, SearchAction
-from houndarr.errors import ClientError, ClientTransportError, EngineError, redact_url_credentials
+from houndarr.errors import (
+    ClientError,
+    ClientTransportError,
+    EngineError,
+    redact_url_credentials,
+    redact_url_password,
+)
 from houndarr.repositories.search_log import (
     NewestLogRow,
     fetch_newest_log_row,
@@ -91,7 +97,7 @@ def _is_key_error(row: NewestLogRow | None) -> bool:
 
 def _reachable_again(instance: Instance) -> str:
     """Return the row that closes an open ``Could not reach`` error."""
-    return f"{instance.core.name!r} ({instance.core.url}) is reachable again"
+    return f"{instance.core.name!r} ({redact_url_password(instance.core.url)}) is reachable again"
 
 
 def _name_lists(names: list[str]) -> str:
@@ -524,7 +530,7 @@ class Supervisor:
                 logger.warning(
                     "Supervisor: could not reach %r (%s); retrying in %d s",
                     instance.core.name,
-                    redact_url_credentials(instance.core.url),
+                    redact_url_password(instance.core.url),
                     _CONNECT_RETRY_SECS,
                 )
                 # Re-read: the cycle may have written rows before it lost the *arr.
@@ -532,7 +538,7 @@ class Supervisor:
                     await self._write_health_row(
                         instance,
                         SearchAction.error,
-                        f"{_UNREACHABLE_PREFIX}{instance.core.url}",
+                        f"{_UNREACHABLE_PREFIX}{redact_url_password(instance.core.url)}",
                         cycle_id=row_cycle_id,
                         cycle_trigger=cycle_trigger,
                     )
@@ -913,7 +919,7 @@ class Supervisor:
                         "Supervisor: snapshot refresh failed for %r (%s); dashboard "
                         "counts keep their last-known values until a refresh succeeds",
                         instance.core.name,
-                        redact_url_credentials(instance.core.url),
+                        redact_url_password(instance.core.url),
                     )
                 else:
                     logger.debug(

@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from houndarr.database import get_db
+from houndarr.errors import redact_url_credentials
 
 LIMIT_DEFAULT = 50
 """Default page size when the caller does not specify one."""
@@ -197,7 +198,8 @@ async def query_logs(
 
     Returns:
         List of dict rows with the column names the template binds
-        to plus the four cycle-aggregate columns.
+        to plus the four cycle-aggregate columns.  A URL password in
+        ``reason`` or ``message`` comes back masked.
     """
     limit = min(max(1, limit), LIMIT_MAX)
 
@@ -308,6 +310,11 @@ async def query_logs(
         rows = await cur.fetchall()
 
     raw = [dict(row) for row in rows]
+    # Releases before insert-time masking stored URL passwords in clear.
+    for row in raw:
+        for column in ("reason", "message"):
+            if row[column]:
+                row[column] = redact_url_credentials(row[column])
 
     groups: dict[str, list[dict[str, Any]]] = {}
     for row in raw:

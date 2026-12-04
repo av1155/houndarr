@@ -90,7 +90,7 @@ async def test_insert_log_row_full_row_round_trip(seeded_instances: None) -> Non
 async def test_insert_log_row_masks_a_credential_in_the_message(
     seeded_instances: None,
 ) -> None:
-    """The reconnect rows interpolate the instance URL, so the sink has to mask it."""
+    """Any writer can paste a credential URL into a message, so the sink masks it."""
     await repo.insert_log_row(
         instance_id=1,
         item_id=None,
@@ -102,6 +102,23 @@ async def test_insert_log_row_masks_a_credential_in_the_message(
     stored = (await repo.fetch_log_rows(instance_id=1))[0]["message"]
     assert "hunter2" not in stored
     assert stored == "Could not reach http://admin:[secure]@sonarr.lan:8989"
+
+
+@pytest.mark.asyncio()
+async def test_insert_log_row_masks_a_credential_in_the_reason(
+    seeded_instances: None,
+) -> None:
+    """The read path masks ``reason`` too, so the sink masks both columns."""
+    await repo.insert_log_row(
+        instance_id=1,
+        item_id=None,
+        item_type=None,
+        action="skipped",
+        reason="http://me@example.com:hunter2@sonarr.lan:8989",
+    )
+
+    stored = (await repo.fetch_log_rows(instance_id=1))[0]["reason"]
+    assert stored == "http://me@example.com:[secure]@sonarr.lan:8989"
 
 
 @pytest.mark.asyncio()

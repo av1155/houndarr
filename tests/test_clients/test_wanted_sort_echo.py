@@ -127,16 +127,30 @@ async def test_another_key_without_a_direction_warns_without_one(
 
 
 @pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("url", "shown"),
+    [
+        ("http://admin:hunter2@sonarr:8989", "http://admin:[secure]@sonarr:8989"),
+        ("http://admin:my hunter2@sonarr:8989", "http://admin:[secure]@sonarr:8989"),
+        (
+            "http://me@example.com:hunter2@sonarr:8989",
+            "http://me@example.com:[secure]@sonarr:8989",
+        ),
+    ],
+    ids=["plain", "space-in-password", "at-in-username"],
+)
 @respx.mock
-async def test_a_url_password_never_reaches_the_log(caplog: pytest.LogCaptureFixture) -> None:
+async def test_a_url_password_never_reaches_the_log(
+    caplog: pytest.LogCaptureFixture, url: str, shown: str
+) -> None:
     respx.get(f"{_SONARR}/api/v3/wanted/cutoff").respond(
         json=_envelope(sortKey="series.sortTitle", sortDirection="ascending")
     )
     with caplog.at_level(logging.WARNING, logger="houndarr.clients.base"):
-        await _fetch_cutoff("http://admin:hunter2@sonarr:8989")
+        await _fetch_cutoff(url)
     [message] = _warnings(caplog)
     assert "hunter2" not in message
-    assert message.startswith("Wanted list http://admin:[secure]@sonarr:8989/api/v3/wanted/cutoff ")
+    assert message.startswith(f"Wanted list {shown}/api/v3/wanted/cutoff ")
 
 
 @pytest.mark.asyncio()

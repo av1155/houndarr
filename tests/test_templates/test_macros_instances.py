@@ -169,6 +169,31 @@ class TestInstanceRowDataColumns:
         assert ">My Box<" in result
         assert "http://my-box:8989" in result
 
+    @pytest.mark.parametrize(
+        ("url", "shown"),
+        [
+            ("http://admin:my s3cret@box:8989/sonarr", "http://admin:[secure]@box:8989/sonarr"),
+            ("http://:s3cret@box:8989", "http://:[secure]@box:8989"),
+            ("http://me@example.com:s3cret@box", "http://me@example.com:[secure]@box"),
+        ],
+    )
+    def test_url_password_is_masked(
+        self, render_macro: Callable[..., str], url: str, shown: str
+    ) -> None:
+        src = _IMPORT + "{{ instances.instance_row(instance, active_error_ids) }}"
+        result = render_macro(src, instance=_instance_stub(url=url), active_error_ids=[])
+        assert "s3cret" not in result
+        assert f">{shown}</td>" in result
+
+    def test_masked_url_is_still_escaped(self, render_macro: Callable[..., str]) -> None:
+        src = _IMPORT + "{{ instances.instance_row(instance, active_error_ids) }}"
+        result = render_macro(
+            src,
+            instance=_instance_stub(url="http://a:s3cret@box:8989/x?a=1&b=<c>"),
+            active_error_ids=[],
+        )
+        assert ">http://a:[secure]@box:8989/x?a=1&amp;b=&lt;c&gt;</td>" in result
+
     def test_batch_column_renders_batch_size_and_interval(
         self, render_macro: Callable[..., str]
     ) -> None:

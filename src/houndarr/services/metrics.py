@@ -45,6 +45,7 @@ import aiosqlite
 from async_lru import alru_cache
 
 from houndarr.database import get_db
+from houndarr.repositories.search_log import mask_stored_text
 
 _METRICS_SQL = """
 SELECT
@@ -613,7 +614,8 @@ async def gather_active_errors(
     Returns:
         Map of ``instance_id`` to
         ``{"timestamp", "message", "reason", "failures_count"}`` for
-        every instance currently in an error streak.
+        every instance currently in an error streak.  A URL password in
+        ``message`` or ``reason`` comes back masked.
     """
     if not instance_ids:
         return {}
@@ -628,8 +630,8 @@ async def gather_active_errors(
             iid = int(row["instance_id"])
             out[iid] = {
                 "timestamp": str(row["timestamp"]) if row["timestamp"] else None,
-                "message": str(row["message"]) if row["message"] else None,
-                "reason": str(row["reason"]) if row["reason"] else None,
+                "message": mask_stored_text(str(row["message"])) if row["message"] else None,
+                "reason": mask_stored_text(str(row["reason"])) if row["reason"] else None,
                 "failures_count": 0,
             }
     for iid in out:

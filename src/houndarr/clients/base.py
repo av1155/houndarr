@@ -26,7 +26,7 @@ from houndarr.errors import (
     ClientTransportError,
     ClientValidationError,
     describe_exception,
-    redact_url_credentials,
+    redact_url_password,
 )
 from houndarr.services.url_validation import is_blocked_address
 
@@ -647,7 +647,7 @@ class ArrClient(ABC):
         logger.warning(
             "Wanted list %s came back sorted by %s instead of %s %s, so the Chronological "
             "search order will not run oldest-first",
-            redact_url_credentials(self._base_url + path),
+            redact_url_password(self._base_url + path),
             reported,
             self._WANTED_SORT_KEY,
             _WANTED_SORT_DIRECTION,

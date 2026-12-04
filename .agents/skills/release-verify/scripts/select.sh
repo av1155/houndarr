@@ -22,7 +22,7 @@ if [ -z "$range" ]; then
 fi
 table="$here/triggers.tsv"
 
-files="$(git diff --name-only "$range")" || {
+files="$(git diff --name-only --no-renames "$range")" || {
   echo "select.sh: git diff --name-only $range failed" >&2
   exit 2
 }
@@ -75,7 +75,7 @@ case " $quick " in
     ;;
 esac
 
-tests="$(git diff --name-only --diff-filter=d "$range" -- 'tests/*.py' | unit_tests | tr '\n' ' ')"
+tests="$(git diff --name-only --no-renames --diff-filter=d "$range" -- 'tests/*.py' | unit_tests | tr '\n' ' ')"
 echo "QUICK: ${quick# }"
 echo "FULL: ${full# }"
 echo "TESTS: ${tests% }"

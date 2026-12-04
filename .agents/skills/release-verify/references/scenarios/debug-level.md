@@ -83,6 +83,6 @@ Expect: the control prints 1 (this file holds the statement form in its prose ab
 
 ## Known limits
 
-- The counter knows one statement form, aiosqlite's. Another library that starts logging stored values at debug level would not show in the count; step 2 and a review of the release's dependency bumps cover only aiosqlite.
+- The counter matches aiosqlite's statement form and any `DEBUG:` line carrying SQL statement text (`INSERT INTO`, `UPDATE ... SET`, `DELETE FROM`, `SELECT ... FROM`). A library that logs stored values without the statement around them would not show in either count; step 2 and a review of the release's dependency bumps cover only aiosqlite.
 - Counting cannot say which values a statement line held, and reading them is ruled out. The check shows the statement form is absent; a value written to the log some other way would pass it.
 - A container removed before step 4 runs can no longer be counted; record it as NOT RUN for that container.

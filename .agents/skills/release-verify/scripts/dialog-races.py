@@ -208,7 +208,15 @@ def _toggle_during_save(
         out["test"] = _test(page, form)
         if out["test"]["ui"]["saveDisabled"]:
             raise RuntimeError("Save stayed disabled after Test Connection on the slow instance")
-        with page.expect_response(_is_save(args.slow_id), timeout=30000) as saved:
+        is_save = _is_save(args.slow_id)
+        save_answered: list[str] = []
+
+        def stamp_save(r: Response) -> None:
+            if is_save(r):
+                save_answered.append(_utc())
+
+        page.on("response", stamp_save)
+        with page.expect_response(is_save, timeout=30000) as saved:
             out["save_clicked"] = _utc()
             page.locator("#instance-submit-btn").click(timeout=5000)
             other_tab.wait_for_timeout(1000)
@@ -226,7 +234,12 @@ def _toggle_during_save(
             out["b_toggle"] = {"at": _utc(), "http": toggled.value.status}
             other_tab.wait_for_timeout(300)
             out["b_row_after_toggle"] = _row_state(other_tab, args.slow_id)
-        out["a_save"] = {"at": _utc(), "http": saved.value.status}
+        page.remove_listener("response", stamp_save)
+        # "at" is when the save's response arrived, so it can precede b_toggle.at.
+        out["a_save"] = {
+            "at": save_answered[0] if save_answered else None,
+            "http": saved.value.status,
+        }
         page.wait_for_timeout(1500)
         out["a_after_save"] = {
             "openDialogs": page.locator("dialog[open]").count(),

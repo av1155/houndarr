@@ -93,6 +93,8 @@ case "$phase" in
     off_id="$(rv_q "$ctr" "SELECT id FROM instances WHERE name = 'Disabled'" | jq -r '.[0].id')"
     echo "toggle Disabled (id $off_id): $(rv_req POST "$base" "$jar" "/settings/instances/$off_id/toggle-enabled")"
     rv_q "$ctr" "SELECT id, name, type, enabled FROM instances ORDER BY id" | jq -c '.[]'
+    shape="$(rv_q "$ctr" "SELECT COUNT(*) n, SUM(enabled = 0) off FROM instances" | jq -r '"\(.[0].n) \(.[0].off)"')"
+    [ "$shape" = "9 1" ] || { echo "start: want 9 instances with only Disabled off, got (count, off) $shape"; exit 1; }
     trap - EXIT
     ;;
   age)
@@ -154,7 +156,7 @@ case "$phase" in
        counts: ($s[0].tables | map_values(.count)), integrity: $s[0].integrity}' > "$manifest.tmp" || exit 1
     mv "$tmp" "$tgz" && mv "$manifest.tmp" "$manifest" || exit 1
     rm -f "$build"
-    rv_unlock "fixture-$slug"
+    rv_unlock "fixture-$slug" || { echo "export: the fixture-$slug lock is still held; release it with unlock.sh under this agent id"; exit 1; }
     jq -c '{tag, schema, built_at, instances: (.instances | length), counts}' "$manifest"
     ls -l "$tgz"
     ;;

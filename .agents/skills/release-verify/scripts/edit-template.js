@@ -96,6 +96,8 @@ async page => {
       return fail('test', e);
     }
   }
+  const missing = Object.keys(out.set).filter(k => out.set[k] === 'missing');
+  if (missing.length) return fail('fields', 'missing field(s): ' + missing.join(', '));
   out.saveDisabled = await page.locator('#instance-submit-btn').isDisabled();
   if (P.shot) await page.screenshot({ path: P.shots + '/' + P.shot });
   if (P.save === false) return { ...out, ok: true, result: 'not saved (save: false)', ms: Date.now() - t0 };

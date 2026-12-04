@@ -9,6 +9,10 @@ here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 
 ctx="${1:-$RV_WT}"
 tag="${2:-$RV_IMAGE}"
+case "$tag" in
+  "$RV_IMAGE" | "$RV_IMAGE"-*) ;;
+  *) echo "image-build: TAG must be $RV_IMAGE or start with $RV_IMAGE-, since cleanup removes it" >&2; exit 2 ;;
+esac
 if [ -e "$ctx/.git" ]; then
   commit="commit $(git -C "$ctx" rev-parse --short HEAD 2> /dev/null)"
 else

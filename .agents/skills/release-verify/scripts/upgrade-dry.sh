@@ -34,6 +34,8 @@ sfx="$(date -u +%H%M%S)"
 vol="$(rv_n "up-dry-$sfx")"
 fails=0
 review=0
+verdict_printed=0
+trap '[ "$verdict_printed" = 1 ] || echo "upgrade-dry: FAIL (a setup step failed; see the lines above)"' EXIT
 judge() {  # judge NAME OK|NO|REVIEW OBSERVED
   case "$2" in
     OK) echo "PASS    $1: $3" ;;
@@ -103,4 +105,5 @@ summary="$(printf '%s\n' "$keys" | tail -1)"
 judge keys "$([ "$keys_rc" -eq 0 ] && echo OK || echo NO)" "${summary:-rv_keys printed nothing}"
 
 echo "evidence: $log1, $log2, $cmp1, $snap/up-*-$sfx.json"
+verdict_printed=1
 echo "upgrade-dry: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")$([ "$review" -gt 0 ] && echo ", $review REVIEW item(s) to judge")"

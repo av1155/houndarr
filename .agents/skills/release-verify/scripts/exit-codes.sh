@@ -3,14 +3,18 @@
 # Usage: bash exit-codes.sh   (no ports; about 2 minutes)
 # Exit 1: a data dir whose database is not SQLite, a reserved URL base, proxy auth with no header.
 # Exit 3: a startup write the database refuses, on a copy of the previous tag's fixture (needs
-# fixture-build.sh; reported NOT RUN without it). Last line: exit-codes: PASS|FAIL.
+# fixture-build.sh; reported NOT RUN without it). Last line: exit-codes: PASS|FAIL|INCONCLUSIVE.
+# Exit: 0 PASS, 1 FAIL, 4 INCONCLUSIVE (the exit-3 case did not run).
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-exits}" || exit 1
 
 sfx="$(date -u +%H%M%S)"
 fails=0
+notrun=0
 n=0
+verdict_printed=0
+trap '[ "$verdict_printed" = 1 ] || echo "exit-codes: FAIL (a setup step failed; see the lines above)"' EXIT
 case_run() {  # case_run LABEL WANT_CODE WANT_TEXT [docker run args]
   local label="$1" code="$2" text="$3" ctr ex found
   shift 3
@@ -46,6 +50,7 @@ if bash "$here/fixture-restore.sh" "$fx" > "$RV_TMP/exit-codes-restore.txt" 2>&1
   case_run startup-write-refused 3 'search_log write refused' -v "$fx:/data" -e HOUNDARR_LOG_RETENTION_DAYS=0
 else
   echo "NOT RUN  startup-write-refused: $(tail -1 "$RV_TMP/exit-codes-restore.txt")"
+  notrun=1
 fi
 
 left="$(awk '$1 == "container" {print $2}' "$RV_CREATED" | grep -F -- "-$sfx" | while read -r c; do
@@ -57,4 +62,12 @@ if [ -n "$left" ]; then
 else
   echo "PASS  nothing left running"
 fi
-echo "exit-codes: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")"
+verdict_printed=1
+if [ "$fails" -gt 0 ]; then
+  echo "exit-codes: FAIL ($fails)"
+  exit 1
+elif [ "$notrun" = 1 ]; then
+  echo "exit-codes: INCONCLUSIVE (startup-write-refused NOT RUN: build the fixture, then rerun)"
+  exit 4
+fi
+echo "exit-codes: PASS"

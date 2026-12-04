@@ -46,6 +46,8 @@ exit-codes	src/houndarr/crypto.py
 exit-codes	src/houndarr/config.py
 exit-codes	Dockerfile
 exit-codes	entrypoint.sh
+exit-codes	src/houndarr/engine/supervisor.py
+exit-codes	src/houndarr/repositories/search_log.py
 masking	src/houndarr/log_redaction.py
 masking	src/houndarr/__main__.py
 masking	src/houndarr/errors.py

@@ -6,10 +6,12 @@ Fed on stdin to a container's python, which opens /data/houndarr.db (RVDB overri
     python - x "SQL"   run a write script, print the total changes
     python - snap      schema-generic JSON snapshot for upgrade and rollback checks
 
-A settings query must name its keys, since that table stores secrets: key = '<key>',
-key IN ('<key>', ...), or key LIKE 'v...complete' for the one-time markers, with no OR,
-NOT or UNION to widen it. The snapshot leaves out instance API keys and shows each
-settings value as a hash, except the markers listed in PLAIN_SETTINGS.
+A settings query must name its keys, since that table stores secrets. It takes exactly one
+shape: SELECT <columns> FROM settings WHERE key = '<key>' | key IN ('<key>', ...) |
+key LIKE 'v...complete' [ESCAPE '<c>'], then an optional ORDER BY; any other query that reads
+settings (a join, a sub-select, a compound, a widened WHERE) is refused. The snapshot leaves
+out instance API keys and shows each settings value as a hash, except the markers listed in
+PLAIN_SETTINGS.
 """
 
 import hashlib
@@ -23,13 +25,15 @@ from typing import Any
 DB = os.environ.get("RVDB", "/data/houndarr.db")
 SECRET_COLUMNS = {"encrypted_api_key"}
 PLAIN_SETTINGS = re.compile(r"^(schema_version|changelog_last_seen_version|v\d+_\w+_complete)$")
-SETTINGS_KEYED = re.compile(
-    r"\bkey\s*=\s*'[^']*'"
-    r"|\bkey\s+in\s*\(\s*'[^']*'(\s*,\s*'[^']*')*\s*\)"
-    r"|\bkey\s+like\s+'v[^']*complete'",
+SETTINGS_QUERY = re.compile(
+    r"\s*select\s+[^;]+?\s+from\s+settings\s+where\s+key\s*"
+    r"(=\s*'[^']*'"
+    r"|in\s*\(\s*'[^']*'(\s*,\s*'[^']*')*\s*\)"
+    r"|like\s+'v[^']*complete'(\s+escape\s+'[^']*')?)"
+    r"(\s+order\s+by\s+[\w\s,]+?)?\s*;?\s*",
     re.IGNORECASE,
 )
-SETTINGS_WIDENED = re.compile(r"\b(or|not|union)\b", re.IGNORECASE)
+SELECT_WORD = re.compile(r"\bselect\b", re.IGNORECASE)
 
 
 def _quote(name: str) -> str:
@@ -171,12 +175,12 @@ def main() -> int:
     if mode == "q":
         sql = sys.argv[2]
         bare = _without_comments(sql)
-        if _reads_settings(con, sql) and (
-            not SETTINGS_KEYED.search(bare) or SETTINGS_WIDENED.search(bare)
-        ):
+        keyed = SETTINGS_QUERY.fullmatch(bare) and len(SELECT_WORD.findall(bare)) == 1
+        if _reads_settings(con, sql) and not keyed:
             print(
-                "rvdb: name the keys in a settings query (key = '<key>', key IN (...), or "
-                "key LIKE 'v%\\_complete' for the markers), with no OR, NOT or UNION",
+                "rvdb: a settings query must be SELECT <columns> FROM settings WHERE key = '<key>'"
+                " (or key IN (...), or key LIKE 'v%\\_complete' for the markers), with nothing"
+                " after it but ORDER BY",
                 file=sys.stderr,
             )
             return 2

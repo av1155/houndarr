@@ -17,11 +17,13 @@ browser="${1:-chromium}"
 case "$browser" in chromium | firefox | webkit) ;; *) echo "browser must be chromium, firefox or webkit" >&2; exit 2 ;; esac
 rv_lock e2e-stack "${2:-0}" || { echo "browser-$browser: LOCKED"; exit 4; }
 stack=0
+down_rc=0
+unlock_rc=0
 # A failed or killed run must not leave the stack up or the lock held.
 teardown() {
   trap - EXIT
-  [ "$stack" = 0 ] || just e2e-down >> "$log" 2>&1
-  rv_unlock e2e-stack
+  [ "$stack" = 0 ] || just e2e-down >> "$log" 2>&1 || down_rc=$?
+  rv_unlock e2e-stack || unlock_rc=1
 }
 trap teardown EXIT
 foreign="$(docker ps -a --format '{{.Names}}' | grep -x -E 'houndarr-e2e|mock-sonarr|mock-radarr'; docker network ls --format '{{.Name}}' | grep -x arr-net)"
@@ -55,10 +57,13 @@ echo "junit: ${summary:-none}"
 tail -3 "$log"
 tests="$(printf '%s' "$summary" | sed -n 's/.*tests=\([0-9]*\).*/\1/p')"
 if [ "$rc" -eq 0 ] && [ "$tests" = "$collected" ] && [ "$tests" -gt 0 ] \
-  && printf '%s' "$summary" | grep -q 'failures=0 errors=0 skipped=0' && [ -z "$dirty" ]; then
+  && printf '%s' "$summary" | grep -q 'failures=0 errors=0 skipped=0' && [ -z "$dirty" ] \
+  && [ "$down_rc" = 0 ] && [ "$unlock_rc" = 0 ]; then
   echo "browser-$browser: PASS"
 else
   [ -z "$dirty" ] || echo "git status not clean: $dirty"
+  [ "$down_rc" = 0 ] || echo "just e2e-down exited $down_rc: check that the stack is down"
+  [ "$unlock_rc" = 0 ] || echo "the e2e-stack lock was not released: unlock.sh e2e-stack under this agent id"
   echo "browser-$browser: FAIL (log $log)"
   exit 1
 fi

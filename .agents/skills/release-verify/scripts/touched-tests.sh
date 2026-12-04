@@ -9,7 +9,13 @@ here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 
 case "${1:-}" in
   *.py | *::*) files="$*" ;;
-  *) files="$(bash "$RV_BIN/select.sh" "${1:-$RV_RANGE}" | sed -n 's/^TESTS: //p')" ;;
+  *)
+    sel="$(bash "$RV_BIN/select.sh" "${1:-$RV_RANGE}")" || {
+      echo "touched-tests: FAIL (select.sh could not read the range ${1:-$RV_RANGE})"
+      exit 1
+    }
+    files="$(printf '%s\n' "$sel" | sed -n 's/^TESTS: //p')"
+    ;;
 esac
 if [ -z "$files" ]; then
   echo "touched-tests: N/A (no changed test files)"

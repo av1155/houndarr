@@ -10,7 +10,7 @@
 # Exit 1 if any is missing.
 
 skill="${1:-${RV_SKILL:-$(cd -P -- "$(dirname -- "$0")/.." && pwd)}}"
-src="${2:-src/houndarr}"
+src="${2:-${RV_WT:+$RV_WT/}src/houndarr}"
 if [ ! -d "$src" ]; then
   echo "expect-check.sh: no source folder at $src (run it inside the worktree)" >&2
   exit 2
@@ -32,5 +32,6 @@ while IFS= read -r hit; do
   fi
 done < <(grep -rno --include='*.md' '`"[^`]*"`' "$skill")
 
-echo "expect-check: $checked fragment(s) checked against $src at $(git rev-parse --short HEAD 2> /dev/null), $missing missing"
+echo "expect-check: $checked fragment(s) checked against $src at $(git -C "$src" rev-parse --short HEAD 2> /dev/null), $missing missing"
+[ "$checked" -gt 0 ] || { echo "expect-check: no fragments found under $skill" >&2; exit 1; }
 [ "$missing" -eq 0 ]

@@ -13,8 +13,9 @@ exists. Prints UTC-stamped events, whether uvicorn had finished its graceful shu
 the second SIGINT (if so it came too late: repeat on a fresh boot), and every line after the
 first SIGINT, then waits up to 60 s for the log stream to end.
 
-Exit: 0 when the second SIGINT went out in time and the stream ended, 1 otherwise, 2 on bad
-arguments. Judge the container's exit code with rv_exit afterwards.
+Exit: 0 when the second SIGINT was delivered in time (API 204 or CLI exit 0) and the stream
+ended, 1 otherwise, 2 on bad arguments or a CONTAINER outside RV_PREFIX. Judge the container's
+exit code with rv_exit afterwards.
 """
 
 import http.client
@@ -96,6 +97,13 @@ def main() -> int:
         return 2
     container, since = sys.argv[1], sys.argv[2]
     mode = sys.argv[3] if len(sys.argv) > 3 else "api"
+    prefix = os.environ.get("RV_PREFIX", "")
+    if not prefix or not container.startswith(prefix):
+        print(
+            f"docker-ctrlc.py: CONTAINER must start with RV_PREFIX ({prefix or 'unset'})",
+            file=sys.stderr,
+        )
+        return 2
     sock_path = _socket_path()
     t0 = time.time()
     if mode == "api" and sock_path is None:
@@ -121,6 +129,7 @@ def main() -> int:
     _stamp(t0, "SIGINT 1: " + _sigint(container, mode, sock_path))
     seen: list[str] = []
     found = False
+    second = ""
     deadline = time.time() + 30
     while time.time() < deadline:
         try:
@@ -138,7 +147,8 @@ def main() -> int:
         _stamp(t0, "'Shutting down' seen in the log stream")
         seen.extend(_drain(lines))
         before = list(seen)
-        _stamp(t0, "SIGINT 2: " + _sigint(container, mode, sock_path))
+        second = _sigint(container, mode, sock_path)
+        _stamp(t0, "SIGINT 2: " + second)
     else:
         before = list(seen)
         if reader.is_alive():
@@ -163,10 +173,13 @@ def main() -> int:
         print(
             "docker-ctrlc: the graceful shutdown finished before SIGINT 2; repeat on a fresh boot"
         )
+    delivered = second.startswith(("api HTTP 204", "cli rc=0 "))
+    if found and not delivered:
+        print("docker-ctrlc: SIGINT 2 was not delivered; repeat on a fresh boot")
     print("lines after the first SIGINT:")
     for line in seen:
         print("  | " + line[:160])
-    ok = found and ended and not late
+    ok = delivered and ended and not late
     print(f"docker-ctrlc: {'DONE' if ok else 'INCOMPLETE'}")
     return 0 if ok else 1
 

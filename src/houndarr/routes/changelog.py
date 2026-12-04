@@ -95,8 +95,8 @@ def _link_substitution(match: re.Match[str]) -> str:
     text, url = match.group(1), match.group(2)
     # Judge the URL as it will render: an escaped colon is still a colon.
     if not _is_safe_url(url.translate(_RESTORE_ESCAPES)):
-        # Re-emit the original markdown so the raw text is visible but
-        # not clickable.  The captures came from already-escape()d text.
+        # Re-emit the link as markdown text so it is visible but not
+        # clickable.  The captures came from already-escape()d text.
         return f"[{text}]({url})"
     return f'<a href="{url}" {_ANCHOR_ATTRS}>{text}</a>'
 

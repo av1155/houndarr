@@ -127,6 +127,8 @@ _UNCHANGED = [
     "upgrade pool fetch failed: HTTP 401 from /api/v3/series",
     "Could not reach http://admin:[secure]@sonarr:8989",
 ]
+# Holds both quote kinds, so repr() escapes the single quote, as {name!r} does.
+_ESCAPED_QUOTE_NAME = repr("""It's "x" (http://old)""")
 
 
 @pytest.mark.parametrize(
@@ -151,6 +153,11 @@ _UNCHANGED = [
             '"It\'s (ftp://x)" (http://admin:my s3cret@sonarr:8989) is reachable again',
             '"It\'s (ftp://x)" (http://admin:[secure]@sonarr:8989) is reachable again',
             id="recovery-space-in-password-double-quoted-name",
+        ),
+        pytest.param(
+            f"{_ESCAPED_QUOTE_NAME} (http://admin:my s3cret@sonarr:8989) is reachable again",
+            f"{_ESCAPED_QUOTE_NAME} (http://admin:[secure]@sonarr:8989) is reachable again",
+            id="recovery-space-in-password-escaped-quote-in-name",
         ),
         pytest.param(
             "'n' (http://admin:my s3cret@h:8989) is reachable again, but its last error "

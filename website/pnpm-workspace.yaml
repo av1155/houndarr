@@ -99,20 +99,24 @@ overrides:
   # Transitive via @easyops-cn/docusaurus-search-local > cheerio. Held
   # to the 7.x line since nothing in the tree needs undici 8.
   undici: ">=7.30.1 <8"
-  # dompurify <3.4.17 carries GHSA-cg2g-xh64-v4q7 (critical: split
-  # template expressions survive SAFE_FOR_TEMPLATES in an attached
-  # shadow root) and GHSA-mrv2-3pqr-j5jr (an IN_PLACE hook that removes
-  # a parent or sibling leaves the detached subtree's event handlers),
-  # plus the low-severity GHSA-c6gr-qvv4-5v3f, GHSA-6688-9rhm-gjv2, and
-  # GHSA-p98j-92pf-mc4p, all fixed by 3.4.17. Supersedes the earlier
-  # >=3.4.13 floor for GHSA-55q2-fjhq-7xh7, the >=3.4.12 floor for
-  # GHSA-c2j3-45gr-mqc4, and the >=3.4.11 floor before them that
-  # cleared the eight-advisory sanitizer-bypass cluster
-  # (GHSA-x4vx-rjvf-j5p4, GHSA-vxr8-fq34-vvx9, GHSA-gvmj-g25r-r7wr,
-  # GHSA-rp9w-3fw7-7cwq, GHSA-hpcv-96wg-7vj8, GHSA-r47g-fvhr-h676,
-  # GHSA-76mc-f452-cxcm, GHSA-cmwh-pvxp-8882).
+  # dompurify <3.5.0 carries GHSA-hrxw-jjj6-2g2j (CVE-2026-144292,
+  # high: a nested <form> lets a template expression reassemble when
+  # SAFE_FOR_TEMPLATES output is parsed again), fixed by 3.5.0, and the
+  # medium GHSA-qm7q-q8h9-jg8q (CVE-2026-140391: the same reparse bypass
+  # through nested <form> and orphaned end tags), fixed by 3.4.18.
+  # Supersedes the earlier >=3.4.17 floor for the low-severity
+  # GHSA-cg2g-xh64-v4q7 (split template expressions survive
+  # SAFE_FOR_TEMPLATES in an attached shadow root), GHSA-mrv2-3pqr-j5jr
+  # (an IN_PLACE hook that removes a parent or sibling leaves the
+  # detached subtree's event handlers), GHSA-c6gr-qvv4-5v3f,
+  # GHSA-6688-9rhm-gjv2, and GHSA-p98j-92pf-mc4p; the >=3.4.13 floor for
+  # GHSA-55q2-fjhq-7xh7, the >=3.4.12 floor for GHSA-c2j3-45gr-mqc4, and
+  # the >=3.4.11 floor before them that cleared the eight-advisory
+  # sanitizer-bypass cluster (GHSA-x4vx-rjvf-j5p4, GHSA-vxr8-fq34-vvx9,
+  # GHSA-gvmj-g25r-r7wr, GHSA-rp9w-3fw7-7cwq, GHSA-hpcv-96wg-7vj8,
+  # GHSA-r47g-fvhr-h676, GHSA-76mc-f452-cxcm, GHSA-cmwh-pvxp-8882).
   # Transitive via @docusaurus/theme-mermaid > mermaid.
-  dompurify: ">=3.4.17 <4"
+  dompurify: ">=3.5.0 <4"
   # GHSA-4x5r-pxfx-6jf8: @babel/core <7.29.1 can read arbitrary files
   # through a crafted sourceMappingURL comment during compilation.
   # Transitive via @docusaurus/core > @docusaurus/babel.

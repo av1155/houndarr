@@ -95,6 +95,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - New Logs page rows mask the whole password of an \*arr URL whose password contains `@` or whose username is empty; rows already stored are unchanged. (#895)
 - The container log masks the password of an \*arr URL in Houndarr's connection warnings, in `HTTP Request:` lines and in tracebacks. (#908)
+- The container log at `HOUNDARR_LOG_LEVEL=debug` no longer includes database statement values. (#961)
 
 ---
 

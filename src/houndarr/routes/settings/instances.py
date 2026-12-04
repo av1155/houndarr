@@ -241,7 +241,7 @@ async def instance_edit_get(
     instance = await get_instance(instance_id, master_key=master_key)
     if instance is None:
         return HTMLResponse(content="Not found", status_code=404)
-    return render(
+    response = render(
         request,
         "partials/instance_form.html",
         instance=instance,
@@ -249,6 +249,9 @@ async def instance_edit_get(
         editing=True,
         error=STORED_KEY_UNREADABLE_MESSAGE if instance.core.api_key_unreadable else None,
     )
+    # The URL input shows the *arr URL as entered, password included.
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.post("/settings/instances/{instance_id}", response_class=HTMLResponse)

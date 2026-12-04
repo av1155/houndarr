@@ -367,6 +367,17 @@ def test_edit_form_returns_partial(app: TestClient) -> None:
     assert b"__UNCHANGED__" in resp.content
 
 
+def test_edit_form_is_never_stored_by_the_browser(app: TestClient) -> None:
+    """The form shows the *arr URL as entered, so its password stays out of the disk cache."""
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    resp = app.get("/settings/instances/1/edit")
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-store"
+    # app.js drops the form from history snapshots by this id.
+    assert b'id="edit-instance-form-shell-1"' in resp.content
+
+
 def test_edit_form_not_found(app: TestClient) -> None:
     _login(app)
     resp = app.get("/settings/instances/9999/edit")
@@ -509,14 +520,6 @@ def test_delete_nonexistent_returns_200(app: TestClient) -> None:
 # ---------------------------------------------------------------------------
 # GET /settings/instances/add-form
 # ---------------------------------------------------------------------------
-
-
-def test_instance_form_is_dropped_from_history(app: TestClient) -> None:
-    """The URL input can carry an *arr password, so the form never reaches a snapshot."""
-    _login(app)
-    resp = app.get("/settings/instances/add-form")
-    assert resp.status_code == 200
-    assert b'id="add-instance-form-shell" data-history-drop' in resp.content
 
 
 def test_add_form_partial_renders(app: TestClient) -> None:

@@ -250,21 +250,6 @@ def test_api_key_generate_hx_response_triggers_reveal(db: None, app: TestClient)
     assert stored.hash == hash_api_key(plaintext_key)
 
 
-def test_api_key_reveal_dialog_is_dropped_from_history(db: None, app: TestClient) -> None:
-    """app.js removes the dialog holding the plaintext key before htmx's snapshot."""
-    _login(app)
-
-    response = app.post(
-        "/settings/api-key/generate",
-        headers={**csrf_headers(app), "HX-Request": "true"},
-    )
-
-    dialog = re.search(rb'<dialog[^>]*id="api-key-reveal-modal"[^>]*>', response.content)
-    assert dialog is not None
-    assert b"data-history-drop" in dialog.group(0)
-    assert b"data-history-drop" not in app.get("/settings").content
-
-
 def test_api_key_regenerate_replaces_hash_and_invalidates_old_key(
     db: None,
     app: TestClient,

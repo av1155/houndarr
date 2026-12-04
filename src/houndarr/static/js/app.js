@@ -425,9 +425,16 @@ window.__houndarrAppController = new AbortController();
   }, { signal });
 
   // htmx copies the page it leaves into localStorage right after this event;
-  // drop anything holding a secret from that outgoing page first.
+  // drop what holds a secret from that outgoing page first: the one-time API
+  // key dialog, and the Edit instance form, whose URL input shows the *arr
+  // password. Matched by id, so markup restored from a snapshot an older
+  // Houndarr saved (which re-runs that version's scripts) is caught too.
   document.body.addEventListener('htmx:beforeHistorySave', function () {
-    document.querySelectorAll('[data-history-drop]').forEach((el) => el.remove());
+    document
+      .querySelectorAll('#api-key-reveal-modal, [id^="edit-instance-form-shell-"]')
+      .forEach((el) => el.remove());
+    // A restore that then fails would leave the dropped dialog's scroll lock.
+    releaseOrphanedModalState();
   }, { signal });
 
   window.addEventListener('popstate', function () {

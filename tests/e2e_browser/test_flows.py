@@ -1672,29 +1672,56 @@ def test_forward_after_back_with_the_api_key_shown_shows_the_new_key(logged_in_p
 
 
 @pytest.mark.integration
-def test_old_snapshot_of_the_api_key_dialog_is_dropped(logged_in_page: Page) -> None:
-    """A Settings snapshot an older Houndarr saved can hold the key dialog;
-    restoring it drops the dialog, so leaving Settings can't save it again."""
+def test_secrets_in_an_old_snapshot_are_not_saved_again(logged_in_page: Page) -> None:
+    """A Settings snapshot an older Houndarr saved can hold the key dialog or
+    an Edit form, without the marker; leaving Settings must not save them again."""
     page = logged_in_page
-    marker = f"hndarr_{uuid.uuid4().hex}"
+    key = f"hndarr_{uuid.uuid4().hex}"
+    password = f"pw{uuid.uuid4().hex}"
     _nav_to(page, "Settings", "settings")
     _nav_to(page, "Dashboard", "dashboard")
     page.evaluate(
-        """(marker) => {
+        """([key, password]) => {
           const cache = JSON.parse(localStorage.getItem('htmx-history-cache'));
           const entry = cache.find((e) => e.url.endsWith('/settings'));
           entry.content += '<dialog id="api-key-reveal-modal" open>'
-            + '<code id="houndarr-api-key-token">' + marker + '</code></dialog>';
+            + '<code id="houndarr-api-key-token">' + key + '</code></dialog>'
+            + '<div id="edit-instance-form-shell-9"><input name="url" value="http://u:'
+            + password + '@sonarr:8989"></div>';
           localStorage.setItem('htmx-history-cache', JSON.stringify(cache));
         }""",
-        marker,
+        [key, password],
     )
 
     page.go_back()
     expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
-    expect(page.locator("#api-key-reveal-modal")).to_have_count(0)
     _nav_to(page, "Dashboard", "dashboard")
-    assert marker not in _history_cache(page)
+    raw = _history_cache(page)
+    assert key not in raw
+    assert password not in raw
+
+
+@pytest.mark.integration
+def test_failed_restore_after_back_with_the_api_key_shown_unlocks_the_page(
+    logged_in_page: Page, console_guard
+) -> None:
+    """Back with the key dialog open drops the dialog before the snapshot; when
+    the restore then fails, the page it leaves behind must still scroll."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    logs = re.compile(r"/logs(\?.*)?$")
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+    _open_api_key_reveal(page)
+    page.route(logs, lambda route: route.fulfill(status=500, body="Internal Server Error"))
+    try:
+        with page.expect_response(lambda r: r.status == 500):
+            page.go_back()
+        expect(page.locator("#api-key-reveal-modal")).to_have_count(0)
+        assert page.evaluate("() => document.body.style.overflow") == ""
+    finally:
+        page.unroute(logs)
 
 
 @pytest.mark.integration
@@ -1727,22 +1754,6 @@ def test_back_with_the_edit_dialog_open_keeps_the_url_password_out_of_history(
     page.go_forward()
     expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
     assert password not in page.content()
-
-
-@pytest.mark.integration
-def test_closing_the_api_key_dialog_lets_history_save_settings(logged_in_page: Page) -> None:
-    """Once the key dialog is closed, leaving Settings saves it to the
-    history cache again, without the key."""
-    page = logged_in_page
-    _nav_to(page, "Settings", "settings")
-    key = _open_api_key_reveal(page)
-    page.get_by_role("button", name="I copied it").click()
-    expect(page.locator("#api-key-reveal-modal")).to_have_count(0)
-
-    _nav_to(page, "Dashboard", "dashboard")
-    raw = _history_cache(page)
-    assert any(entry["url"].endswith("/settings") for entry in json.loads(raw))
-    assert key not in raw
 
 
 @pytest.mark.integration

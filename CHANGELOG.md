@@ -95,6 +95,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After Back or Forward, the `Admin > Security` show/hide password button, toasts and tooltips work as they do after a fresh load. (#957)
 - A page reached with Back or Forward is no longer dimmed or unscrollable, and no toast, menu, prompt or dialog left open comes back with it. (#957)
 - Back or Forward while a page is still loading no longer leaves one page's content under another page's address. (#957)
+- The `What's new` dialog shows `*arr` instead of `\*arr`, and drops the backslash from any other escaped character in the release notes. (#953)
 - The Helm chart refuses an `env.urlBase` Houndarr would refuse at start, such as `/api`, with Houndarr's error instead of a pod that restarts in a loop. (#956)
 - Chronological search no longer searches the same first items every cycle when `Cooldown (days)` or `Cutoff Cooldown` is 0 or runs out first. (#954)
 - The dashboard calls an instance offline only when Houndarr cannot reach it; an \*arr error or an unreadable API key reads as needing attention. (#959)

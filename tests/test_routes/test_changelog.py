@@ -344,6 +344,45 @@ def test_link_substitution_blocks_javascript_scheme() -> None:
     assert "[click]" in rendered
 
 
+def test_link_substitution_blocks_escaped_colon_scheme() -> None:
+    """An escaped colon still renders as a colon, so the scheme check sees it."""
+    from houndarr.routes.changelog import _render_changelog_bullet
+
+    rendered = str(_render_changelog_bullet(r"[click](javascript\:alert(1))"))
+    assert "href=" not in rendered
+    assert "<a" not in rendered
+    assert "[click](javascript:alert(1))" in rendered
+
+
+def test_real_changelog_bullets_render_without_markdown_escapes() -> None:
+    """Every bullet in CHANGELOG.md, Unreleased included, drops its escape
+    backslashes outside inline code, so ``\\*arr`` reads ``*arr``."""
+    import re
+
+    from houndarr.routes.changelog import _render_changelog_bullet
+
+    # Same bullet joining as the modal's parser, which skips Unreleased.
+    bullets: list[str] = []
+    for line in cl.CHANGELOG_PATH.read_text(encoding="utf-8").splitlines():
+        if line.startswith("- "):
+            bullets.append(line[2:])
+        elif bullets and line.startswith("  "):
+            bullets[-1] = f"{bullets[-1]} {line.strip()}"
+
+    def outside_code(text: str) -> str:
+        return re.sub(r"<code[^>]*>.*?</code>|`[^`]+`", "", text)
+
+    starred = [bullet for bullet in bullets if r"\*arr" in outside_code(bullet)]
+    assert starred
+    for bullet in starred:
+        rendered = outside_code(str(_render_changelog_bullet(bullet)))
+        assert "*arr" in rendered
+        assert r"\*arr" not in rendered
+    escape_re = re.compile(r"\\[!-/:-@\[-`{-~]")
+    for bullet in bullets:
+        assert not escape_re.search(outside_code(str(_render_changelog_bullet(bullet)))), bullet
+
+
 def test_link_substitution_blocks_data_scheme() -> None:
     from houndarr.routes.changelog import _render_changelog_bullet
 

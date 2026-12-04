@@ -19,6 +19,7 @@ Four endpoints, all authenticated (handled by ``AuthMiddleware``):
 from __future__ import annotations
 
 import re
+import string
 from html import escape
 from typing import Annotated
 
@@ -41,13 +42,26 @@ __all__ = ["_render_changelog_bullet", "router"]
 router = APIRouter(prefix="/settings/changelog", tags=["changelog"])
 
 _GITHUB_ISSUES_URL = "https://github.com/av1155/houndarr/issues"
+_ANCHOR_ATTRS = (
+    'target="_blank" rel="noopener noreferrer" '
+    'class="text-brand-300 hover:text-brand-200 underline underline-offset-2"'
+)
 
-# Order: matches newline lookups that would otherwise be eaten by the
-# escaping pass.  We escape the whole bullet first, then re-introduce the
-# known-safe subset of markdown back in (inline code, bold, links, issue
-# refs).  This keeps the vocabulary bounded and avoids pulling in a full
-# markdown library for a closed set of patterns.
-_INLINE_CODE_RE = re.compile(r"`([^`]+)`")
+# The bullet is escaped first, then a known-safe subset of markdown is
+# re-introduced (inline code, bold, links, issue refs).  This keeps the
+# vocabulary bounded and avoids pulling in a full markdown library for a
+# closed set of patterns.  Inline code and backslash escapes are read in
+# one left-to-right pass, because a backslash inside a code span is
+# literal while one before ASCII punctuation outside it is an escape.
+_CODE_OR_ESCAPE_RE = re.compile(rf"`([^`]+)`|\\([{re.escape(string.punctuation)}])")
+# An escaped character waits in the Private Use Area while the markup
+# patterns run, so it can never open or close one, and comes back last as
+# HTML-escaped text.  A bullet that holds such a character itself renders
+# it as that punctuation, still escaped and still behind the URL check.
+_ESCAPE_PLACEHOLDER_BASE = 0xE000
+_RESTORE_ESCAPES = str.maketrans(
+    {chr(_ESCAPE_PLACEHOLDER_BASE + ord(c)): escape(c) for c in string.punctuation}
+)
 _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
 # URL pattern allows one level of nested parentheses so links like
 # https://en.wikipedia.org/wiki/Foo_(bar) render correctly.
@@ -79,14 +93,28 @@ def _is_safe_url(url: str) -> bool:
 def _link_substitution(match: re.Match[str]) -> str:
     """Return either an <a> tag or the original text if the URL is unsafe."""
     text, url = match.group(1), match.group(2)
-    if not _is_safe_url(url):
-        # Re-emit the original markdown so the raw text is visible but
-        # not clickable.  The captures came from already-escape()d text.
+    # Judge the URL as it will render: an escaped colon is still a colon.
+    if not _is_safe_url(url.translate(_RESTORE_ESCAPES)):
+        # Re-emit the link as markdown text so it is visible but not
+        # clickable.  The captures came from already-escape()d text.
         return f"[{text}]({url})"
-    return (
-        f'<a href="{url}" target="_blank" rel="noopener noreferrer" '
-        f'class="text-brand-300 hover:text-brand-200 underline underline-offset-2">{text}</a>'
-    )
+    return f'<a href="{url}" {_ANCHOR_ATTRS}>{text}</a>'
+
+
+def _escape_with_code_and_placeholders(raw: str) -> str:
+    """Return *raw* HTML-escaped, with code spans rendered and escapes parked."""
+    parts: list[str] = []
+    pos = 0
+    for match in _CODE_OR_ESCAPE_RE.finditer(raw):
+        parts.append(escape(raw[pos : match.start()]))
+        code, escaped = match.groups()
+        if code is not None:
+            parts.append(f'<code class="text-brand-300">{escape(code)}</code>')
+        else:
+            parts.append(chr(_ESCAPE_PLACEHOLDER_BASE + ord(escaped)))
+        pos = match.end()
+    parts.append(escape(raw[pos:]))
+    return "".join(parts)
 
 
 def _render_changelog_bullet(raw: str) -> Markup:
@@ -94,10 +122,12 @@ def _render_changelog_bullet(raw: str) -> Markup:
 
     Escapes the input, then re-applies the small vocabulary actually used
     in ``CHANGELOG.md``: `` `inline code` ``, ``**bold**``, ``[text](url)``,
-    and ``(#123)`` issue references (linked to GitHub).
+    and ``(#123)`` issue references (linked to GitHub).  A backslash
+    before ASCII punctuation outside inline code keeps that character
+    literal and is itself dropped, as in Markdown (``\\*arr`` reads
+    ``*arr``).
     """
-    safe = escape(raw)
-    safe = _INLINE_CODE_RE.sub(r'<code class="text-brand-300">\1</code>', safe)
+    safe = _escape_with_code_and_placeholders(raw)
     safe = _BOLD_RE.sub(r"<strong>\1</strong>", safe)
     # Link targets are HTML-escaped by the preceding escape() pass, so the
     # URL is already safe for insertion into an href attribute.  The
@@ -105,14 +135,13 @@ def _render_changelog_bullet(raw: str) -> Markup:
     # URLs never reach an href even if CHANGELOG.md contains them.
     safe = _LINK_RE.sub(_link_substitution, safe)
     safe = _ISSUE_REF_RE.sub(
-        (
-            r'(<a href="' + _GITHUB_ISSUES_URL + r'/\1" target="_blank" rel="noopener noreferrer" '
-            r'class="text-brand-300 hover:text-brand-200 underline underline-offset-2">#\1</a>)'
-        ),
+        r'(<a href="' + _GITHUB_ISSUES_URL + r'/\1" ' + _ANCHOR_ATTRS + r">#\1</a>)",
         safe,
     )
+    safe = safe.translate(_RESTORE_ESCAPES)
     # Input was escape()d first, then a closed vocabulary of markdown patterns
-    # (code, bold, links, issue refs) was re-applied with escaped capture groups.
+    # (code, bold, links, issue refs) was re-applied with escaped capture groups,
+    # and parked escapes come back as escape()d characters.
     # No user-authored raw HTML reaches the template context.
     return Markup(safe)  # noqa: S704  # nosec  # nosem
 

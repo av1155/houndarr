@@ -245,11 +245,9 @@
     });
     initTooltips(document);
   }
-  if (document.body) {
-    document.body.addEventListener("htmx:afterSwap", function (event) {
-      initTooltips(event.target);
-    }, { signal });
-  }
+  document.body.addEventListener("htmx:afterSwap", function (event) {
+    initTooltips(event.target);
+  }, { signal });
 
   window.initTooltips = initTooltips;
 })();

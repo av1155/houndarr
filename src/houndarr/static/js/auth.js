@@ -190,11 +190,9 @@
     if (typeof alert.scrollIntoView === 'function') {
       alert.scrollIntoView({ block: 'center', behavior: 'auto' });
     }
-    var dismissAlert = function () {
+    form.addEventListener('input', function () {
       alert.remove();
-      form.removeEventListener('input', dismissAlert);
-    };
-    form.addEventListener('input', dismissAlert, { signal: signal });
+    }, { once: true, signal: signal });
   }
 
   function initAll(root) {

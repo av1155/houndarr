@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from houndarr.engine.search_loop import forget_chronological_walks
 from houndarr.errors import InstanceValidationError
 from houndarr.services.instance_validation import (
     API_KEY_MISSING_MESSAGE,
@@ -625,4 +626,5 @@ async def submit_update(
         # the initial get_instance and the UPDATE; treat as not-found
         # so the route answers as it would for the original lookup miss.
         raise InstanceNotFoundError("Instance not found.")
+    forget_chronological_walks(instance_id)
     return updated

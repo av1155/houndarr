@@ -71,6 +71,16 @@ offset runs past the end of available data, it wraps back to page
 upgrade pass already had this treatment; the fix extended it to
 missing and cutoff passes.
 
+A pass that stops partway down a page also remembers what it searched
+on that page, so the next cycle moves on even when the cooldown has
+already ended. With `Cooldown (days)` or `Cutoff Cooldown` at 0 it
+remembers everything it searched since it last started from page 1, so
+a season, artist or author that appears on several pages is searched
+once each time the walk goes through the list. That memory is not
+saved: after a restart, items already searched on the current page
+are searched again unless they are on cooldown, and so is a season,
+artist or author met again later in that pass through the list.
+
 Offsets reset to page 1 when you save instance settings. Toggle
 upgrade search off to reset the upgrade offset to zero.
 

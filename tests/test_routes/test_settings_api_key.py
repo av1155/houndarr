@@ -250,6 +250,21 @@ def test_api_key_generate_hx_response_triggers_reveal(db: None, app: TestClient)
     assert stored.hash == hash_api_key(plaintext_key)
 
 
+def test_api_key_reveal_dialog_keeps_the_page_out_of_history(db: None, app: TestClient) -> None:
+    """htmx saves no localStorage snapshot while the plaintext key is in the page."""
+    _login(app)
+
+    response = app.post(
+        "/settings/api-key/generate",
+        headers={**csrf_headers(app), "HX-Request": "true"},
+    )
+
+    dialog = re.search(rb'<dialog[^>]*id="api-key-reveal-modal"[^>]*>', response.content)
+    assert dialog is not None
+    assert b'hx-history="false"' in dialog.group(0)
+    assert b'hx-history="false"' not in app.get("/settings").content
+
+
 def test_api_key_regenerate_replaces_hash_and_invalidates_old_key(
     db: None,
     app: TestClient,

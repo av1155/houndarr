@@ -1628,6 +1628,58 @@ def test_api_key_reveal_copy_fallback_targets_open_dialog(
     )
 
 
+def _open_api_key_reveal(page: Page) -> str:
+    """Generate (or regenerate) the API key on Settings and return the key shown."""
+    _open_admin_dropdown(page)
+    submit = page.locator('form[action$="/settings/api-key/generate"] button[type="submit"]')
+    regenerate = submit.inner_text().strip() == "Regenerate key"
+    submit.click()
+    if regenerate:
+        page.locator("#confirm-go").click()
+    expect(page.locator("dialog#api-key-reveal-modal[open]")).to_be_visible(timeout=4_000)
+    return page.locator("#houndarr-api-key-token").inner_text().strip()
+
+
+def _history_cache(page: Page) -> str:
+    return page.evaluate("() => localStorage.getItem('htmx-history-cache') || ''")
+
+
+@pytest.mark.integration
+def test_back_with_the_api_key_shown_keeps_it_out_of_history(logged_in_page: Page) -> None:
+    """Back with the one-time key on screen must not save it to htmx's
+    localStorage history cache, and Forward must not bring it back."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    key = _open_api_key_reveal(page)
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    assert key not in _history_cache(page)
+
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator(".pill-nav")).to_be_visible()
+    expect(page.locator("#api-key-reveal-modal")).to_have_count(0)
+    assert key not in page.content()
+    assert key not in _history_cache(page)
+
+
+@pytest.mark.integration
+def test_closing_the_api_key_dialog_lets_history_save_settings(logged_in_page: Page) -> None:
+    """Once the key dialog is closed, leaving Settings saves it to the
+    history cache again, without the key."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    key = _open_api_key_reveal(page)
+    page.get_by_role("button", name="I copied it").click()
+    expect(page.locator("#api-key-reveal-modal")).to_have_count(0)
+
+    _nav_to(page, "Dashboard", "dashboard")
+    raw = _history_cache(page)
+    assert any(entry["url"].endswith("/settings") for entry in json.loads(raw))
+    assert key not in raw
+
+
 @pytest.mark.integration
 def test_admin_reset_instances_refreshes_table_without_reload(
     logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str

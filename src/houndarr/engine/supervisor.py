@@ -207,8 +207,8 @@ class Supervisor:
         # values (0 forever on a never-synced instance), so the first failure
         # in a streak must be visible at the default log level.  Repeats stay
         # at debug, mirroring the one ``Could not reach`` row per outage;
-        # membership clears on the next successful refresh, and on a stop
-        # or start.
+        # membership clears when the *arr answers (a successful refresh, or
+        # a snapshot read it refused or garbled), and on a stop or start.
         self._snapshot_fail_warned: set[int] = set()
         # Instances whose snapshot read or reconcile fetch is in a streak of
         # answers the *arr refused or that could not be parsed (a revoked key
@@ -921,6 +921,8 @@ class Supervisor:
                     except (httpx.TransportError, ClientTransportError):
                         raise
                     except _ARR_READ_ERRORS as exc:
+                        # An answer, even a refusal, ends an outage streak.
+                        self._snapshot_fail_warned.discard(instance.core.id)
                         self._read_failed(
                             self._snapshot_read_warned,
                             instance,

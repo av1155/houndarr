@@ -249,6 +249,34 @@ async def test_a_transport_error_keeps_its_own_branch(
 
 
 @pytest.mark.asyncio()
+async def test_a_refused_read_between_two_outages_lets_the_second_warn(
+    seeded_instances: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Outage, then the *arr answers with a 401, then a second outage: each warns."""
+    supervisor = Supervisor(master_key=MASTER_KEY)
+    request = httpx.Request("GET", "http://sonarr:8989/api/v3/wanted/missing")
+    refused = httpx.HTTPStatusError(
+        "401", request=request, response=httpx.Response(401, request=request)
+    )
+    outage = httpx.ConnectError("connection refused")
+
+    with (
+        caplog.at_level(logging.DEBUG, logger=_LOGGER),
+        patch.object(
+            supervisor_module.get_adapter(InstanceType.sonarr),
+            "fetch_instance_snapshot",
+            AsyncMock(side_effect=[outage, refused, outage]),
+        ),
+    ):
+        for _ in range(3):
+            await supervisor._refresh_one_snapshot(_sonarr())
+
+    warnings = [m for level, m, _ in _lines(caplog, "snapshot refresh") if level == logging.WARNING]
+    assert len(warnings) == 3
+    assert "(HTTP 401 from /api/v3/wanted/missing)" in warnings[1]
+
+
+@pytest.mark.asyncio()
 async def test_stopping_the_instance_warns_about_an_outage_again(
     seeded_instances: None, caplog: pytest.LogCaptureFixture
 ) -> None:

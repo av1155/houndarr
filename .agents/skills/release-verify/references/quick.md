@@ -44,7 +44,7 @@ A check that fails the way an open issue describes is KNOWN #<n> while `gh issue
 
 `image`: the image builds; record its id.
 
-`browser-chromium`: junit tests equal the collected count (46 at ebc40c6) with no failure, error or skip; the stack is torn down; the lock is released; `git status --porcelain` is empty. One rerun of a single failing case is allowed and recorded, since dialog animations have flaked before.
+`browser-chromium`: junit tests equal the collected count (52 at 99757b9) with no failure, error or skip; the stack is torn down; the lock is released; `git status --porcelain` is empty. One rerun of a single failing case is allowed and recorded, since dialog animations have flaked before.
 
 `fresh-boot`: Expect `"No master key file at"` exactly once and before `"Master key loaded from"`; `"Database initialized at schema version"` with the code's `SCHEMA_VERSION`, which the stored `schema_version` also equals; every one-time marker the code writes on a fresh database (the script lists the stored markers beside the `*_complete` keys in `database.py`; read the fresh-install path to tell which apply) stored as 1; the master key at mode 600 owned 1000:1000 and the database owned 1000:1000; PID 1 at uid 1000; `healthy`; `POST /setup` 303; 0 `Traceback` and 0 `ERROR:` or `CRITICAL:` lines beside a positive count of `Application startup complete`; `docker stop -t 30` exits 0 with `"Houndarr shutting down"` in the log.
 

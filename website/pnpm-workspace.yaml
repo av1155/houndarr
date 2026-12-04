@@ -101,12 +101,14 @@ overrides:
   undici: ">=7.30.1 <8"
   # dompurify <3.5.0 carries GHSA-hrxw-jjj6-2g2j (CVE-2026-144292,
   # high: a nested <form> lets a template expression reassemble when
-  # SAFE_FOR_TEMPLATES output is parsed again), fixed by 3.5.0.
-  # Supersedes the earlier >=3.4.17 floor for GHSA-cg2g-xh64-v4q7
-  # (critical: split template expressions survive SAFE_FOR_TEMPLATES in
-  # an attached shadow root) and GHSA-mrv2-3pqr-j5jr (an IN_PLACE hook
-  # that removes a parent or sibling leaves the detached subtree's event
-  # handlers), plus the low-severity GHSA-c6gr-qvv4-5v3f,
+  # SAFE_FOR_TEMPLATES output is parsed again), fixed by 3.5.0, and the
+  # medium GHSA-qm7q-q8h9-jg8q (CVE-2026-140391: the same reparse bypass
+  # through nested <form> and orphaned end tags), fixed by 3.4.18.
+  # Supersedes the earlier >=3.4.17 floor for the low-severity
+  # GHSA-cg2g-xh64-v4q7 (split template expressions survive
+  # SAFE_FOR_TEMPLATES in an attached shadow root), GHSA-mrv2-3pqr-j5jr
+  # (an IN_PLACE hook that removes a parent or sibling leaves the
+  # detached subtree's event handlers), GHSA-c6gr-qvv4-5v3f,
   # GHSA-6688-9rhm-gjv2, and GHSA-p98j-92pf-mc4p; the >=3.4.13 floor for
   # GHSA-55q2-fjhq-7xh7, the >=3.4.12 floor for GHSA-c2j3-45gr-mqc4, and
   # the >=3.4.11 floor before them that cleared the eight-advisory

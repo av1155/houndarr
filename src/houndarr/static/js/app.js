@@ -170,9 +170,22 @@ window.__houndarrAppController = new AbortController();
     showToast(requestFailedMessage(detail.xhr));
   }, { signal });
 
+  const UNREACHABLE_MESSAGE = 'Could not reach Houndarr. Check that it is running, then try again.';
+
   document.body.addEventListener('htmx:sendError', function (evt) {
     if (!isMutation(evt.detail)) return;
-    showToast('Could not reach Houndarr. Check that it is running, then try again.');
+    showToast(UNREACHABLE_MESSAGE);
+  }, { signal });
+
+  // htmx fires sendError only on the sending element, so it never reaches <body> once a swap
+  // removed that element while the request ran, such as a row's Disable after the table redrew.
+  document.body.addEventListener('htmx:beforeRequest', function (evt) {
+    const { elt, xhr } = evt.detail;
+    // settings.js toasts an instance dialog's failed save itself, with the instance's name.
+    if (!isMutation(evt.detail) || elt.matches('form[data-form-mode]')) return;
+    xhr.addEventListener('error', function () {
+      if (!elt.isConnected) showToast(UNREACHABLE_MESSAGE);
+    });
   }, { signal });
 
   function consumeFlashCookie() {

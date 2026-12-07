@@ -3443,34 +3443,109 @@ def test_add_save_that_lands_after_settings_reopened_shows(
         page.unroute(_ADD_SAVE)
 
 
-@pytest.mark.integration
-def test_toggle_failure_after_its_row_was_replaced_says_so(
-    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
-) -> None:
-    """A failed Enable/Disable whose row an Admin reset re-rendered meanwhile still toasts."""
-    for p in _EXPECTED_500_CONSOLE_NOISE:
-        console_guard.allow(p)
-    page = logged_in_page
-    name = f"E2E Toggle fail {uuid.uuid4().hex[:8]}"
+def _hold_toggle_past_a_reset(
+    page: Page, houndarr_url: str, mock_sonarr_url: str, name: str
+) -> tuple[Locator, Route]:
+    """Click Disable on a new instance *name*, hold it, and let an Admin reset redraw its row."""
     page.goto(f"{houndarr_url}/settings")
     _submit_form(_open_tested_add_form(page, mock_sonarr_url, name))
     expect(page.locator("#instance-tbody tr").filter(has_text=name)).to_have_count(1)
     _wait_for_htmx_idle(page)
     row = _row_by_id(page, name)
     toggles = _hold_requests(page, _TOGGLE, restore=False)
+    row.locator('button[hx-post*="/toggle-enabled"]').click()
+    toggle = _wait_for_held(page, toggles)
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="instances"]').click()
+    page.locator("#confirm-go").click()
+    expect(page.locator("#admin-flash")).to_contain_text("Policy settings reset")
+    return row, toggle
+
+
+# Counts writes to any toast's label from here on, so a toast that a second one replaced shows.
+_COUNT_TOAST_WRITES = """() => {
+  window.__toastWrites = 0;
+  new MutationObserver((records) => {
+    window.__toastWrites += records.filter(
+      (r) => r.target.classList?.contains('toast__label')).length;
+  }).observe(document.body, { childList: true, subtree: true });
+}"""
+
+
+def _toast_writes(page: Page) -> int:
+    return page.evaluate("() => window.__toastWrites")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("failure", ["server-error", "unreachable"])
+def test_toggle_failure_after_its_row_was_replaced_says_so(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, failure: str
+) -> None:
+    """A failed Enable/Disable whose row an Admin reset re-rendered meanwhile still toasts."""
+    for p in [*_EXPECTED_500_CONSOLE_NOISE, r"net::ERR_FAILED"]:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Toggle fail {uuid.uuid4().hex[:8]}"
     try:
-        row.locator('button[hx-post*="/toggle-enabled"]').click()
-        toggle = _wait_for_held(page, toggles)
-        _open_admin_dropdown(page)
-        page.locator('button[data-confirm-reset="instances"]').click()
-        page.locator("#confirm-go").click()
-        expect(page.locator("#admin-flash")).to_contain_text("Policy settings reset")
-        toggle.fulfill(status=500, body="")
-        expect(page.locator("#toast .toast__label")).to_have_text(
-            "Request failed (HTTP 500). Reload the page and try again."
-        )
+        _, toggle = _hold_toggle_past_a_reset(page, houndarr_url, mock_sonarr_url, name)
+        if failure == "server-error":
+            toggle.fulfill(status=500, body="")
+            message = "Request failed (HTTP 500). Reload the page and try again."
+        else:
+            toggle.abort("failed")
+            message = "Could not reach Houndarr. Check that it is running, then try again."
+        expect(page.locator("#toast .toast__label")).to_have_text(message)
     finally:
         page.unroute(_TOGGLE)
+
+
+@pytest.mark.integration
+def test_toggle_after_its_row_was_replaced_lands_without_a_toast(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str
+) -> None:
+    """A Disable that succeeds after an Admin reset redrew its row updates the new row quietly."""
+    page = logged_in_page
+    name = f"E2E Toggle late {uuid.uuid4().hex[:8]}"
+    try:
+        row, toggle = _hold_toggle_past_a_reset(page, houndarr_url, mock_sonarr_url, name)
+        page.evaluate(_COUNT_TOAST_WRITES)
+        _release(toggle)
+        expect(row.locator('button[hx-post*="/toggle-enabled"]')).to_have_text("Enable")
+        _wait_for_htmx_idle(page)
+        assert _toast_writes(page) == 0
+    finally:
+        page.unroute(_TOGGLE)
+
+
+@pytest.mark.integration
+def test_check_now_that_cannot_reach_houndarr_after_a_switch_flip_says_so(
+    logged_in_page: Page, console_guard
+) -> None:
+    """A Check now that fails to send after the auto-check switch redrew its row still toasts."""
+    console_guard.allow(r"net::ERR_FAILED")
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    # Stand-in answer: the real one would change the suite's settings.
+    page.route(
+        _AUTO_CHECK_SWITCH,
+        lambda route: route.fulfill(
+            status=200, content_type="text/html", body=_status_row("switch")
+        ),
+    )
+    checks = _hold_requests(page, _CHECK_NOW, restore=False)
+    try:
+        _open_admin_dropdown(page)
+        page.locator('#update-check-status button[hx-post$="/update-check/refresh"]').click()
+        check = _wait_for_held(page, checks)
+        _flip_switch(page, "Automatically check for new releases")
+        expect(page.locator('#update-check-status[data-e2e="switch"]')).to_have_count(1)
+        check.abort("failed")
+        expect(page.locator("#toast .toast__label")).to_have_text(
+            "Could not reach Houndarr. Check that it is running, then try again."
+        )
+    finally:
+        page.unroute(_AUTO_CHECK_SWITCH)
+        page.unroute(_CHECK_NOW)
 
 
 @pytest.mark.integration
@@ -3492,12 +3567,16 @@ def test_closed_save_answered_with_a_server_error_toasts_once(
         _close_instance_dialog(page)
         if left:
             _nav_to(page, "Dashboard", "dashboard")
+        page.evaluate(_COUNT_TOAST_WRITES)
         save.fulfill(status=500, body="")
-        generic = "Request failed (HTTP 500). Reload the page and try again."
-        # The label holds the last toast, so a second one would replace app.js's text.
-        expect(page.locator("#toast .toast__label")).to_have_text(
-            f"{name} not added: {generic}" if left else generic
+        # A 500 can follow a save that went through, so the toast cannot say it was not added.
+        message = (
+            f"Could not confirm {name} was added (HTTP 500). Reload the page to check."
+            if left
+            else "Request failed (HTTP 500). Reload the page and try again."
         )
+        expect(page.locator("#toast .toast__label")).to_have_text(message)
+        assert _toast_writes(page) == 1
     finally:
         page.unroute(_ADD_SAVE)
 
@@ -3517,11 +3596,11 @@ def test_refused_save_from_a_closed_dialog_says_why(
         form = _open_tested_add_form(page, mock_sonarr_url, name)
         form.locator('input[name="cooldown_days"]').fill("99999")
         pattern = _ADD_SAVE
-        message = f"{name} not added: Cooldown (days) must be 3650 or less."
+        message = f"Could not add {name}: Cooldown (days) must be 3650 or less."
     else:
         form = _add_instance_and_open_edit(page, mock_sonarr_url, name)
         pattern = _EDIT_SAVE
-        message = f"{name} not saved: Test connection successfully before saving changes."
+        message = f"Could not save {name}: Test connection successfully before saving changes."
     saves = _hold_requests(page, pattern, restore=False, method="POST")
     try:
         _submit_form(form)
@@ -3560,7 +3639,7 @@ def test_refused_save_from_a_closed_dialog_leaves_the_newer_dialog_alone(
         _release(save)
 
         expect(page.locator("#add-instance-modal > .toast")).to_contain_text(
-            f"{name} not saved: Test connection successfully before saving changes."
+            f"Could not save {name}: Test connection successfully before saving changes."
         )
         expect(page.locator("#instance-connection-status")).to_contain_text("Connected to")
         expect(newer.locator("#instance-submit-btn")).to_be_enabled()
@@ -3585,7 +3664,9 @@ def test_save_for_an_instance_deleted_after_its_dialog_closed_says_so(
         page.locator("#confirm-go").click()
         expect(row).to_have_count(0)
         _release(save)
-        expect(page.locator("#toast")).to_contain_text(f"{name} not saved: Instance not found.")
+        expect(page.locator("#toast")).to_contain_text(
+            f"Could not save {name}: Instance not found."
+        )
     finally:
         page.unroute(_EDIT_SAVE)
 
@@ -3611,7 +3692,7 @@ def test_refused_save_after_leaving_settings_says_why(
         expect(page.locator('#app-content [data-page-key="settings-help"]')).to_have_count(1)
         _release(save)
         expect(page.locator("#toast")).to_contain_text(
-            f"{name} not saved: Test connection successfully before saving changes."
+            f"Could not save {name}: Test connection successfully before saving changes."
         )
     finally:
         page.unroute(_EDIT_SAVE)
@@ -3632,8 +3713,9 @@ def test_closed_save_that_cannot_reach_houndarr_says_so(
         save = _wait_for_held(page, saves)
         _close_instance_dialog(page)
         save.abort("failed")
-        expect(page.locator("#toast")).to_contain_text(
-            f"{name} not added: Could not reach Houndarr"
+        expect(page.locator("#toast .toast__label")).to_have_text(
+            f"Could not reach Houndarr to confirm {name} was added. "
+            "Check that it is running, then reload the page."
         )
     finally:
         page.unroute(_ADD_SAVE)
@@ -3653,7 +3735,7 @@ def test_save_the_server_cannot_read_says_so(
     page.goto(f"{houndarr_url}/settings")
     form = _open_tested_add_form(page, mock_sonarr_url, name)
     saves = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
-    message = f"{name} not added: Request failed (HTTP 422)"
+    message = f"Could not add {name}: Request failed (HTTP 422)"
     try:
         _submit_form(form)
         save = _wait_for_held(page, saves)

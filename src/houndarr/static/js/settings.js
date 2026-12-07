@@ -1130,14 +1130,18 @@ function watchSaveForClosedDialog(form, xhr) {
   const name = isEdit
     ? form.dataset.instanceName
     : form.querySelector('[data-instance-field="name"]')?.value.trim();
-  const prefix = `${name || 'Instance'} ${isEdit ? 'not saved' : 'not added'}: `;
+  const save = {
+    label: name || 'the instance',
+    verb: isEdit ? 'save' : 'add',
+    done: isEdit ? 'saved' : 'added',
+  };
   // No page signal: the answer can land after Settings was left or rendered again.
   const watch = new AbortController();
   const onEnd = (evt) => {
     if (evt.detail.xhr !== xhr) return;
     watch.abort();
-    const failure = closedDialogSaveFailure(evt, form);
-    if (failure) window.houndarrShowToast(prefix + failure);
+    const message = closedDialogSaveFailure(evt, form, save);
+    if (message) window.houndarrShowToast(message);
   };
   form.addEventListener('htmx:afterOnLoad', onEnd, { signal: watch.signal });
   form.addEventListener('htmx:sendError', onEnd, { signal: watch.signal });
@@ -1148,27 +1152,29 @@ function isInstanceDialogGone(form) {
   return !dialog?.open || Boolean(dialog.__hxClosing);
 }
 
-// Empty when the open dialog shows the outcome or app.js has toasted it already.
-function closedDialogSaveFailure(evt, form) {
+// Empty when the open dialog shows the outcome or app.js has toasted it already. Only a 422 is
+// sure nothing changed: any other failure can follow a save that went through.
+function closedDialogSaveFailure(evt, form, { label, verb, done }) {
   const { xhr } = evt.detail;
   if (evt.type === 'htmx:sendError') {
-    return form.isConnected
-      ? ''
-      : 'Could not reach Houndarr. Check that it is running, then try again.';
+    if (form.isConnected) return '';
+    return (
+      `Could not reach Houndarr to confirm ${label} was ${done}. ` +
+      'Check that it is running, then reload the page.'
+    );
   }
   if (!evt.detail.failed) return '';
   if (xhr.status !== 422) {
     // app.js toasts it from htmx:beforeSwap, which reaches <body> through the send-time target.
-    return evt.detail.requestConfig.target?.isConnected
-      ? ''
-      : window.houndarrRequestFailedMessage(xhr);
+    if (evt.detail.requestConfig.target?.isConnected) return '';
+    return `Could not confirm ${label} was ${done} (HTTP ${xhr.status}). Reload the page to check.`;
   }
   // Only a refusal is swapped into the form's own status line; no other 422 body has a reason.
   const reason = form.contains(evt.detail.target)
     ? new DOMParser().parseFromString(xhr.responseText, 'text/html').body.textContent.trim()
     : '';
   if (reason && !isInstanceDialogGone(form)) return '';
-  return reason || window.houndarrRequestFailedMessage(xhr);
+  return `Could not ${verb} ${label}: ${reason || window.houndarrRequestFailedMessage(xhr)}`;
 }
 
 function syncSettingsPage() {

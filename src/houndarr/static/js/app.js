@@ -439,6 +439,41 @@ window.__houndarrAppController = new AbortController();
         el.remove();
       });
     releaseOrphanedModalState();
+    // The Updates switches save on change and are never re-rendered, while htmx's
+    // copy keeps only the checked attribute they loaded with.
+    document.querySelectorAll('#admin-updates input[type="checkbox"]').forEach((input) => {
+      input.toggleAttribute('checked', input.checked);
+    });
+  }, { signal });
+
+  // htmx restores Settings from the copy it saved when the page was left, so a
+  // settings change that finishes later, such as a save whose answer lands on
+  // another page, would be missing on Back or Forward; drop the copy instead.
+  function forgetSettingsSnapshot() {
+    try {
+      const cache = JSON.parse(localStorage.getItem('htmx-history-cache')) || [];
+      const kept = cache.filter((item) => !item.content?.includes('data-page-key="settings"'));
+      if (kept.length < cache.length) {
+        localStorage.setItem('htmx-history-cache', JSON.stringify(kept));
+      }
+    } catch {
+      // Storage is off or the cache unreadable, so htmx has no copy to restore either.
+    }
+  }
+
+  // A copy saved before this document loaded can predate an upgrade or a save the
+  // reload cut off, and Back from here still restores it.
+  if (!window.__houndarrSettingsSnapshotChecked) {
+    window.__houndarrSettingsSnapshotChecked = true;
+    forgetSettingsSnapshot();
+  }
+
+  document.body.addEventListener('htmx:beforeRequest', function (evt) {
+    const { verb, path } = evt.detail.requestConfig;
+    if (verb.toLowerCase() === 'get') return;
+    if (!routeIsActive(`${window.houndarrClientHelpers?.basePath || ''}/settings`, path)) return;
+    // On the request itself: its answer can land with no live target, after this script re-ran.
+    evt.detail.xhr.addEventListener('loadend', forgetSettingsSnapshot);
   }, { signal });
 
   window.addEventListener('popstate', function () {

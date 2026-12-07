@@ -123,8 +123,9 @@ async def admin_reset_instances(
     message = f"Policy settings reset to defaults for {count} instance{'s' if count != 1 else ''}."
     # The reset has committed, so a failed table refresh must not report the reset as failed.
     try:
-        instances = await list_instances(master_key=master_key)
         active_error_ids = await active_error_instance_ids()
+        # This table replaces every row shown by then, so list the rows last.
+        instances = await list_instances(master_key=master_key)
     except Exception:
         logger.exception("Policy reset applied; refreshing the instance table failed")
         instances = []

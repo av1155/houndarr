@@ -467,10 +467,12 @@ function initSettingsPage() {
     document.body.addEventListener(
       'htmx:beforeRequest',
       (evt) => {
-        const { target } = evt.detail;
+        const { target, elt, xhr } = evt.detail;
         if (target.id === 'instance-tbody' || target.id.startsWith('instance-row-')) {
           // No signal: an answer that lands after Settings re-renders follows into the new page.
           target.addEventListener('htmx:beforeSwap', followReplacedInstanceTarget);
+        } else if (target === addInstanceModalContent) {
+          watchOpenFromDetachedButton(elt, xhr);
         }
       },
       { signal },
@@ -673,28 +675,31 @@ function initSettingsPage() {
     );
 
     // app.js toasts failed mutations only, since the dashboard polls; opening this dialog is a click.
-    function endModalOpen(evt, failureMessage) {
+    function endModalOpen(evt) {
       if (pendingModalShow && evt.detail.target === addInstanceModalContent) {
-        window.houndarrShowToast(failureMessage);
+        window.houndarrShowToast(
+          evt.type === 'htmx:sendError'
+            ? 'Could not reach Houndarr. Check that it is running, then try again.'
+            : window.houndarrRequestFailedMessage(evt.detail.xhr),
+        );
       }
       pendingModalShow = false;
     }
 
-    document.body.addEventListener(
-      'htmx:responseError',
-      (evt) => {
-        endModalOpen(evt, window.houndarrRequestFailedMessage(evt.detail.xhr));
-      },
-      { signal },
-    );
+    document.body.addEventListener('htmx:responseError', endModalOpen, { signal });
+    document.body.addEventListener('htmx:sendError', endModalOpen, { signal });
 
-    document.body.addEventListener(
-      'htmx:sendError',
-      (evt) => {
-        endModalOpen(evt, 'Could not reach Houndarr. Check that it is running, then try again.');
-      },
-      { signal },
-    );
+    // htmx reports a failed load only on the Edit button, which a row redrawn meanwhile removed.
+    function watchOpenFromDetachedButton(opener, xhr) {
+      const watch = new AbortController();
+      // After Settings was left, the dialog this click would have opened no longer matters.
+      const onFail = (evt) => {
+        if (evt.detail.xhr === xhr && !opener.isConnected && !signal.aborted) endModalOpen(evt);
+      };
+      opener.addEventListener('htmx:responseError', onFail, { signal: watch.signal });
+      opener.addEventListener('htmx:sendError', onFail, { signal: watch.signal });
+      xhr.addEventListener('loadend', () => watch.abort());
+    }
   })();
 
   /* Admin dropdown: collapse + expand animation, plus confirm-dialog
@@ -1152,8 +1157,8 @@ function isInstanceDialogGone(form) {
   return !dialog?.open || Boolean(dialog.__hxClosing);
 }
 
-// Empty when the open dialog shows the outcome or app.js has toasted it already. Only a 422 is
-// sure nothing changed: any other failure can follow a save that went through.
+// Empty when the open dialog shows the outcome or app.js has toasted it already. A 422 leaves the
+// instance unchanged or finds it gone; any other failure can follow a save that went through.
 function closedDialogSaveFailure(evt, form, { label, verb, done }) {
   const { xhr } = evt.detail;
   if (evt.type === 'htmx:sendError') {

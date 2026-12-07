@@ -3107,6 +3107,9 @@ _PAGE_CHECK = re.compile(r"/settings/changelog/popup$")
 _ADD_SAVE = re.compile(r"/settings/instances$")
 _EDIT_SAVE = re.compile(r"/settings/instances/\d+$")
 _TOGGLE = re.compile(r"/settings/instances/\d+/toggle-enabled$")
+_TOGGLE_BUTTON = 'button[hx-post*="/toggle-enabled"]'
+_EDIT_LOAD = re.compile(r"/settings/instances/\d+/edit$")
+_EDIT_BUTTON = 'button[hx-get$="/edit"]'
 _STATUS_ROW_LOAD = re.compile(r"/settings/admin/update-check$")
 _AUTO_CHECK_SWITCH = re.compile(r"/settings/admin/update-check/preferences$")
 _CHECK_NOW = re.compile(r"/settings/admin/update-check/refresh$")
@@ -3342,7 +3345,7 @@ def test_closed_edit_save_lands_after_a_row_toggle(
     page.goto(f"{houndarr_url}/settings")
     try:
         row, save = _hold_closed_edit_save(page, mock_sonarr_url, name)
-        toggle = row.locator('button[hx-post*="/toggle-enabled"]')
+        toggle = row.locator(_TOGGLE_BUTTON)
         toggle.click()
         expect(toggle).to_have_text(re.compile(r"Enable"))
         _wait_for_htmx_idle(page)
@@ -3443,23 +3446,30 @@ def test_add_save_that_lands_after_settings_reopened_shows(
         page.unroute(_ADD_SAVE)
 
 
-def _hold_toggle_past_a_reset(
-    page: Page, houndarr_url: str, mock_sonarr_url: str, name: str
+def _hold_row_action_past_a_reset(
+    page: Page,
+    houndarr_url: str,
+    mock_sonarr_url: str,
+    name: str,
+    *,
+    button: str = _TOGGLE_BUTTON,
+    pattern: re.Pattern[str] = _TOGGLE,
 ) -> tuple[Locator, Route]:
-    """Click Disable on a new instance *name*, hold it, and let an Admin reset redraw its row."""
+    """Click *button* on a new instance *name*'s row, hold its request to *pattern*, and let
+    an Admin reset redraw the row."""
     page.goto(f"{houndarr_url}/settings")
     _submit_form(_open_tested_add_form(page, mock_sonarr_url, name))
     expect(page.locator("#instance-tbody tr").filter(has_text=name)).to_have_count(1)
     _wait_for_htmx_idle(page)
     row = _row_by_id(page, name)
-    toggles = _hold_requests(page, _TOGGLE, restore=False)
-    row.locator('button[hx-post*="/toggle-enabled"]').click()
-    toggle = _wait_for_held(page, toggles)
+    held = _hold_requests(page, pattern, restore=False)
+    row.locator(button).click()
+    request = _wait_for_held(page, held)
     _open_admin_dropdown(page)
     page.locator('button[data-confirm-reset="instances"]').click()
     page.locator("#confirm-go").click()
     expect(page.locator("#admin-flash")).to_contain_text("Policy settings reset")
-    return row, toggle
+    return row, request
 
 
 # Counts writes to any toast's label from here on, so a toast that a second one replaced shows.
@@ -3487,7 +3497,7 @@ def test_toggle_failure_after_its_row_was_replaced_says_so(
     page = logged_in_page
     name = f"E2E Toggle fail {uuid.uuid4().hex[:8]}"
     try:
-        _, toggle = _hold_toggle_past_a_reset(page, houndarr_url, mock_sonarr_url, name)
+        _, toggle = _hold_row_action_past_a_reset(page, houndarr_url, mock_sonarr_url, name)
         if failure == "server-error":
             toggle.fulfill(status=500, body="")
             message = "Request failed (HTTP 500). Reload the page and try again."
@@ -3507,14 +3517,46 @@ def test_toggle_after_its_row_was_replaced_lands_without_a_toast(
     page = logged_in_page
     name = f"E2E Toggle late {uuid.uuid4().hex[:8]}"
     try:
-        row, toggle = _hold_toggle_past_a_reset(page, houndarr_url, mock_sonarr_url, name)
+        row, toggle = _hold_row_action_past_a_reset(page, houndarr_url, mock_sonarr_url, name)
         page.evaluate(_COUNT_TOAST_WRITES)
         _release(toggle)
-        expect(row.locator('button[hx-post*="/toggle-enabled"]')).to_have_text("Enable")
+        expect(row.locator(_TOGGLE_BUTTON)).to_have_text("Enable")
         _wait_for_htmx_idle(page)
         assert _toast_writes(page) == 0
     finally:
         page.unroute(_TOGGLE)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("failure", ["server-error", "unreachable"])
+def test_edit_that_fails_to_load_after_its_row_was_replaced_says_so(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, failure: str
+) -> None:
+    """An Edit form that fails to load after an Admin reset redrew its row still toasts, and
+    no dialog opens."""
+    for p in [*_EXPECTED_500_CONSOLE_NOISE, r"net::ERR_FAILED"]:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Edit fail {uuid.uuid4().hex[:8]}"
+    try:
+        _, load = _hold_row_action_past_a_reset(
+            page,
+            houndarr_url,
+            mock_sonarr_url,
+            name,
+            button=_EDIT_BUTTON,
+            pattern=_EDIT_LOAD,
+        )
+        if failure == "server-error":
+            load.fulfill(status=500, body="")
+            message = "Request failed (HTTP 500). Reload the page and try again."
+        else:
+            load.abort("failed")
+            message = "Could not reach Houndarr. Check that it is running, then try again."
+        expect(page.locator("#toast .toast__label")).to_have_text(message)
+        expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+    finally:
+        page.unroute(_EDIT_LOAD)
 
 
 @pytest.mark.integration

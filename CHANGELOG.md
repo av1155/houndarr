@@ -108,7 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Delete` confirmed after its instance row refreshed under the confirm prompt deletes the instance instead of doing nothing. (#979)
 - An `Edit` dialog whose save finishes after another save refreshed the table closes instead of staying open with `Save` disabled. (#979)
 - A save refused after its instance dialog was closed shows why in a toast, such as `Could not save Sonarr 4K: Instance not found.` (#979)
-- An `Enable`, `Disable`, `Delete` or `Check now` that fails after its row refreshed shows a toast instead of nothing. (#979)
+- An `Enable`, `Disable`, `Edit`, `Delete` or `Check now` that fails after its row refreshed shows a toast instead of nothing. (#979)
 - A save the server cannot read keeps the instance dialog open and toasts `Request failed (HTTP 422)` instead of closing as if it saved. (#979)
 - Back or Forward onto Settings shows saves that finished after you left it, and the `Admin > Updates` switches as you left them. (#979)
 

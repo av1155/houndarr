@@ -186,21 +186,25 @@ overrides:
   # webpack-dev-server > express; only active during `pnpm start`.
   # Held to the 1.x line that express 4 declares.
   body-parser: ">=1.20.9 <2"
-  # websocket-driver <0.8.1 carries five advisories. Fixed in 0.8.0:
-  # GHSA-v36f-rjg3-3v46 (CVE-2026-140004, message corruption and DoS
-  # from a crafted client message), GHSA-9g4r-f5gq-qjrr
-  # (CVE-2026-140005, DoS from a single pong frame) and
-  # GHSA-c4gv-fww2-jp3r (CVE-2026-140003, DoS from a malformed
-  # Sec-WebSocket-Key1 header). Fixed in 0.8.1: GHSA-v674-7268-hvqh
+  # websocket-driver <0.8.3 carries GHSA-pgmr-8h6h-x8vv (CVE-2026-144302,
+  # high: memory exhaustion from a client that keeps sending message
+  # data after the server sent a Close frame) and GHSA-mxfr-rg9v-vp3c
+  # (CVE-2026-144303, high: a crash from message data sent in the same
+  # TCP chunk as the request headers), both fixed in 0.8.3.
+  # Supersedes the earlier >=0.8.1 floor that cleared GHSA-v674-7268-hvqh
   # (CVE-2026-140002) and GHSA-7487-9gcw-9w8w (CVE-2026-140001), memory
-  # exhaustion from buffering data after close or zero-length fragments.
-  # Supersedes the earlier >=0.7.5 floor for GHSA-xv26-6w52-cph6 and
-  # GHSA-mp7j-qc5w-4988. Transitive via @docusaurus/core >
-  # webpack-dev-server > sockjs > faye-websocket; only active during
-  # `pnpm start`. No 0.7 release carries the fixes, so this lifts sockjs
-  # 0.3.24 past its ^0.7.4 range; 0.8.0 only turned the draft-75/76
-  # protocols off by default.
-  websocket-driver: ">=0.8.1 <0.9"
+  # exhaustion from buffering data after close or zero-length fragments,
+  # plus three advisories fixed in 0.8.0: GHSA-v36f-rjg3-3v46
+  # (CVE-2026-140004, message corruption and DoS from a crafted client
+  # message), GHSA-9g4r-f5gq-qjrr (CVE-2026-140005, DoS from a single
+  # pong frame) and GHSA-c4gv-fww2-jp3r (CVE-2026-140003, DoS from a
+  # malformed Sec-WebSocket-Key1 header); and the >=0.7.5 floor before
+  # it for GHSA-xv26-6w52-cph6 and GHSA-mp7j-qc5w-4988. Transitive via
+  # @docusaurus/core > webpack-dev-server > sockjs, directly and through
+  # faye-websocket; only active during `pnpm start`. No 0.7 release
+  # carries the fixes, so this lifts sockjs 0.3.24 past its ^0.7.4
+  # range; 0.8.0 only turned the draft-75/76 protocols off by default.
+  websocket-driver: ">=0.8.3 <0.9"
   # brace-expansion 1.x carries three DoS advisories, all fixed on the
   # v1 maintenance line by 1.1.21: GHSA-6j4f-fj2g-mc7p
   # (CVE-2026-102276, uncontrolled recursion in parseCommaParts,

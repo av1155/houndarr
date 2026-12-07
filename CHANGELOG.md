@@ -100,7 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard calls an instance offline only when Houndarr cannot reach it; an \*arr error or an unreadable API key reads as needing attention. (#959)
 - A wanted read the \*arr refuses or garbles logs `snapshot refresh failed` or `reconcile fetch failed` once at WARNING, not an ERROR every 10 minutes. (#960)
 - The dashboard heading no longer counts disabled instances as on patrol, so 7 failing and 1 disabled of 8 reads `0 of 8 hounds on patrol`. (#958)
-- `What's new` under `Admin > Updates` opens on the first click after a page load instead of only on the second. (#979)
+- `What's new` under `Admin > Updates` opens when clicked right after a page load, instead of doing nothing until clicked again. (#979)
 - `What's new` keeps working after its dialog arrived while another dialog was open, instead of doing nothing until a reload. (#979)
 - The release check row follows the `Automatically check for new releases` switch when it is flipped while the row loads. (#979)
 - A `Check now` result shows even when the auto-check switch was flipped while the check ran. (#979)
@@ -108,6 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Delete` confirmed after its instance row refreshed under the confirm prompt deletes the instance instead of doing nothing. (#979)
 - An `Edit` dialog whose save finishes after another save refreshed the table closes instead of staying open with `Save` disabled. (#979)
 - A save refused after its instance dialog was closed shows why in a toast, such as `Sonarr 4K not saved: Instance not found.` (#979)
+- An `Enable`, `Disable` or `Delete` that fails after its instance row refreshed shows a `Request failed` toast instead of nothing. (#979)
 - A save the server cannot read keeps the instance dialog open and toasts `Request failed (HTTP 422)` instead of closing as if it saved. (#979)
 - Back or Forward onto Settings shows saves that finished after you left it, and the `Admin > Updates` switches as you left them. (#979)
 

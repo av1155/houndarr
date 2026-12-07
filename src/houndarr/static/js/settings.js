@@ -1112,6 +1112,13 @@ function initSettingsPage() {
 function followReplacedInstanceTarget(evt) {
   const { target } = evt.detail;
   if (target !== evt.currentTarget || target.isConnected) return;
+  const { elt, verb } = evt.detail.requestConfig;
+  const isMutation = verb.toLowerCase() !== 'get';
+  const isFormSave = elt.matches('form[data-form-mode]');
+  // app.js's <body> toast never sees this detached target; form saves toast on their own.
+  if (evt.detail.isError && !evt.detail.shouldSwap && isMutation && !isFormSave) {
+    window.houndarrShowToast(window.houndarrRequestFailedMessage(evt.detail.xhr));
+  }
   const live = document.getElementById(target.id);
   if (live) evt.detail.target = live;
 }

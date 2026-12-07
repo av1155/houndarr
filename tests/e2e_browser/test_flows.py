@@ -3106,6 +3106,7 @@ _FORCED_POPUP = re.compile(r"/settings/changelog/popup\?force=1$")
 _PAGE_CHECK = re.compile(r"/settings/changelog/popup$")
 _ADD_SAVE = re.compile(r"/settings/instances$")
 _EDIT_SAVE = re.compile(r"/settings/instances/\d+$")
+_TOGGLE = re.compile(r"/settings/instances/\d+/toggle-enabled$")
 _STATUS_ROW_LOAD = re.compile(r"/settings/admin/update-check$")
 _AUTO_CHECK_SWITCH = re.compile(r"/settings/admin/update-check/preferences$")
 _CHECK_NOW = re.compile(r"/settings/admin/update-check/refresh$")
@@ -3438,6 +3439,65 @@ def test_add_save_that_lands_after_settings_reopened_shows(
         expect(page.locator("#instance-tbody")).not_to_contain_text(name)
         _release(add)
         expect(page.locator("#instance-tbody")).to_contain_text(name)
+    finally:
+        page.unroute(_ADD_SAVE)
+
+
+@pytest.mark.integration
+def test_toggle_failure_after_its_row_was_replaced_says_so(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """A failed Enable/Disable whose row an Admin reset re-rendered meanwhile still toasts."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Toggle fail {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    _submit_form(_open_tested_add_form(page, mock_sonarr_url, name))
+    expect(page.locator("#instance-tbody tr").filter(has_text=name)).to_have_count(1)
+    _wait_for_htmx_idle(page)
+    row = _row_by_id(page, name)
+    toggles = _hold_requests(page, _TOGGLE, restore=False)
+    try:
+        row.locator('button[hx-post*="/toggle-enabled"]').click()
+        toggle = _wait_for_held(page, toggles)
+        _open_admin_dropdown(page)
+        page.locator('button[data-confirm-reset="instances"]').click()
+        page.locator("#confirm-go").click()
+        expect(page.locator("#admin-flash")).to_contain_text("Policy settings reset")
+        toggle.fulfill(status=500, body="")
+        expect(page.locator("#toast .toast__label")).to_have_text(
+            "Request failed (HTTP 500). Reload the page and try again."
+        )
+    finally:
+        page.unroute(_TOGGLE)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("left", [True, False], ids=["left-settings", "on-settings"])
+def test_closed_save_answered_with_a_server_error_toasts_once(
+    logged_in_page: Page, mock_sonarr_url: str, console_guard, left: bool
+) -> None:
+    """While Settings shows, app.js toasts the failed save; once it is gone, settings.js does."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Save 500 {uuid.uuid4().hex[:8]}"
+    _nav_to(page, "Settings", "settings")
+    form = _open_tested_add_form(page, mock_sonarr_url, name)
+    saves = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
+    try:
+        _submit_form(form)
+        save = _wait_for_held(page, saves)
+        _close_instance_dialog(page)
+        if left:
+            _nav_to(page, "Dashboard", "dashboard")
+        save.fulfill(status=500, body="")
+        generic = "Request failed (HTTP 500). Reload the page and try again."
+        # The label holds the last toast, so a second one would replace app.js's text.
+        expect(page.locator("#toast .toast__label")).to_have_text(
+            f"{name} not added: {generic}" if left else generic
+        )
     finally:
         page.unroute(_ADD_SAVE)
 

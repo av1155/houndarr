@@ -378,6 +378,12 @@ function initSettingsPage() {
     };
 
     window.houndarrCloseAddInstanceModal = () => {
+      const form = getModalForm();
+      if (isSaveLocked()) {
+        // Drops the toast showing when this save was sent: the save went through, or is still
+        // running and reports its own outcome.
+        window.houndarrDropDialogToast?.(addInstanceModal, form.toastCountAtSend);
+      }
       hxCloseDialogAnimated(addInstanceModal, closeAnimationMs, () => {
         addInstanceModalContent.replaceChildren();
         pendingModalShow = false;
@@ -464,6 +470,20 @@ function initSettingsPage() {
       { signal },
     );
 
+    document.body.addEventListener(
+      'htmx:beforeRequest',
+      (evt) => {
+        const { target, elt, xhr } = evt.detail;
+        if (target.id === 'instance-tbody' || target.id.startsWith('instance-row-')) {
+          // No signal: an answer that lands after Settings re-renders follows into the new page.
+          target.addEventListener('htmx:beforeSwap', followReplacedInstanceTarget);
+        } else if (target === addInstanceModalContent) {
+          watchOpenFromDetachedButton(elt, xhr);
+        }
+      },
+      { signal },
+    );
+
     // Number inputs submit typed text such as "1e2", which the server rejects; send the parsed value.
     document.body.addEventListener(
       'htmx:configRequest',
@@ -502,9 +522,11 @@ function initSettingsPage() {
         const submitBtn = getSubmitButton();
         triggerEl.dataset.saveLocked = 'true';
         triggerEl.dataset.saveHadFocus = String(document.activeElement === submitBtn);
+        triggerEl.toastCountAtSend = window.houndarrToastCount?.();
         if (submitBtn) {
           submitBtn.disabled = true;
         }
+        watchSaveForClosedDialog(triggerEl, evt.detail.xhr);
       },
       { signal },
     );
@@ -610,8 +632,10 @@ function initSettingsPage() {
         const targetId = evt.detail.target.id;
 
         // A save from a dialog cancelled earlier still refreshes the table but must not close
-        // the dialog opened since; that save's form is no longer in it.
+        // the dialog opened since; that save's form is no longer in it. A failed save, such
+        // as an empty 422 the server could not read, leaves its dialog open.
         if (
+          evt.detail.successful &&
           (targetId === 'instance-tbody' || targetId.startsWith('instance-row-')) &&
           addInstanceModalContent.contains(evt.detail.requestConfig?.elt)
         ) {
@@ -658,28 +682,31 @@ function initSettingsPage() {
     );
 
     // app.js toasts failed mutations only, since the dashboard polls; opening this dialog is a click.
-    function endModalOpen(evt, failureMessage) {
+    function endModalOpen(evt) {
       if (pendingModalShow && evt.detail.target === addInstanceModalContent) {
-        window.houndarrShowToast(failureMessage);
+        window.houndarrShowToast(
+          evt.type === 'htmx:sendError'
+            ? 'Could not reach Houndarr. Check that it is running, then try again.'
+            : window.houndarrRequestFailedMessage(evt.detail.xhr),
+        );
       }
       pendingModalShow = false;
     }
 
-    document.body.addEventListener(
-      'htmx:responseError',
-      (evt) => {
-        endModalOpen(evt, window.houndarrRequestFailedMessage(evt.detail.xhr));
-      },
-      { signal },
-    );
+    document.body.addEventListener('htmx:responseError', endModalOpen, { signal });
+    document.body.addEventListener('htmx:sendError', endModalOpen, { signal });
 
-    document.body.addEventListener(
-      'htmx:sendError',
-      (evt) => {
-        endModalOpen(evt, 'Could not reach Houndarr. Check that it is running, then try again.');
-      },
-      { signal },
-    );
+    // htmx reports a failed load only on the Edit button, which a row redrawn meanwhile removed.
+    function watchOpenFromDetachedButton(opener, xhr) {
+      const watch = new AbortController();
+      // After Settings was left, the dialog this click would have opened no longer matters.
+      const onFail = (evt) => {
+        if (evt.detail.xhr === xhr && !opener.isConnected && !signal.aborted) endModalOpen(evt);
+      };
+      opener.addEventListener('htmx:responseError', onFail, { signal: watch.signal });
+      opener.addEventListener('htmx:sendError', onFail, { signal: watch.signal });
+      xhr.addEventListener('loadend', () => watch.abort());
+    }
   })();
 
   /* Admin dropdown: collapse + expand animation, plus confirm-dialog
@@ -1000,7 +1027,25 @@ function initSettingsPage() {
         tone:
           elt.getAttribute('data-confirm-tone') ||
           (isDestructive ? 'danger' : 'neutral'),
-        onConfirm: () => evt.detail.issueRequest(true),
+        onConfirm: () => {
+          const row = evt.detail.target;
+          if (elt.isConnected || !row.id.startsWith('instance-row-')) {
+            evt.detail.issueRequest(true);
+            return;
+          }
+          // htmx sends nothing for a button that a row answer replaced while this dialog was open.
+          const liveRow = document.getElementById(row.id);
+          if (liveRow) {
+            // app.js toasts a failed send; an unhandled rejection would add a page error.
+            window.htmx
+              .ajax(evt.detail.verb, evt.detail.path, {
+                source: liveRow,
+                target: liveRow,
+                swap: 'outerHTML',
+              })
+              .catch(() => {});
+          }
+        },
       });
     }, { signal });
 
@@ -1073,6 +1118,75 @@ function initSettingsPage() {
     }, { signal });
   })();
 
+}
+
+// htmx swaps into the element it found when the request left, which a later swap may have replaced.
+function followReplacedInstanceTarget(evt) {
+  const { target } = evt.detail;
+  if (target !== evt.currentTarget || target.isConnected) return;
+  const { elt, verb } = evt.detail.requestConfig;
+  const isMutation = verb.toLowerCase() !== 'get';
+  const isFormSave = elt.matches('form[data-form-mode]');
+  // app.js's <body> toast never sees this detached target; form saves toast on their own.
+  if (evt.detail.isError && !evt.detail.shouldSwap && isMutation && !isFormSave) {
+    window.houndarrShowToast(window.houndarrRequestFailedMessage(evt.detail.xhr));
+  }
+  const live = document.getElementById(target.id);
+  if (live) evt.detail.target = live;
+}
+
+// A save from a dialog closed while it ran fires its events only on the detached form, and a
+// refusal lands in that form's own status line, so nothing on the page would say it failed.
+function watchSaveForClosedDialog(form, xhr) {
+  const isEdit = form.dataset.formMode === 'edit';
+  const name = isEdit
+    ? form.dataset.instanceName
+    : form.querySelector('[data-instance-field="name"]')?.value.trim();
+  const save = {
+    label: name || 'the instance',
+    verb: isEdit ? 'save' : 'add',
+    done: isEdit ? 'saved' : 'added',
+  };
+  // No page signal: the answer can land after Settings was left or rendered again.
+  const watch = new AbortController();
+  const onEnd = (evt) => {
+    if (evt.detail.xhr !== xhr) return;
+    watch.abort();
+    const message = closedDialogSaveFailure(evt, form, save);
+    if (message) window.houndarrShowToast(message);
+  };
+  form.addEventListener('htmx:afterOnLoad', onEnd, { signal: watch.signal });
+  form.addEventListener('htmx:sendError', onEnd, { signal: watch.signal });
+}
+
+function isInstanceDialogGone(form) {
+  const dialog = form.isConnected ? form.closest('dialog') : null;
+  return !dialog?.open || Boolean(dialog.__hxClosing);
+}
+
+// Empty when the open dialog shows the outcome or app.js has toasted it already. A 422 leaves the
+// instance unchanged or finds it gone; any other failure can follow a save that went through.
+function closedDialogSaveFailure(evt, form, { label, verb, done }) {
+  const { xhr } = evt.detail;
+  if (evt.type === 'htmx:sendError') {
+    if (form.isConnected) return '';
+    return (
+      `Could not reach Houndarr to confirm ${label} was ${done}. ` +
+      'Check that it is running, then reload the page.'
+    );
+  }
+  if (!evt.detail.failed) return '';
+  if (xhr.status !== 422) {
+    // app.js toasts it from htmx:beforeSwap, which reaches <body> through the send-time target.
+    if (evt.detail.requestConfig.target?.isConnected) return '';
+    return `Could not confirm ${label} was ${done} (HTTP ${xhr.status}). Reload the page to check.`;
+  }
+  // Only a refusal is swapped into the form's own status line; no other 422 body has a reason.
+  const reason = form.contains(evt.detail.target)
+    ? new DOMParser().parseFromString(xhr.responseText, 'text/html').body.textContent.trim()
+    : '';
+  if (reason && !isInstanceDialogGone(form)) return '';
+  return `Could not ${verb} ${label}: ${reason || window.houndarrRequestFailedMessage(xhr)}`;
 }
 
 function syncSettingsPage() {

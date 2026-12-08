@@ -220,8 +220,9 @@ async def instance_create(
 
     invalidate_dashboard_cache(request.app.state)
 
-    instances = await list_instances(master_key=master_key)
     error_ids = await active_error_instance_ids()
+    # settings.js lays a late answer over the table as it is by then, so list the rows last.
+    instances = await list_instances(master_key=master_key)
     # HTMX: return just the refreshed table body partial
     return render(
         request,
@@ -367,10 +368,14 @@ async def instance_update(
 
     # HTMX: return just the refreshed row
     error_ids = await active_error_instance_ids()
+    # Read last: settings.js lays a late answer over the row as it is by then.
+    current = await get_instance(instance_id, master_key=master_key)
+    if current is None:
+        return connection_guard_response("Instance not found.")
     return render(
         request,
         "partials/instance_row.html",
-        instance=updated,
+        instance=current,
         active_error_ids=error_ids,
     )
 
@@ -423,9 +428,13 @@ async def instance_toggle_enabled(
     invalidate_dashboard_cache(request.app.state)
 
     error_ids = await active_error_instance_ids()
+    # Read last: settings.js lays a late answer over the row as it is by then.
+    current = await get_instance(instance_id, master_key=master_key)
+    if current is None:
+        return HTMLResponse(content="Not found", status_code=404)
     return render(
         request,
         "partials/instance_row.html",
-        instance=updated,
+        instance=current,
         active_error_ids=error_ids,
     )

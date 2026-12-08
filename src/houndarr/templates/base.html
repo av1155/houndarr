@@ -192,11 +192,13 @@
   {% block scripts %}{% endblock %}
 
   {% if show_nav is not defined or show_nav %}
+  {# What's new targets this slot too; hx-sync lets its click abort this check, or skips the check while the click runs. #}
   <div id="changelog-slot"
        hx-get="{{ base_path }}/settings/changelog/popup"
        hx-trigger="load once delay:800ms"
        hx-swap="outerHTML"
-       hx-target="this"></div>
+       hx-target="this"
+       hx-sync="this:abort"></div>
   {% endif %}
 
   <script src="{{ base_path }}/static/js/app.js?v={{ version }}"></script>

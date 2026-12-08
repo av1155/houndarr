@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import re
+from collections.abc import Awaitable, Callable
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +13,9 @@ from httpx import Response
 from houndarr.clients._wire_models import SystemStatus
 from houndarr.clients.base import ArrClient
 from houndarr.engine import search_loop
+from houndarr.engine.supervisor import Supervisor
 from houndarr.services import instance_submit
+from houndarr.services import instances as instance_service
 from tests.conftest import csrf_headers
 
 # ---------------------------------------------------------------------------
@@ -146,6 +149,45 @@ def test_settings_page_includes_changelog_section(app: TestClient) -> None:
     assert b"View full CHANGELOG.md" not in resp.content
     # Fresh install defaults to enabled for popups, disabled for update-check.
     assert b"checked" in resp.content
+
+
+def test_whats_new_syncs_with_the_page_check_on_the_slot(app: TestClient) -> None:
+    """A click aborts a pending page check and a check during a click is skipped (#979)."""
+    _login(app)
+    html = app.get("/settings").text
+    slot = re.search(r'<div id="changelog-slot"[^>]*>', html)
+    button = re.search(r'<button[^>]*hx-get="/settings/changelog/popup\?force=1"[^>]*>', html)
+    assert slot is not None
+    assert button is not None
+    assert 'hx-sync="this:abort"' in slot.group(0)
+    assert 'hx-sync="#changelog-slot:drop"' in button.group(0)
+
+
+def test_release_check_answers_swap_into_a_host_nothing_replaces(app: TestClient) -> None:
+    """The status row replaces itself on load, so the switch and Check now target its host."""
+    _login(app)
+    html = app.get("/settings").text
+    host = re.search(r'<div id="update-check-host">\s*<div\s+id="update-check-status"', html)
+    switch = re.search(r'<form[^>]*hx-post="/settings/admin/update-check/preferences"[^>]*>', html)
+    assert host is not None
+    assert switch is not None
+    assert 'hx-target="#update-check-host"' in switch.group(0)
+    assert 'hx-swap="innerHTML"' in switch.group(0)
+
+    row = app.post(
+        "/settings/admin/update-check/preferences",
+        data={"enabled": "on"},
+        headers=csrf_headers(app),
+    ).text
+    first_poll = re.search(r'<div\s+id="update-check-status"[^>]*>', row)
+    check_now = re.search(r'<button[^>]*hx-post="/settings/admin/update-check/refresh"[^>]*>', row)
+    assert first_poll is not None
+    assert check_now is not None
+    assert 'hx-trigger="load delay:50ms"' in first_poll.group(0)
+    assert 'hx-swap="outerHTML"' in first_poll.group(0)
+    assert "hx-target" not in first_poll.group(0)
+    assert 'hx-target="#update-check-host"' in check_now.group(0)
+    assert 'hx-swap="innerHTML"' in check_now.group(0)
 
 
 async def test_settings_page_reflects_disabled_changelog(app: TestClient) -> None:
@@ -485,6 +527,115 @@ def test_toggle_instance_not_found(app: TestClient) -> None:
     _login(app)
     resp = app.post("/settings/instances/9999/toggle-enabled", headers=csrf_headers(app))
     assert resp.status_code == 404
+
+
+# Each fake commits a write inside the route's last await before the read it renders.
+
+
+def _change_during_error_read(
+    monkeypatch: pytest.MonkeyPatch, change: Callable[[], Awaitable[object]]
+) -> None:
+    async def _ids_after_change() -> set[int]:
+        await change()
+        return set()
+
+    monkeypatch.setattr(
+        "houndarr.routes.settings.instances.active_error_instance_ids", _ids_after_change
+    )
+
+
+def _master_key(client: TestClient) -> bytes:
+    return client.app.state.master_key  # type: ignore[attr-defined]
+
+
+async def _delete_first_instance(client: TestClient) -> None:
+    supervisor = client.app.state.supervisor  # type: ignore[attr-defined]
+    assert isinstance(supervisor, Supervisor)
+    await supervisor.stop_instance_task(1)
+    await instance_service.delete_instance(1)
+
+
+def test_toggle_renders_a_rename_committed_while_it_ran(
+    app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    key = _master_key(app)
+    _change_during_error_read(
+        monkeypatch,
+        lambda: instance_service.update_instance(1, master_key=key, name="Renamed elsewhere"),
+    )
+
+    resp = app.post("/settings/instances/1/toggle-enabled", headers=csrf_headers(app))
+
+    assert resp.status_code == 200
+    assert b"Renamed elsewhere" in resp.content
+    assert b"Search disabled" in resp.content
+
+
+def test_update_renders_a_toggle_committed_while_it_ran(
+    app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    key = _master_key(app)
+    _change_during_error_read(
+        monkeypatch, lambda: instance_service.update_instance(1, master_key=key, enabled=False)
+    )
+
+    resp = app.post(
+        "/settings/instances/1", data={**_VALID_FORM, "name": "Saved"}, headers=csrf_headers(app)
+    )
+
+    assert resp.status_code == 200
+    assert b"Saved" in resp.content
+    assert b"Search disabled" in resp.content
+    assert b"Enable" in resp.content
+
+
+def test_create_lists_rows_after_its_last_await(
+    app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    key = _master_key(app)
+    _change_during_error_read(
+        monkeypatch, lambda: instance_service.update_instance(1, master_key=key, enabled=False)
+    )
+
+    resp = app.post(
+        "/settings/instances",
+        data={**_VALID_FORM, "name": "Second Sonarr"},
+        headers=csrf_headers(app),
+    )
+
+    assert resp.status_code == 200
+    first_row = resp.text.split('id="instance-row-1"', 1)[1].split("</tr>", 1)[0]
+    assert "Search disabled" in first_row
+
+
+def test_toggle_answers_404_for_an_instance_deleted_before_render(
+    app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    _change_during_error_read(monkeypatch, lambda: _delete_first_instance(app))
+
+    resp = app.post("/settings/instances/1/toggle-enabled", headers=csrf_headers(app))
+
+    assert resp.status_code == 404
+
+
+def test_update_says_not_found_for_an_instance_deleted_before_render(
+    app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _login(app)
+    app.post("/settings/instances", data=_VALID_FORM, headers=csrf_headers(app))
+    _change_during_error_read(monkeypatch, lambda: _delete_first_instance(app))
+
+    resp = app.post("/settings/instances/1", data=_VALID_FORM, headers=csrf_headers(app))
+
+    _assert_connection_refusal(resp, "Instance not found.")
 
 
 # ---------------------------------------------------------------------------

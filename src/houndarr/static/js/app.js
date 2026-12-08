@@ -52,6 +52,7 @@ window.__houndarrAppController = new AbortController();
   const TOAST_LEAVE_MS = 240;
   let toastTimer = null;
   let shownToast = null;
+  let toastCount = 0;
   const watchedDialogs = new WeakSet();
 
   // An open modal <dialog> sits in the top layer and makes the rest of the page inert, so the
@@ -90,6 +91,16 @@ window.__houndarrAppController = new AbortController();
     }
   }
 
+  // A caller notes this before a request, so its drop below spares any message shown since.
+  window.houndarrToastCount = () => toastCount;
+
+  // Hides the dialog's toast so its close hands nothing over, unless a toast came after *seen*.
+  window.houndarrDropDialogToast = function (dialog, seen) {
+    if (seen !== toastCount) return;
+    const clone = dialog.querySelector(':scope > .toast');
+    if (clone) setToastShown(clone, false);
+  };
+
   function setToastShown(toast, shown) {
     toast.hidden = !shown;
     if (!toast.hasAttribute('popover') || shown === toast.matches(':popover-open')) return;
@@ -109,6 +120,7 @@ window.__houndarrAppController = new AbortController();
   function showToast(message) {
     const base = document.getElementById('toast');
     if (!base || !message) return;
+    toastCount += 1;
     present(toastFor(base), message);
     if (toastTimer !== null) clearTimeout(toastTimer);
     const visibleMs = Math.min(
@@ -170,9 +182,22 @@ window.__houndarrAppController = new AbortController();
     showToast(requestFailedMessage(detail.xhr));
   }, { signal });
 
+  const UNREACHABLE_MESSAGE = 'Could not reach Houndarr. Check that it is running, then try again.';
+
   document.body.addEventListener('htmx:sendError', function (evt) {
     if (!isMutation(evt.detail)) return;
-    showToast('Could not reach Houndarr. Check that it is running, then try again.');
+    showToast(UNREACHABLE_MESSAGE);
+  }, { signal });
+
+  // htmx fires sendError only on the sending element, so it never reaches <body> once a swap
+  // removed that element while the request ran, such as a row's Disable after the table redrew.
+  document.body.addEventListener('htmx:beforeRequest', function (evt) {
+    const { elt, xhr } = evt.detail;
+    // settings.js toasts an instance dialog's failed save itself, with the instance's name.
+    if (!isMutation(evt.detail) || elt.matches('form[data-form-mode]')) return;
+    xhr.addEventListener('error', function () {
+      if (!elt.isConnected) showToast(UNREACHABLE_MESSAGE);
+    });
   }, { signal });
 
   function consumeFlashCookie() {
@@ -188,9 +213,11 @@ window.__houndarrAppController = new AbortController();
     try { msg = decodeURIComponent(raw); } catch { msg = raw; }
     if (msg) showToast(msg);
   }
-  // A history restore can bring back a toast that was showing; no timer
-  // of this run would ever hide it.
-  document.getElementById('toast')?.setAttribute('hidden', '');
+  // A history restore can bring back a toast that was showing, the page's or a
+  // dialog's copy; no timer of this run would ever hide it.
+  document.querySelectorAll('#toast, dialog > .toast').forEach((toast) => {
+    toast.setAttribute('hidden', '');
+  });
   consumeFlashCookie();
 })();
 
@@ -439,6 +466,41 @@ window.__houndarrAppController = new AbortController();
         el.remove();
       });
     releaseOrphanedModalState();
+    // The Updates switches save on change and are never re-rendered, while htmx's
+    // copy keeps only the checked attribute they loaded with.
+    document.querySelectorAll('#admin-updates input[type="checkbox"]').forEach((input) => {
+      input.toggleAttribute('checked', input.checked);
+    });
+  }, { signal });
+
+  // htmx restores Settings from the copy it saved when the page was left, so a
+  // settings change that finishes later, such as a save whose answer lands on
+  // another page, would be missing on Back or Forward; drop the copy instead.
+  function forgetSettingsSnapshot() {
+    try {
+      const cache = JSON.parse(localStorage.getItem('htmx-history-cache')) || [];
+      const kept = cache.filter((item) => !item.content?.includes('data-page-key="settings"'));
+      if (kept.length < cache.length) {
+        localStorage.setItem('htmx-history-cache', JSON.stringify(kept));
+      }
+    } catch {
+      // Storage is off or the cache unreadable, so htmx has no copy to restore either.
+    }
+  }
+
+  // A copy saved before this document loaded can predate an upgrade or a save the
+  // reload cut off, and Back from here still restores it.
+  if (!window.__houndarrSettingsSnapshotChecked) {
+    window.__houndarrSettingsSnapshotChecked = true;
+    forgetSettingsSnapshot();
+  }
+
+  document.body.addEventListener('htmx:beforeRequest', function (evt) {
+    const { verb, path } = evt.detail.requestConfig;
+    if (verb.toLowerCase() === 'get') return;
+    if (!routeIsActive(`${window.houndarrClientHelpers?.basePath || ''}/settings`, path)) return;
+    // On the request itself: its answer can land with no live target, after this script re-ran.
+    evt.detail.xhr.addEventListener('loadend', forgetSettingsSnapshot);
   }, { signal });
 
   window.addEventListener('popstate', function () {

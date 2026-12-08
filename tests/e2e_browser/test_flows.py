@@ -775,6 +775,9 @@ def test_save_from_a_cancelled_dialog_leaves_the_next_one_open(
 
         expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(1)
         expect(next_form.locator('input[name="name"]')).to_have_value("Typed after cancel")
+        # Checked once, not retried: a toast fades on its own.
+        toasts = page.locator("#toast:visible, #add-instance-modal > .toast:visible")
+        assert toasts.count() == 0, toasts.all_inner_texts()
     finally:
         page.unroute(pattern)
 
@@ -2005,6 +2008,32 @@ def test_error_toast_handed_over_after_history_restore(
         page.unroute(pattern)
 
 
+@pytest.mark.integration
+def test_back_and_forward_do_not_bring_back_a_dialog_toast(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """A failure toast showing in the instance dialog when you leave with Back does not show
+    again in the dialog after Forward."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/")
+    _nav_to(page, "Settings", "settings")
+    pattern = re.compile(r"/settings/instances/test-connection$")
+    page.route(pattern, lambda route: route.fulfill(status=500, body="Internal Server Error"))
+    try:
+        _fail_test_connection_in_add_modal(page, mock_sonarr_url)
+    finally:
+        page.unroute(pattern)
+    page.go_back()
+    page.wait_for_url(re.compile(rf"^{re.escape(houndarr_url)}/?$"))
+    page.go_forward()
+    page.wait_for_url(re.compile(r"/settings$"))
+    page.get_by_role("button", name=re.compile(r"add\s*instance", re.I)).first.click()
+    _expect_dialog_ready(page, page.locator('form[data-form-mode="add"]'))
+    expect(page.locator("#add-instance-modal > .toast")).to_be_hidden()
+
+
 def _nav_to(page: Page, label: str, page_key: str) -> None:
     """Click a header nav pill and wait for its page to settle in ``#app-content``.
 
@@ -2315,14 +2344,18 @@ def test_quick_second_back_wins_over_a_slow_logs_restore(logged_in_page: Page) -
         page.unroute(pattern)
 
 
-def _hold_requests(page: Page, pattern: re.Pattern[str], *, restore: bool) -> list[Route]:
-    """Hold htmx requests to *pattern* that are (or are not) history restores."""
+def _hold_requests(
+    page: Page, pattern: re.Pattern[str], *, restore: bool, method: str | None = None
+) -> list[Route]:
+    """Hold htmx requests to *pattern* that are (or are not) history restores,
+    sent with *method* when one is given."""
     held: list[Route] = []
 
     def handle(route: Route) -> None:
         is_restore = route.request.headers.get("hx-history-restore-request") == "true"
         is_htmx = route.request.headers.get("hx-request") == "true"
-        if is_htmx and is_restore == restore:
+        method_matches = method is None or route.request.method == method
+        if is_htmx and is_restore == restore and method_matches:
             held.append(route)
         else:
             route.continue_()
@@ -3093,3 +3126,1067 @@ def test_dashboard_heading_without_failures_counts_enabled_instances(
         )
     finally:
         page.unroute(_STATUS_PATTERN)
+
+
+_FORCED_POPUP = re.compile(r"/settings/changelog/popup\?force=1$")
+_PAGE_CHECK = re.compile(r"/settings/changelog/popup$")
+_ADD_SAVE = re.compile(r"/settings/instances$")
+_EDIT_SAVE = re.compile(r"/settings/instances/\d+$")
+_TOGGLE = re.compile(r"/settings/instances/\d+/toggle-enabled$")
+_TOGGLE_BUTTON = 'button[hx-post*="/toggle-enabled"]'
+_EDIT_LOAD = re.compile(r"/settings/instances/\d+/edit$")
+_EDIT_BUTTON = 'button[hx-get$="/edit"]'
+_STATUS_ROW_LOAD = re.compile(r"/settings/admin/update-check$")
+_AUTO_CHECK_SWITCH = re.compile(r"/settings/admin/update-check/preferences$")
+_CHECK_NOW = re.compile(r"/settings/admin/update-check/refresh$")
+_CHANGELOG_SWITCH = '#admin-updates form[hx-post$="/settings/changelog/preferences"] input'
+
+# Keeps the delayed What's new check from firing until the test calls window.__runPageCheck().
+_DEFER_PAGE_CHECK = """
+document.addEventListener('htmx:confirm', (evt) => {
+  if (evt.detail.elt.id !== 'changelog-slot') return;
+  evt.preventDefault();
+  window.__runPageCheck = () => evt.detail.issueRequest(true);
+}, true);
+"""
+
+_SETTINGS_SNAPSHOT_CACHED = (
+    "() => JSON.parse(localStorage.getItem('htmx-history-cache') || '[]')"
+    ".some((item) => item.content.includes('data-page-key=\"settings\"'))"
+)
+
+
+def _wait_for_load_triggers(page: Page) -> None:
+    page.wait_for_function("() => !document.querySelector('[hx-trigger*=\"load\"]')")
+    _wait_for_htmx_idle(page)
+
+
+def _click_whats_new(page: Page) -> None:
+    page.locator("#admin-updates").get_by_role("button", name="What's new").click()
+
+
+def _flip_switch(page: Page, label: str) -> None:
+    page.locator("#admin-updates label", has_text=label).click()
+
+
+def _status_row(marker: str) -> str:
+    return f'<div id="update-check-status" data-e2e="{marker}"></div>'
+
+
+def _close_instance_dialog(page: Page) -> None:
+    page.locator('#add-instance-modal [data-close-add-instance-modal="true"]').first.click()
+    expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+
+
+def _open_tested_add_form(page: Page, mock_sonarr_url: str, name: str) -> Locator:
+    form = _open_filled_add_form(page, mock_sonarr_url, name)
+    _test_connection_and_wait_for_success(
+        page, form, form.locator("button[data-test-connection-btn]")
+    )
+    return form
+
+
+def _open_edit(page: Page, row: Locator) -> Locator:
+    row.locator('button[hx-get*="/settings/instances/"]').click()
+    form = page.locator('form[data-form-mode="edit"]')
+    _expect_dialog_ready(page, form)
+    return form
+
+
+def _row_by_id(page: Page, name: str) -> Locator:
+    """The row of instance *name*, found by id so it still matches after a rename."""
+    row_id = page.locator("#instance-tbody tr").filter(has_text=name).get_attribute("id")
+    return page.locator(f"#{row_id}")
+
+
+def _expect_settings_snapshot(page: Page, *, cached: bool) -> None:
+    check = _SETTINGS_SNAPSHOT_CACHED if cached else f"() => !({_SETTINGS_SNAPSHOT_CACHED})()"
+    page.wait_for_function(check, timeout=5_000)
+
+
+def _set_changelog_popups(page: Page, enabled: bool) -> None:
+    page.evaluate(
+        """(enabled) => htmx.ajax(
+          'POST',
+          `${window.houndarrClientHelpers?.basePath || ''}/settings/changelog/preferences`,
+          { values: enabled ? { enabled: 'on' } : {}, swap: 'none' },
+        )""",
+        enabled,
+    )
+
+
+@pytest.mark.integration
+def test_whats_new_clicked_before_the_page_check_still_opens(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """A What's new click whose answer lands after the delayed popup check
+    has run opens the dialog (#979)."""
+    page = logged_in_page
+    _wait_for_load_triggers(page)
+    page.add_init_script(_DEFER_PAGE_CHECK)
+    opens = _hold_requests(page, _FORCED_POPUP, restore=False)
+    try:
+        page.goto(f"{houndarr_url}/settings")
+        _open_admin_dropdown(page)
+        _click_whats_new(page)
+        opened = _wait_for_held(page, opens)
+        page.wait_for_function("() => typeof window.__runPageCheck === 'function'")
+        page.evaluate("() => window.__runPageCheck()")
+        page.wait_for_function("() => !document.querySelector('#changelog-slot.htmx-request')")
+        _release(opened)
+        expect(page.locator("dialog#changelog-modal:modal")).to_have_count(1)
+    finally:
+        page.unroute(_FORCED_POPUP)
+
+
+@pytest.mark.integration
+def test_whats_new_clicked_during_the_page_check_still_opens(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """A What's new click made while the delayed popup check is on its way
+    opens the dialog whichever answer comes back first."""
+    page = logged_in_page
+    _wait_for_load_triggers(page)
+    checks = _hold_requests(page, _PAGE_CHECK, restore=False)
+    opens = _hold_requests(page, _FORCED_POPUP, restore=False)
+    try:
+        page.goto(f"{houndarr_url}/settings")
+        check = _wait_for_held(page, checks)
+        _open_admin_dropdown(page)
+        _click_whats_new(page)
+        opened = _wait_for_held(page, opens)
+        _release(check)
+        page.wait_for_function("() => !document.querySelector('#changelog-slot.htmx-request')")
+        _release(opened)
+        expect(page.locator("dialog#changelog-modal:modal")).to_have_count(1)
+    finally:
+        page.unroute(_PAGE_CHECK)
+        page.unroute(_FORCED_POPUP)
+
+
+@pytest.mark.integration
+def test_whats_new_opens_after_its_dialog_was_held_back(logged_in_page: Page) -> None:
+    """What's new still works after its dialog arrived while another dialog
+    was open and so never opened."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    opens = _hold_requests(page, _FORCED_POPUP, restore=False)
+    try:
+        _open_admin_dropdown(page)
+        _click_whats_new(page)
+        opened = _wait_for_held(page, opens)
+        # Not _open_add_instance_dialog: the held click keeps htmx from going idle.
+        page.get_by_role("button", name=re.compile(r"add\s*instance", re.I)).first.click()
+        expect(page.locator('form[data-form-mode="add"]')).to_be_visible()
+        expect(page.locator("dialog#add-instance-modal:modal")).to_have_count(1)
+        with page.expect_response(_FORCED_POPUP):
+            _release(opened)
+        _wait_for_htmx_idle(page)
+        expect(page.locator("dialog#changelog-modal:modal")).to_have_count(0)
+        _close_instance_dialog(page)
+    finally:
+        page.unroute(_FORCED_POPUP)
+
+    _click_whats_new(page)
+    expect(page.locator("dialog#changelog-modal:modal")).to_have_count(1)
+
+
+@pytest.mark.integration
+def test_auto_check_switch_answer_lands_after_the_status_row_load(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """The release check row follows the auto-check switch when the switch's
+    answer lands after the row's delayed first load."""
+    page = logged_in_page
+    _wait_for_load_triggers(page)
+    loads = _hold_requests(page, _STATUS_ROW_LOAD, restore=False)
+    flips = _hold_requests(page, _AUTO_CHECK_SWITCH, restore=False)
+    try:
+        page.goto(f"{houndarr_url}/settings")
+        load = _wait_for_held(page, loads)
+        _open_admin_dropdown(page)
+        _flip_switch(page, "Automatically check for new releases")
+        flip = _wait_for_held(page, flips)
+        _release(load)
+        expect(page.locator("#update-check-status button")).to_have_count(1)
+        # A stand-in answer: the real one would turn the release check on for the whole suite.
+        flip.fulfill(status=200, content_type="text/html", body=_status_row("switch"))
+        expect(page.locator('#update-check-status[data-e2e="switch"]')).to_have_count(1)
+        expect(page.locator("#update-check-status")).to_have_count(1)
+    finally:
+        page.unroute(_STATUS_ROW_LOAD)
+        page.unroute(_AUTO_CHECK_SWITCH)
+
+
+@pytest.mark.integration
+def test_check_now_result_lands_after_a_switch_flip(logged_in_page: Page) -> None:
+    """A Check now result that lands after the auto-check switch re-rendered
+    the row still shows."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    # Stand-in answers: the real ones would call GitHub and change the suite's settings.
+    page.route(
+        _AUTO_CHECK_SWITCH,
+        lambda route: route.fulfill(
+            status=200, content_type="text/html", body=_status_row("switch")
+        ),
+    )
+    checks = _hold_requests(page, _CHECK_NOW, restore=False)
+    try:
+        _open_admin_dropdown(page)
+        page.locator('#update-check-status button[hx-post$="/update-check/refresh"]').click()
+        check = _wait_for_held(page, checks)
+        _flip_switch(page, "Automatically check for new releases")
+        expect(page.locator('#update-check-status[data-e2e="switch"]')).to_have_count(1)
+        check.fulfill(status=200, content_type="text/html", body=_status_row("check"))
+        expect(page.locator('#update-check-status[data-e2e="check"]')).to_have_count(1)
+        expect(page.locator("#update-check-status")).to_have_count(1)
+    finally:
+        page.unroute(_AUTO_CHECK_SWITCH)
+        page.unroute(_CHECK_NOW)
+
+
+def _hold_closed_edit_save(page: Page, mock_sonarr_url: str, name: str) -> tuple[Locator, Route]:
+    """Rename instance *name* in its Edit dialog, hold the save and close the dialog."""
+    edit_form = _add_instance_and_open_edit(page, mock_sonarr_url, name)
+    row = _row_by_id(page, name)
+    _test_connection_and_wait_for_success(
+        page, edit_form, edit_form.locator("button[data-test-connection-btn]")
+    )
+    edit_form.locator('input[name="name"]').fill(f"{name} renamed")
+    saves = _hold_requests(page, _EDIT_SAVE, restore=False, method="POST")
+    _submit_form(edit_form)
+    save = _wait_for_held(page, saves)
+    _close_instance_dialog(page)
+    return row, save
+
+
+@pytest.mark.integration
+def test_closed_edit_save_lands_after_a_row_toggle(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str
+) -> None:
+    """An Edit save that lands after its row was toggled still shows the new name."""
+    page = logged_in_page
+    name = f"E2E Late edit {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    try:
+        row, save = _hold_closed_edit_save(page, mock_sonarr_url, name)
+        toggle = row.locator(_TOGGLE_BUTTON)
+        toggle.click()
+        expect(toggle).to_have_text(re.compile(r"Enable"))
+        _wait_for_htmx_idle(page)
+        _release(save)
+        expect(row.locator('[data-col="name"]')).to_have_text(f"{name} renamed")
+        expect(toggle).to_have_text(re.compile(r"Enable"))
+    finally:
+        page.unroute(_EDIT_SAVE)
+
+
+@pytest.mark.integration
+def test_delete_confirmed_after_its_row_refreshed_still_deletes(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str
+) -> None:
+    """Confirming Delete after a late save re-rendered the row under the
+    confirm dialog still deletes the instance."""
+    page = logged_in_page
+    name = f"E2E Late delete {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    try:
+        row, save = _hold_closed_edit_save(page, mock_sonarr_url, name)
+        row.locator("button[hx-delete]").click()
+        expect(page.locator("#confirm-dialog")).not_to_have_class(re.compile(r"\bhidden\b"))
+        _release(save)
+        expect(row.locator('[data-col="name"]')).to_have_text(f"{name} renamed")
+    finally:
+        page.unroute(_EDIT_SAVE)
+
+    page.locator("#confirm-go").click()
+    expect(row).to_have_count(0)
+    page.reload()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#instance-tbody tr").filter(has_text=name)).to_have_count(0)
+
+
+@pytest.mark.integration
+def test_edit_save_after_a_closed_add_refreshed_the_table_closes_its_dialog(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str
+) -> None:
+    """An Edit save that lands after a closed Add re-rendered the whole table
+    closes its dialog and renames its row."""
+    page = logged_in_page
+    suffix = uuid.uuid4().hex[:8]
+    first = f"E2E Stuck {suffix}"
+    second = f"E2E Stuck add {suffix}"
+    page.goto(f"{houndarr_url}/settings")
+    _submit_form(_open_tested_add_form(page, mock_sonarr_url, first))
+    expect(page.locator("#instance-tbody tr").filter(has_text=first)).to_have_count(1)
+    _wait_for_htmx_idle(page)
+    row = _row_by_id(page, first)
+
+    add_form = _open_tested_add_form(page, mock_sonarr_url, second)
+    adds = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
+    edits = _hold_requests(page, _EDIT_SAVE, restore=False, method="POST")
+    try:
+        _submit_form(add_form)
+        add = _wait_for_held(page, adds)
+        _close_instance_dialog(page)
+
+        edit_form = _open_edit(page, row)
+        _test_connection_and_wait_for_success(
+            page, edit_form, edit_form.locator("button[data-test-connection-btn]")
+        )
+        edit_form.locator('input[name="name"]').fill(f"{first} renamed")
+        _submit_form(edit_form)
+        edit = _wait_for_held(page, edits)
+
+        _release(add)
+        expect(page.locator("#instance-tbody")).to_contain_text(second)
+        _release(edit)
+        expect(row.locator('[data-col="name"]')).to_have_text(f"{first} renamed")
+        expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+    finally:
+        page.unroute(_ADD_SAVE)
+        page.unroute(_EDIT_SAVE)
+
+
+@pytest.mark.integration
+def test_add_save_that_lands_after_settings_reopened_shows(
+    logged_in_page: Page, mock_sonarr_url: str
+) -> None:
+    """A closed Add that lands after leaving Settings and coming back shows its row."""
+    page = logged_in_page
+    name = f"E2E Late add {uuid.uuid4().hex[:8]}"
+    _nav_to(page, "Settings", "settings")
+    add_form = _open_tested_add_form(page, mock_sonarr_url, name)
+    adds = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
+    try:
+        _submit_form(add_form)
+        add = _wait_for_held(page, adds)
+        _close_instance_dialog(page)
+        _nav_to(page, "Dashboard", "dashboard")
+        _nav_to(page, "Settings", "settings")
+        expect(page.locator("#instance-tbody")).not_to_contain_text(name)
+        _release(add)
+        expect(page.locator("#instance-tbody")).to_contain_text(name)
+    finally:
+        page.unroute(_ADD_SAVE)
+
+
+def _hold_row_action_past_a_reset(
+    page: Page,
+    houndarr_url: str,
+    mock_sonarr_url: str,
+    name: str,
+    *,
+    button: str = _TOGGLE_BUTTON,
+    pattern: re.Pattern[str] = _TOGGLE,
+    disable_first: bool = False,
+) -> tuple[Locator, Route]:
+    """Click *button* on a new instance *name*'s row, hold its request to *pattern*, and let
+    an Admin reset redraw the row. With *disable_first*, the instance is disabled first."""
+    page.goto(f"{houndarr_url}/settings")
+    _submit_form(_open_tested_add_form(page, mock_sonarr_url, name))
+    expect(page.locator("#instance-tbody tr").filter(has_text=name)).to_have_count(1)
+    _wait_for_htmx_idle(page)
+    row = _row_by_id(page, name)
+    if disable_first:
+        row.locator(_TOGGLE_BUTTON).click()
+        expect(row.locator(_TOGGLE_BUTTON)).to_have_text("Enable")
+        _wait_for_htmx_idle(page)
+    held = _hold_requests(page, pattern, restore=False)
+    row.locator(button).click()
+    request = _wait_for_held(page, held)
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="instances"]').click()
+    page.locator("#confirm-go").click()
+    expect(page.locator("#admin-flash")).to_contain_text("Policy settings reset")
+    return row, request
+
+
+# Counts writes to any toast's label from here on, so a toast that a second one replaced shows.
+_COUNT_TOAST_WRITES = """() => {
+  window.__toastWrites = 0;
+  new MutationObserver((records) => {
+    window.__toastWrites += records.filter(
+      (r) => r.target.classList?.contains('toast__label')).length;
+  }).observe(document.body, { childList: true, subtree: true });
+}"""
+
+
+def _toast_writes(page: Page) -> int:
+    return page.evaluate("() => window.__toastWrites")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("failure", ["server-error", "unreachable"])
+def test_toggle_failure_after_its_row_was_replaced_says_so(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, failure: str
+) -> None:
+    """A failed Enable/Disable whose row an Admin reset re-rendered meanwhile still toasts."""
+    for p in [*_EXPECTED_500_CONSOLE_NOISE, r"net::ERR_FAILED"]:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Toggle fail {uuid.uuid4().hex[:8]}"
+    try:
+        _, toggle = _hold_row_action_past_a_reset(page, houndarr_url, mock_sonarr_url, name)
+        if failure == "server-error":
+            toggle.fulfill(status=500, body="")
+            message = "Request failed (HTTP 500). Reload the page and try again."
+        else:
+            toggle.abort("failed")
+            message = "Could not reach Houndarr. Check that it is running, then try again."
+        expect(page.locator("#toast .toast__label")).to_have_text(message)
+    finally:
+        page.unroute(_TOGGLE)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("action", ["Disable", "Enable"])
+def test_toggle_after_its_row_was_replaced_lands_without_a_toast(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, action: str
+) -> None:
+    """A Disable or Enable that succeeds after an Admin reset redrew its row updates the new
+    row quietly."""
+    page = logged_in_page
+    name = f"E2E Toggle late {uuid.uuid4().hex[:8]}"
+    try:
+        row, toggle = _hold_row_action_past_a_reset(
+            page, houndarr_url, mock_sonarr_url, name, disable_first=action == "Enable"
+        )
+        page.evaluate(_COUNT_TOAST_WRITES)
+        _release(toggle)
+        expect(row.locator(_TOGGLE_BUTTON)).to_have_text(
+            "Disable" if action == "Enable" else "Enable"
+        )
+        _wait_for_htmx_idle(page)
+        assert _toast_writes(page) == 0
+    finally:
+        page.unroute(_TOGGLE)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("failure", ["server-error", "unreachable"])
+def test_edit_that_fails_to_load_after_its_row_was_replaced_says_so(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, failure: str
+) -> None:
+    """An Edit form that fails to load after an Admin reset redrew its row still toasts, and
+    no dialog opens."""
+    for p in [*_EXPECTED_500_CONSOLE_NOISE, r"net::ERR_FAILED"]:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Edit fail {uuid.uuid4().hex[:8]}"
+    try:
+        _, load = _hold_row_action_past_a_reset(
+            page,
+            houndarr_url,
+            mock_sonarr_url,
+            name,
+            button=_EDIT_BUTTON,
+            pattern=_EDIT_LOAD,
+        )
+        if failure == "server-error":
+            load.fulfill(status=500, body="")
+            message = "Request failed (HTTP 500). Reload the page and try again."
+        else:
+            load.abort("failed")
+            message = "Could not reach Houndarr. Check that it is running, then try again."
+        expect(page.locator("#toast .toast__label")).to_have_text(message)
+        expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+    finally:
+        page.unroute(_EDIT_LOAD)
+
+
+@pytest.mark.integration
+def test_check_now_that_cannot_reach_houndarr_after_a_switch_flip_says_so(
+    logged_in_page: Page, console_guard
+) -> None:
+    """A Check now that fails to send after the auto-check switch redrew its row still toasts."""
+    console_guard.allow(r"net::ERR_FAILED")
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    # Stand-in answer: the real one would change the suite's settings.
+    page.route(
+        _AUTO_CHECK_SWITCH,
+        lambda route: route.fulfill(
+            status=200, content_type="text/html", body=_status_row("switch")
+        ),
+    )
+    checks = _hold_requests(page, _CHECK_NOW, restore=False)
+    try:
+        _open_admin_dropdown(page)
+        page.locator('#update-check-status button[hx-post$="/update-check/refresh"]').click()
+        check = _wait_for_held(page, checks)
+        _flip_switch(page, "Automatically check for new releases")
+        expect(page.locator('#update-check-status[data-e2e="switch"]')).to_have_count(1)
+        check.abort("failed")
+        expect(page.locator("#toast .toast__label")).to_have_text(
+            "Could not reach Houndarr. Check that it is running, then try again."
+        )
+    finally:
+        page.unroute(_AUTO_CHECK_SWITCH)
+        page.unroute(_CHECK_NOW)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("left", [True, False], ids=["left-settings", "on-settings"])
+def test_closed_save_answered_with_a_server_error_toasts_once(
+    logged_in_page: Page, mock_sonarr_url: str, console_guard, left: bool
+) -> None:
+    """While Settings shows, app.js toasts the failed save; once it is gone, settings.js does."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Save 500 {uuid.uuid4().hex[:8]}"
+    _nav_to(page, "Settings", "settings")
+    form = _open_tested_add_form(page, mock_sonarr_url, name)
+    saves = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
+    try:
+        _submit_form(form)
+        save = _wait_for_held(page, saves)
+        _close_instance_dialog(page)
+        if left:
+            _nav_to(page, "Dashboard", "dashboard")
+        page.evaluate(_COUNT_TOAST_WRITES)
+        save.fulfill(status=500, body="")
+        # A 500 can follow a save that went through, so the toast cannot say it was not added.
+        message = (
+            f"Could not confirm {name} was added (HTTP 500). Reload the page to check."
+            if left
+            else "Request failed (HTTP 500). Reload the page and try again."
+        )
+        expect(page.locator("#toast .toast__label")).to_have_text(message)
+        assert _toast_writes(page) == 1
+    finally:
+        page.unroute(_ADD_SAVE)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("mode", ["add", "edit"])
+def test_refused_save_from_a_closed_dialog_says_why(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, mode: str
+) -> None:
+    """A save refused after its dialog was closed shows the reason in a toast."""
+    for p in _EXPECTED_422_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Refused {mode} {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    if mode == "add":
+        form = _open_tested_add_form(page, mock_sonarr_url, name)
+        form.locator('input[name="cooldown_days"]').fill("99999")
+        pattern = _ADD_SAVE
+        message = f"Could not add {name}: Cooldown (days) must be 3650 or less."
+    else:
+        form = _add_instance_and_open_edit(page, mock_sonarr_url, name)
+        pattern = _EDIT_SAVE
+        message = f"Could not save {name}: Test connection successfully before saving changes."
+    saves = _hold_requests(page, pattern, restore=False, method="POST")
+    try:
+        _submit_form(form)
+        save = _wait_for_held(page, saves)
+        _close_instance_dialog(page)
+        _release(save)
+        expect(page.locator("#toast")).to_be_visible()
+        expect(page.locator("#toast")).to_contain_text(message)
+    finally:
+        page.unroute(pattern)
+
+
+@pytest.mark.integration
+def test_refused_save_from_a_closed_dialog_leaves_the_newer_dialog_alone(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """The refusal for a closed Edit dialog shows as a toast over the dialog
+    opened since, which keeps its own state."""
+    for p in _EXPECTED_422_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Newer {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    form = _add_instance_and_open_edit(page, mock_sonarr_url, name)
+    saves = _hold_requests(page, _EDIT_SAVE, restore=False, method="POST")
+    try:
+        _submit_form(form)
+        save = _wait_for_held(page, saves)
+        _close_instance_dialog(page)
+
+        newer = _open_edit(page, page.locator("#instance-tbody tr").filter(has_text=name))
+        _test_connection_and_wait_for_success(
+            page, newer, newer.locator("button[data-test-connection-btn]")
+        )
+        newer.locator('input[name="name"]').fill("Typed later")
+        _release(save)
+
+        expect(page.locator("#add-instance-modal > .toast")).to_contain_text(
+            f"Could not save {name}: Test connection successfully before saving changes."
+        )
+        expect(page.locator("#instance-connection-status")).to_contain_text("Connected to")
+        expect(newer.locator("#instance-submit-btn")).to_be_enabled()
+        expect(newer.locator('input[name="name"]')).to_have_value("Typed later")
+        expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(1)
+    finally:
+        page.unroute(_EDIT_SAVE)
+
+
+@pytest.mark.integration
+def test_save_for_an_instance_deleted_after_its_dialog_closed_says_so(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    for p in _EXPECTED_422_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Gone {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    try:
+        row, save = _hold_closed_edit_save(page, mock_sonarr_url, name)
+        row.locator("button[hx-delete]").click()
+        page.locator("#confirm-go").click()
+        expect(row).to_have_count(0)
+        _release(save)
+        expect(page.locator("#toast")).to_contain_text(
+            f"Could not save {name}: Instance not found."
+        )
+    finally:
+        page.unroute(_EDIT_SAVE)
+
+
+@pytest.mark.integration
+def test_refused_save_after_leaving_settings_says_why(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """A refusal that lands after the dialog's help link replaced Settings still shows."""
+    for p in _EXPECTED_422_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Left {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    form = _add_instance_and_open_edit(page, mock_sonarr_url, name)
+    saves = _hold_requests(page, _EDIT_SAVE, restore=False, method="POST")
+    try:
+        _submit_form(form)
+        save = _wait_for_held(page, saves)
+        page.locator("#add-instance-modal").get_by_role(
+            "link", name="What do these settings mean?"
+        ).click()
+        expect(page.locator('#app-content [data-page-key="settings-help"]')).to_have_count(1)
+        _release(save)
+        expect(page.locator("#toast")).to_contain_text(
+            f"Could not save {name}: Test connection successfully before saving changes."
+        )
+    finally:
+        page.unroute(_EDIT_SAVE)
+
+
+@pytest.mark.integration
+def test_closed_save_that_cannot_reach_houndarr_says_so(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    console_guard.allow(r"net::ERR_FAILED")
+    page = logged_in_page
+    name = f"E2E Offline {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    form = _open_tested_add_form(page, mock_sonarr_url, name)
+    saves = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
+    try:
+        _submit_form(form)
+        save = _wait_for_held(page, saves)
+        _close_instance_dialog(page)
+        save.abort("failed")
+        expect(page.locator("#toast .toast__label")).to_have_text(
+            f"Could not reach Houndarr to confirm {name} was added. "
+            "Check that it is running, then reload the page."
+        )
+    finally:
+        page.unroute(_ADD_SAVE)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("closed", [False, True], ids=["open", "closed"])
+def test_save_the_server_cannot_read_says_so(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, closed: bool
+) -> None:
+    """A save the server cannot parse is reported, and never closes its dialog
+    as if it had worked."""
+    for p in _EXPECTED_422_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    name = f"E2E Unreadable {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    form = _open_tested_add_form(page, mock_sonarr_url, name)
+    saves = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
+    message = f"Could not add {name}: Request failed (HTTP 422)"
+    try:
+        _submit_form(form)
+        save = _wait_for_held(page, saves)
+        if closed:
+            _close_instance_dialog(page)
+        body = re.sub(r"(^|&)batch_size=\d+", r"\1batch_size=abc", save.request.post_data or "")
+        save.fulfill(response=save.fetch(post_data=body))
+        if closed:
+            expect(page.locator("#toast")).to_contain_text(message)
+        else:
+            expect(page.locator("#add-instance-modal > .toast")).to_contain_text(message)
+            _wait_for_htmx_idle(page)
+            page.wait_for_timeout(500)  # past the dialog's 160 ms close animation
+            expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(1)
+            expect(form.locator("#instance-submit-btn")).to_be_enabled()
+    finally:
+        page.unroute(_ADD_SAVE)
+    expect(page.locator("#instance-tbody tr").filter(has_text=name)).to_have_count(0)
+
+
+def _fail_save(route: Route, failure: str) -> None:
+    if failure == "unreadable":
+        body = re.sub(r"(^|&)batch_size=\d+", r"\1batch_size=abc", route.request.post_data or "")
+        route.fulfill(response=route.fetch(post_data=body))
+    elif failure == "server-error":
+        route.fulfill(status=500, body="")
+    else:
+        route.abort("failed")
+
+
+def _fail_a_save_in_the_dialog(
+    page: Page, houndarr_url: str, mock_sonarr_url: str, mode: str, failure: str
+) -> Locator:
+    """Open the instance dialog in *mode*, let its first save fail with *failure*, and wait
+    for the failure toast inside the still-open dialog."""
+    name = f"E2E Retry {mode} {uuid.uuid4().hex[:8]}"
+    page.goto(f"{houndarr_url}/settings")
+    if mode == "add":
+        form = _open_tested_add_form(page, mock_sonarr_url, name)
+        pattern = _ADD_SAVE
+    else:
+        form = _add_instance_and_open_edit(page, mock_sonarr_url, name)
+        _test_connection_and_wait_for_success(
+            page, form, form.locator("button[data-test-connection-btn]")
+        )
+        pattern = _EDIT_SAVE
+    saves = _hold_requests(page, pattern, restore=False, method="POST")
+    page.evaluate(_TRACK_TOAST_TIMING)
+    try:
+        _submit_form(form)
+        _fail_save(_wait_for_held(page, saves), failure)
+        expect(page.locator("#add-instance-modal > .toast")).to_be_visible()
+    finally:
+        page.unroute(pattern)
+    expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(1)
+    return form
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("failure", ["unreadable", "server-error", "unreachable"])
+@pytest.mark.parametrize("mode", ["add", "edit"])
+def test_retry_that_saves_drops_the_failure_toast(
+    logged_in_page: Page,
+    houndarr_url: str,
+    mock_sonarr_url: str,
+    console_guard,
+    mode: str,
+    failure: str,
+) -> None:
+    """A save retried while its failure toast still shows closes the dialog without handing
+    that toast to the page, which would say the save failed right after it went through."""
+    for p in [*_EXPECTED_422_CONSOLE_NOISE, *_EXPECTED_500_CONSOLE_NOISE, r"net::ERR_FAILED"]:
+        console_guard.allow(p)
+    page = logged_in_page
+    form = _fail_a_save_in_the_dialog(page, houndarr_url, mock_sonarr_url, mode, failure)
+    expect(form.locator("#instance-submit-btn")).to_be_enabled()
+    _retry_while_the_failure_toast_shows(page, form)
+
+
+# Notes when a toast label was last written and when the instance dialog closed: without the
+# fix a close hands over only a toast still showing, so a close after it ended proves nothing.
+_TRACK_TOAST_TIMING = """() => {
+  window.__toastShownAt = null;
+  window.__dialogClosedAt = null;
+  new MutationObserver((records) => {
+    if (records.some((r) => r.target.classList?.contains('toast__label'))) {
+      window.__toastShownAt = performance.now();
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('close', (evt) => {
+    if (evt.target.id === 'add-instance-modal') window.__dialogClosedAt = performance.now();
+  }, true);
+}"""
+
+
+def _toast_visible_ms(message: str) -> int:
+    # app.js: max(TOAST_VISIBLE_MS, length * TOAST_MS_PER_CHAR), capped at TOAST_MAX_VISIBLE_MS.
+    return min(8000, max(2400, len(message) * 50))
+
+
+def _close_while_the_failure_toast_shows(page: Page, close_dialog: Callable[[], None]) -> None:
+    """Close the instance dialog through *close_dialog* and check its failure toast was still
+    showing at the close, so a close that hands nothing over proves something. Counts toast
+    writes from here. Needs _TRACK_TOAST_TIMING before the failure."""
+    shown_at = page.evaluate("() => window.__toastShownAt")
+    message = page.locator("#add-instance-modal > .toast .toast__label").text_content() or ""
+    page.evaluate(_COUNT_TOAST_WRITES)
+    close_dialog()
+    expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+    # The close event, where a hand-over happens, is queued after the open attribute goes.
+    closed_after = page.wait_for_function("() => window.__dialogClosedAt").json_value() - shown_at
+    assert closed_after < _toast_visible_ms(message), (
+        f"the dialog closed {closed_after:.0f} ms after its failure toast, once it had ended"
+    )
+
+
+def _retry_while_the_failure_toast_shows(page: Page, form: Locator) -> None:
+    """Save again while the dialog's failure toast still shows, and check the dialog that the
+    save closes hands no toast to the page."""
+    _close_while_the_failure_toast_shows(page, lambda: _submit_form(form))
+    _wait_for_htmx_idle(page)
+    assert _toast_writes(page) == 0
+    expect(page.locator("#toast")).to_be_hidden()
+
+
+@pytest.mark.integration
+def test_save_after_a_failed_test_connection_drops_its_toast(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """A failed Test Connection's toast is not handed to the page when a later test and save
+    close the dialog."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    page.evaluate(_TRACK_TOAST_TIMING)
+    pattern = re.compile(r"/settings/instances/test-connection$")
+    page.route(pattern, lambda route: route.fulfill(status=500, body="Internal Server Error"))
+    try:
+        _fail_test_connection_in_add_modal(page, mock_sonarr_url)
+    finally:
+        page.unroute(pattern)
+    form = page.locator('form[data-form-mode="add"]')
+    _test_connection_and_wait_for_success(
+        page, form, form.locator("button[data-test-connection-btn]")
+    )
+    _retry_while_the_failure_toast_shows(page, form)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("close", ["close-button", "cancel", "escape"])
+def test_closing_the_dialog_hands_its_failure_toast_over_once(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, close: str
+) -> None:
+    """Closing the instance dialog yourself while a save's failure toast shows moves that
+    toast to the page, once."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    form = _fail_a_save_in_the_dialog(page, houndarr_url, mock_sonarr_url, "add", "server-error")
+    page.evaluate(_COUNT_TOAST_WRITES)
+    if close == "close-button":
+        _close_instance_dialog(page)
+    elif close == "cancel":
+        form.locator('[data-close-add-instance-modal="true"]').click()
+    else:
+        page.keyboard.press("Escape")
+    expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+    expect(page.locator("#toast .toast__label")).to_have_text(
+        "Request failed (HTTP 500). Reload the page and try again."
+    )
+    assert _toast_writes(page) == 1
+
+
+def _hold_a_retry_after_a_failed_save(
+    page: Page, houndarr_url: str, mock_sonarr_url: str
+) -> tuple[Locator, Route]:
+    """Fail an Add save with a 500, then retry it and hold the retry."""
+    form = _fail_a_save_in_the_dialog(page, houndarr_url, mock_sonarr_url, "add", "server-error")
+    expect(form.locator("#instance-submit-btn")).to_be_enabled()
+    retries = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
+    _submit_form(form)
+    return form, _wait_for_held(page, retries)
+
+
+@pytest.mark.integration
+def test_closing_the_dialog_while_a_retry_runs_drops_the_old_failure(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """Escape while a retry is still saving drops the earlier failure toast: the retry reports
+    its own outcome, and here it saves."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    try:
+        form, retry = _hold_a_retry_after_a_failed_save(page, houndarr_url, mock_sonarr_url)
+        name = form.locator('input[name="name"]').input_value()
+        _close_while_the_failure_toast_shows(page, lambda: page.keyboard.press("Escape"))
+        _release(retry)
+        expect(page.locator("#instance-tbody tr").filter(has_text=name)).to_have_count(1)
+        _wait_for_htmx_idle(page)
+        assert _toast_writes(page) == 0
+    finally:
+        page.unroute(_ADD_SAVE)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("close", ["cancel", "escape"])
+def test_closing_after_a_refused_retry_hands_the_failure_over(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, close: str
+) -> None:
+    """A retry refused with a reason ends the save, so closing the dialog afterwards hands the
+    earlier failure toast to the page, once."""
+    for p in [*_EXPECTED_500_CONSOLE_NOISE, *_EXPECTED_422_CONSOLE_NOISE]:
+        console_guard.allow(p)
+    page = logged_in_page
+    form = _fail_a_save_in_the_dialog(page, houndarr_url, mock_sonarr_url, "add", "server-error")
+    expect(form.locator("#instance-submit-btn")).to_be_enabled()
+    form.locator('input[name="cooldown_days"]').fill("99999")
+    _submit_form(form)
+    expect(page.locator("#instance-connection-status")).to_contain_text(
+        "Cooldown (days) must be 3650 or less."
+    )
+    cancel = form.locator('[data-close-add-instance-modal="true"]')
+    _close_while_the_failure_toast_shows(
+        page, cancel.click if close == "cancel" else lambda: page.keyboard.press("Escape")
+    )
+    expect(page.locator("#toast .toast__label")).to_have_text(
+        "Request failed (HTTP 500). Reload the page and try again."
+    )
+    assert _toast_writes(page) == 1
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("when", ["while-saving", "while-closing"])
+def test_a_newer_toast_outlives_the_save_that_closes_the_dialog(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, when: str
+) -> None:
+    """A toast shown after the retry was sent, while it saves or while the dialog closes,
+    is about something else, so the dialog hands it to the page."""
+    for p in _EXPECTED_500_CONSOLE_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    message = "Something else failed."
+    try:
+        _, retry = _hold_a_retry_after_a_failed_save(page, houndarr_url, mock_sonarr_url)
+        if when == "while-saving":
+            page.evaluate("(m) => window.houndarrShowToast(m)", message)
+        else:
+            page.evaluate(
+                """(m) => document.body.addEventListener('htmx:afterSwap', () => {
+                    setTimeout(() => window.houndarrShowToast(m), 20);
+                }, { once: true })""",
+                message,
+            )
+        _release(retry)
+        expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+        expect(page.locator("#toast .toast__label")).to_have_text(message)
+    finally:
+        page.unroute(_ADD_SAVE)
+
+
+@pytest.mark.integration
+def test_back_shows_a_save_that_landed_after_leaving_settings(
+    logged_in_page: Page, mock_sonarr_url: str
+) -> None:
+    page = logged_in_page
+    name = f"E2E Back {uuid.uuid4().hex[:8]}"
+    _nav_to(page, "Settings", "settings")
+    form = _open_tested_add_form(page, mock_sonarr_url, name)
+    saves = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
+    try:
+        _submit_form(form)
+        save = _wait_for_held(page, saves)
+        _close_instance_dialog(page)
+        _nav_to(page, "Dashboard", "dashboard")
+        _expect_settings_snapshot(page, cached=True)
+        _release(save)
+        _expect_settings_snapshot(page, cached=False)
+    finally:
+        page.unroute(_ADD_SAVE)
+
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#instance-tbody")).to_contain_text(name)
+
+
+@pytest.mark.integration
+def test_forward_shows_a_save_that_landed_while_back_loaded_logs(
+    logged_in_page: Page, mock_sonarr_url: str
+) -> None:
+    page = logged_in_page
+    logs = re.compile(r"/logs(\?.*)?$")
+    name = f"E2E Forward {uuid.uuid4().hex[:8]}"
+    _nav_to(page, "Logs", "logs")
+    _nav_to(page, "Settings", "settings")
+    form = _open_tested_add_form(page, mock_sonarr_url, name)
+    saves = _hold_requests(page, _ADD_SAVE, restore=False, method="POST")
+    restores = _hold_requests(page, logs, restore=True)
+    try:
+        _submit_form(form)
+        save = _wait_for_held(page, saves)
+        _close_instance_dialog(page)
+        page.go_back()
+        restore = _wait_for_held(page, restores)
+        _release(save)
+        expect(page.locator("#instance-tbody")).to_contain_text(name)
+        _release(restore)
+        expect(page.locator('#app-content [data-page-key="logs"]')).to_have_count(1)
+    finally:
+        page.unroute(_ADD_SAVE)
+        page.unroute(logs)
+
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#instance-tbody")).to_contain_text(name)
+
+
+@pytest.mark.integration
+def test_back_shows_a_settings_change_made_on_another_page(logged_in_page: Page) -> None:
+    page = logged_in_page
+    switch = page.locator(_CHANGELOG_SWITCH)
+    _nav_to(page, "Settings", "settings")
+    was = switch.is_checked()
+    try:
+        _nav_to(page, "Dashboard", "dashboard")
+        _expect_settings_snapshot(page, cached=True)
+        _set_changelog_popups(page, not was)
+        _expect_settings_snapshot(page, cached=False)
+        page.go_back()
+        expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+        expect(switch).to_be_checked(checked=not was)
+    finally:
+        _set_changelog_popups(page, was)
+
+
+@pytest.mark.integration
+def test_back_after_a_reload_does_not_restore_an_older_settings_copy(
+    logged_in_page: Page,
+) -> None:
+    """A Settings copy saved before a reload can predate an upgrade or a save
+    the reload cut off; Back after the reload fetches the page instead."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    _nav_to(page, "Dashboard", "dashboard")
+    page.evaluate(
+        """() => {
+          const cache = JSON.parse(localStorage.getItem('htmx-history-cache'));
+          cache.find((e) => e.url.endsWith('/settings')).content += '<p id="older-copy"></p>';
+          localStorage.setItem('htmx-history-cache', JSON.stringify(cache));
+        }"""
+    )
+    page.reload()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#older-copy")).to_have_count(0)
+
+
+@pytest.mark.integration
+def test_back_shows_an_updates_switch_flipped_before_leaving(logged_in_page: Page) -> None:
+    page = logged_in_page
+    switch = page.locator(_CHANGELOG_SWITCH)
+    _nav_to(page, "Settings", "settings")
+    was = switch.is_checked()
+    try:
+        _open_admin_dropdown(page)
+        with page.expect_response(re.compile(r"/settings/changelog/preferences$")):
+            _flip_switch(page, "Show changelog after each update")
+        _nav_to(page, "Dashboard", "dashboard")
+        page.go_back()
+        expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+        expect(switch).to_be_checked(checked=not was)
+    finally:
+        _set_changelog_popups(page, was)

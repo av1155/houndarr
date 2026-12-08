@@ -16,16 +16,18 @@
        always one click away, independent of the image a user is on.
 
   The section id #admin-updates is the swap target for the changelog
-  preferences endpoint; the update-check preferences endpoint targets
-  the narrower #update-check-status slot.
+  preferences endpoint. The auto-check switch and Check now swap into
+  #update-check-host, which nothing replaces: the status row inside it
+  replaces itself on its first load, and an answer aimed at the row
+  would be lost if that load landed first.
 #}
 {%- import "_macros/layout.html" as layout -%}
 {% call layout.admin_section(id="admin-updates", title="Updates") %}
   <div class="rounded-container border border-border-subtle bg-surface-1 p-5 sm:p-6 space-y-3">
     <form
       hx-post="{{ base_path }}/settings/admin/update-check/preferences"
-      hx-target="#update-check-status"
-      hx-swap="outerHTML"
+      hx-target="#update-check-host"
+      hx-swap="innerHTML"
     >
       <label class="toggle-row">
         <span class="toggle-row__title">Automatically check for new releases</span>
@@ -47,12 +49,14 @@
        after the panel renders so the network call never blocks the
        admin card. Subsequent swaps come from POST /refresh or
        /preferences. #}
-    <div
-      id="update-check-status"
-      hx-get="{{ base_path }}/settings/admin/update-check"
-      hx-trigger="load once delay:200ms"
-      hx-swap="outerHTML"
-    ></div>
+    <div id="update-check-host">
+      <div
+        id="update-check-status"
+        hx-get="{{ base_path }}/settings/admin/update-check"
+        hx-trigger="load once delay:200ms"
+        hx-swap="outerHTML"
+      ></div>
+    </div>
 
     <div class="pt-3 mt-3 border-t border-border-subtle/60 space-y-3">
       <form
@@ -77,11 +81,13 @@
       </form>
 
       <div class="flex flex-wrap items-center gap-2">
+        {# Synced on the slot so its answer never lands in a slot the page's own check replaced. #}
         <button
           type="button"
           hx-get="{{ base_path }}/settings/changelog/popup?force=1"
           hx-target="#changelog-slot"
           hx-swap="outerHTML"
+          hx-sync="#changelog-slot:drop"
           class="btn btn-soft btn-neutral px-3 py-1.5 text-xs font-medium font-sans"
         >
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

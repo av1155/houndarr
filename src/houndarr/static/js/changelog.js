@@ -52,6 +52,8 @@
     // should lose cleanly when the admin is mid-task.
     const existingOpen = document.querySelector('dialog[open]');
     if (existingOpen && existingOpen !== dialog) {
+      // The dialog took the slot's place, so What's new would have no target left.
+      replaceWithEmptySlot(dialog);
       return;
     }
     previouslyFocused =

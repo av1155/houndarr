@@ -13,7 +13,7 @@ The user's argument is the version bump kind: `patch`, `minor`, or an explicit `
 
 ## 0. Check the Release Verification
 
-Find the newest full-tier verdict file of the `release-verify` skill (`ls -t ~/houndarr-verify/verdicts/*-full-*.md`, keeping only files with a `tier: full` line). Its `verdict:` line must read GO or GO WITH NOTES, and `git diff --name-only <its commit>..origin/main` may list only docs paths (`docs/**`, `**/*.md` except `CHANGELOG.md`, `website/**`, `.claude/**`, `scripts/marketing/**`); `CHANGELOG.md` ships in the image and renders in the What's-new modal, so a change to it needs the release-verify quick tier's `whatsnew-render` check on origin/main first. If there is no such file or either check fails, ask the user through AskUserQuestion whether to run the full tier first or go on; do not decide alone.
+Find the newest full-tier verdict file of the `release-verify` skill (`/bin/ls -t ~/houndarr-verify/verdicts/*-full-*.md`, so an `ls` alias such as eza cannot break it, keeping only files with a `tier: full` line). Its `verdict:` line must read GO or GO WITH NOTES, and `git diff --name-only <its commit>..origin/main` may list only docs paths (`docs/**`, `**/*.md` except `CHANGELOG.md`, `website/**`, `.claude/**`, `scripts/marketing/**`); `CHANGELOG.md` ships in the image and renders in the What's-new modal, so a change to it needs the release-verify quick tier's `whatsnew-render` check on origin/main first. If there is no such file or either check fails, ask the user through AskUserQuestion whether to run the full tier first or go on; do not decide alone.
 
 ## 1. Read Current Version
 
@@ -43,7 +43,13 @@ If the extracted block contains nothing more than the trailing `---`, stop with 
 
 ### 3b. Verify every bullet's claim before promoting
 
-**Mandatory.** For every PR referenced in the Unreleased block:
+**Mandatory.** A bullet's `(#N)` often names the issue, not the PR that closed it, so resolve every reference in the Unreleased block to its PR first:
+
+```bash
+gh issue view N --repo <owner>/<repo> --json closedByPullRequestsReferences --jq '.closedByPullRequestsReferences[].number'
+```
+
+An empty result means N is itself a PR, or an issue no PR closed; use N as is. Then, for every PR:
 
 ```bash
 gh pr view N --repo <owner>/<repo> --json title,body
@@ -51,6 +57,10 @@ gh pr diff N --repo <owner>/<repo> | head -400
 ```
 
 For any bullet that claims behavior (a default, a UI element, an error string, an API response shape), read the relevant source file and pin the claim to a specific `file:line`. Adopt the PR author's vocabulary for nuance. Every bullet must be defensible with a concrete reference; if you cannot cite one, rewrite or drop the bullet.
+
+Readers upgrade from the previous release, so check every "instead of", and any other before-and-after claim, against the previous tag (`git describe --tags --abbrev=0 origin/main`) rather than against main: `git show v<prev>:<path>` shows what the tag shipped, and `git log -S '<string>' v<prev>..origin/main` shows when it changed. Rewrite a bullet whose old behavior existed only on main between releases against what the previous tag shipped, or drop it.
+
+Then run a coverage pass: read `git log --oneline v<prev>..origin/main` and list every user-facing change that has no bullet. Draft a bullet for each, verify it the same way, and show the drafts with the promotion plan in step 4.
 
 ### 3c. Final filter and language pass
 

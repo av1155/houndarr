@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [1.14.0] - 2026-12-08
+
 ### Added
 
 - `HOUNDARR_URL_BASE` (Helm `env.urlBase`) serves Houndarr under a sub-path such as `/houndarr`, whether or not the proxy strips the prefix; the chart refuses a value Houndarr would refuse at start, such as `/api`. (#918, #956)
@@ -18,21 +22,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A failed `/tag` lookup skips the passes with tag-filter labels for that cycle instead of searching them unfiltered, and marks the instance failing. (#833)
 - Instance number settings have upper limits, such as 3650 cooldown days, 525600 `Sleep (minutes)` and 10000 for hourly caps and `Queue Limit`. (#916)
-- Schema v23 resets, once, each instance number setting that a save would now refuse to its default, logging `Schema v23: reset <column> to <default>`. (#916)
+- Schema v23 resets, once, each instance number setting that a save would now refuse to its default (an `Hourly Cap` of 20000 becomes 4), logging a startup WARNING `Schema v23: reset <column> to <default>`. (#916)
 - To roll back schemas v22 and v23, downgrade to 1.13.4, which runs on a v23 database. (#916)
 - The container log line `Supervisor: unhandled error in search loop for '<name>'` now reads `Supervisor: search cycle for '<name>' failed`. (#944)
+- The container log line `Reconnect: '<name>' (<url>) is reachable again` now reads `Supervisor: '<name>' (<url>) is reachable again`. (#908)
 
 ### Fixed
 
 - Cutoff searches on Sonarr, Lidarr, Readarr and Whisparr v2 in Chronological order go oldest-first instead of newest-first or most recently added first. (#854)
 - Sonarr 3.0.10.1567 answers cutoff list requests instead of failing with HTTP 500, so cycles reach the upgrade pass and cooldown reconcile stops failing. (#854)
-- Snapshot refresh reads the missing list once instead of twice, and Lidarr and Readarr with the upgrade pass on read the cutoff list once too. (#839)
+- Snapshot refresh reads the missing list once instead of twice, and Lidarr and Readarr with the upgrade pass on read the cutoff list once too, unless a PostgreSQL-backed \*arr pages tied dates inconsistently. (#839)
 - Items keep their cooldowns when a wanted list reaches 50,000 items, logging `incomplete; keeping those cooldowns` once. (#839)
 - Items keep their cooldowns when a Sonarr or Whisparr v2 series fails to load, logging `incomplete; keeping those cooldowns` once. (#839)
 - Items keep their cooldowns when a wanted list changes while Houndarr reads it page by page and the page reads do not add up. (#897)
 - Items keep their cooldowns when a PostgreSQL-backed \*arr pages tied dates inconsistently, except on Readarr's cutoff list. (#897)
 - `incomplete; keeping those cooldowns` is also logged once when a wanted list's page reads do not add up on six snapshot refreshes in a row. (#897)
 - With `Queue Limit` set, a queue status that is not JSON logs `queue status check failed; proceeding with search` instead of failing the cycle. (#833)
+- The dashboard and Homepage widget no longer miss an error logged in the same millisecond as an info row; the Settings page already showed it. (#905)
 - An instance stays failing instead of logging `is reachable again` when its first cycle back from an outage ends on an error such as HTTP 401. (#908)
 - A cycle whose search passes run cleanly logs `'<name>' is healthy again` over any open error but `Could not reach` or `API key cannot be decrypted`. (#908)
 - `Could not reach <url>` stays the newest row through an outage, across restarts and log purges; `is reachable again` follows only once the \*arr answers. (#908)
@@ -40,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An error from before an outage stays open when the \*arr returns before a search pass rechecks it, logged as `its last error has not been rechecked yet`. (#908)
 - Instances that only run upgrade search fail with `upgrade pool fetch failed: HTTP <code> from <path>` on a rejected key or login redirect. (#911)
 - Instances that only run upgrade search log `Could not reach <url>` during an outage and retry every 30 seconds. (#911)
-- On an instance that only runs upgrade search, a 5xx or read timeout skips the upgrade pass without an error row. (#911)
+- On an instance that only runs upgrade search, a 5xx or read timeout skips the upgrade pass instead of logging `nothing to upgrade right now` for a list it never read. (#911)
 - The Settings page marks an instance failing for as long as its newest log row is an error, like the dashboard, instead of clearing it after 48 hours. (#908)
 - The Settings page no longer fails with HTTP 500 for up to 48 hours after deleting an instance whose newest log row was an error. (#908)
 - `Reset all instance settings` also turns `Enable missing search` back on and resets `Upgrade Series Window (per cycle)` to `5`. (#909)
@@ -49,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The instance table on the Settings page shows the reset batch size and interval right after `Reset all instance settings`, without a reload. (#920)
 - After five wrong passwords in a minute, the password change and factory reset forms show the rate-limit message instead of no response. (#920)
 - A save, delete, toggle or other change that fails with an HTTP error, or cannot reach Houndarr, shows a toast instead of doing nothing. (#920)
+- A toast shown while a dialog is open, such as `Houndarr API key copied`, draws above the dialog instead of under its backdrop. (#920)
 - The dashboard and Homepage widget count a Readarr book below its cutoff once instead of once per file. (#924)
 - The dashboard and Homepage widget count an item whose cooldown expired as `Eligible` instead of `Gated`. (#924)
 - Lidarr upgrade search no longer picks a cutoff-unmet album that a PostgreSQL-backed Lidarr skipped while paging tied dates, once a re-read finds it. (#924)
@@ -62,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The instance dialog keeps a fast `Test Connection` result on screen instead of replacing it a moment later with the `Test connection before ...` prompt. (#931)
 - A `Test Connection` result for a URL, API key or `Type` changed since the test started is ignored, so it cannot enable `Add Instance` or `Save Changes`. (#931)
 - A save refused for a search setting, such as `Cooldown (days)` above 3650, keeps `Add Instance` or `Save Changes` enabled without a new connection test. (#931)
-- `Test Connection` and `Save Changes` for an instance deleted in another tab show `Instance not found.` instead of a `Request failed (HTTP 404)` toast. (#931)
+- `Test Connection` and `Save Changes` for an instance deleted in another tab show `Instance not found.` instead of keeping the dialog's old text. (#931)
 - Clicking `Run now` again while it shows `Queued` keeps the button on `Running…` until the new request finishes, instead of re-enabling it early. (#931)
 - A double-click on `Add Instance` adds the instance once, instead of adding two identical instances that both get searched. (#931)
 - A save still running when its instance dialog is cancelled no longer closes the next instance dialog when it finishes, so what was typed there stays. (#931)
@@ -80,13 +87,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `Upgrade Series Window (per cycle)` larger than the number of monitored series fetches each one once per cycle instead of fetching some twice. (#936)
 - Houndarr starts after `houndarr.masterkey` is lost, instead of stopping at `Application startup failed. Exiting.` (#934)
 - An enabled instance whose API key no longer decrypts shows `API key cannot be decrypted` and stops searching. (#934)
-- Such an instance searches again once its key is entered under Settings > Instances > Edit, or after a restart with the original key file back. (#934)
+- Such an instance searches again once its key is entered under `Settings > Instances > Edit`, or after a restart with the original key file back. (#934)
 - A damaged `houndarr.masterkey`, such as an empty file, stops Houndarr with exit code 1 and a CRITICAL line naming it, and is never replaced. (#934)
 - A failed write of a new `houndarr.masterkey` leaves no partial file behind. (#934)
 - `Test Connection` with the URL or API key empty shows `Instance URL is required.` or `Provide an API key.` in the dialog instead of nothing. (#934)
 - The `Test Connection` result in the instance dialog reads green or red in the Docker image instead of the default text color. (#939)
 - A start without `houndarr.masterkey` logs `No master key file at <path>; generated a new one` before `Master key loaded from <path>`. (#940)
-- `Run now` refused for a disabled instance or an API key that cannot be decrypted shows that reason in a toast instead of `Request failed (HTTP 409)`. (#941)
+- `Run now` refused for a disabled instance or an API key that cannot be decrypted shows that reason in a toast instead of only flipping to `Failed`. (#941)
 - A second Ctrl-C while Houndarr shuts down logs `Houndarr shutting down` instead of an ERROR traceback; only a request it cuts off still logs one. (#942)
 - The dashboard's `View logs` link and error pill open the Logs page with `Hide system` off, so an error from the snapshot refresh shows. (#943)
 - A lone error row outside a search cycle, such as `Could not reach <url>`, opens on the Logs page with a `1 error` pill instead of collapsed as `system`. (#943)
@@ -106,7 +113,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `Check now` result shows even when the auto-check switch was flipped while the check ran. (#979)
 - An instance save, `Enable`, `Disable` or add that finishes after another change to the instance table shows in the table without a reload. (#979)
 - `Delete` confirmed after its instance row refreshed under the confirm prompt deletes the instance instead of doing nothing. (#979)
-- An `Edit` dialog whose save finishes after another save refreshed the table closes instead of staying open with `Save` disabled. (#979)
 - A save refused after its instance dialog was closed shows why in a toast, such as `Could not save Sonarr 4K: Instance not found.` (#979)
 - An `Enable`, `Disable`, `Edit`, `Delete` or `Check now` that fails after its row refreshed shows a toast instead of nothing. (#979)
 - A save the server cannot read keeps the instance dialog open and toasts `Request failed (HTTP 422)` instead of closing as if it saved. (#979)
@@ -120,8 +126,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The instance table on the Settings page masks the password in an \*arr URL; the Edit dialog still shows the URL as entered. (#955)
 - New log rows and container log lines mask the password of an \*arr URL whose username contains `@` or whose password contains a space. (#955)
 - The container log at `HOUNDARR_LOG_LEVEL=debug` no longer includes database statement values. (#961)
-- The one-time API key, and the \*arr URL password shown in the Edit instance dialog, no longer land in the browser's `localStorage` when you press Back with the dialog open, and the Edit dialog's response is no longer kept in the browser's cache. (#975)
+- The one-time API key, and the \*arr URL password shown in the Edit dialog, no longer land in the browser's `localStorage` when you press Back with the dialog open, and the Edit dialog's response is no longer kept in the browser's cache. (#975)
 - The browser no longer saves an \*arr URL entered in the Add or Edit instance dialog, password included, to its form history. (#975)
+- Docker image ships OpenSSL 3.5.10, fixing CVE-2026-107494 and CVE-2026-124709 (QUIC denial of service) in the 1.13.4 image's OpenSSL 3.5.9. (#989)
 
 ---
 

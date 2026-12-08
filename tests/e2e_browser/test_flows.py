@@ -3915,21 +3915,27 @@ def _toast_visible_ms(message: str) -> int:
     return min(8000, max(2400, len(message) * 50))
 
 
-def _retry_while_the_failure_toast_shows(page: Page, form: Locator) -> None:
-    """Save again while the dialog's failure toast still shows, and check the dialog that the
-    save closes hands no toast to the page. Needs _TRACK_TOAST_TIMING before the failure."""
+def _close_while_the_failure_toast_shows(page: Page, close_dialog: Callable[[], None]) -> None:
+    """Close the instance dialog through *close_dialog* and check its failure toast was still
+    showing at the close, so a close that hands nothing over proves something. Counts toast
+    writes from here. Needs _TRACK_TOAST_TIMING before the failure."""
     shown_at = page.evaluate("() => window.__toastShownAt")
     message = page.locator("#add-instance-modal > .toast .toast__label").text_content() or ""
     page.evaluate(_COUNT_TOAST_WRITES)
-    _submit_form(form)
+    close_dialog()
     expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
     # The close event, where a hand-over happens, is queued after the open attribute goes.
-    closed_at = page.wait_for_function("() => window.__dialogClosedAt").json_value()
-    _wait_for_htmx_idle(page)
-    closed_after = closed_at - shown_at
+    closed_after = page.wait_for_function("() => window.__dialogClosedAt").json_value() - shown_at
     assert closed_after < _toast_visible_ms(message), (
         f"the dialog closed {closed_after:.0f} ms after its failure toast, once it had ended"
     )
+
+
+def _retry_while_the_failure_toast_shows(page: Page, form: Locator) -> None:
+    """Save again while the dialog's failure toast still shows, and check the dialog that the
+    save closes hands no toast to the page."""
+    _close_while_the_failure_toast_shows(page, lambda: _submit_form(form))
+    _wait_for_htmx_idle(page)
     assert _toast_writes(page) == 0
     expect(page.locator("#toast")).to_be_hidden()
 
@@ -4006,15 +4012,40 @@ def test_closing_the_dialog_while_a_retry_runs_drops_the_old_failure(
     try:
         form, retry = _hold_a_retry_after_a_failed_save(page, houndarr_url, mock_sonarr_url)
         name = form.locator('input[name="name"]').input_value()
-        page.evaluate(_COUNT_TOAST_WRITES)
-        page.keyboard.press("Escape")
-        expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+        _close_while_the_failure_toast_shows(page, lambda: page.keyboard.press("Escape"))
         _release(retry)
         expect(page.locator("#instance-tbody tr").filter(has_text=name)).to_have_count(1)
         _wait_for_htmx_idle(page)
         assert _toast_writes(page) == 0
     finally:
         page.unroute(_ADD_SAVE)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("close", ["cancel", "escape"])
+def test_closing_after_a_refused_retry_hands_the_failure_over(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard, close: str
+) -> None:
+    """A retry refused with a reason ends the save, so closing the dialog afterwards hands the
+    earlier failure toast to the page, once."""
+    for p in [*_EXPECTED_500_CONSOLE_NOISE, *_EXPECTED_422_CONSOLE_NOISE]:
+        console_guard.allow(p)
+    page = logged_in_page
+    form = _fail_a_save_in_the_dialog(page, houndarr_url, mock_sonarr_url, "add", "server-error")
+    expect(form.locator("#instance-submit-btn")).to_be_enabled()
+    form.locator('input[name="cooldown_days"]').fill("99999")
+    _submit_form(form)
+    expect(page.locator("#instance-connection-status")).to_contain_text(
+        "Cooldown (days) must be 3650 or less."
+    )
+    cancel = form.locator('[data-close-add-instance-modal="true"]')
+    _close_while_the_failure_toast_shows(
+        page, cancel.click if close == "cancel" else lambda: page.keyboard.press("Escape")
+    )
+    expect(page.locator("#toast .toast__label")).to_have_text(
+        "Request failed (HTTP 500). Reload the page and try again."
+    )
+    assert _toast_writes(page) == 1
 
 
 @pytest.mark.integration

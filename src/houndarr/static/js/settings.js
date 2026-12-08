@@ -380,8 +380,8 @@ function initSettingsPage() {
     window.houndarrCloseAddInstanceModal = () => {
       const form = getModalForm();
       if (isSaveLocked()) {
-        // A save that went through, or one still running that reports its own outcome, makes a
-        // failure toast from before it stale.
+        // Drops the toast showing when this save was sent: the save went through, or is still
+        // running and reports its own outcome.
         window.houndarrDropDialogToast?.(addInstanceModal, form.toastCountAtSend);
       }
       hxCloseDialogAnimated(addInstanceModal, closeAnimationMs, () => {

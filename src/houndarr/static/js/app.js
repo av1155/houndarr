@@ -52,6 +52,7 @@ window.__houndarrAppController = new AbortController();
   const TOAST_LEAVE_MS = 240;
   let toastTimer = null;
   let shownToast = null;
+  let toastCount = 0;
   const watchedDialogs = new WeakSet();
 
   // An open modal <dialog> sits in the top layer and makes the rest of the page inert, so the
@@ -90,8 +91,12 @@ window.__houndarrAppController = new AbortController();
     }
   }
 
-  // Hides the dialog's toast so its close hands nothing over.
-  window.houndarrDropDialogToast = function (dialog) {
+  // A caller notes this before a request, so its drop below spares any message shown since.
+  window.houndarrToastCount = () => toastCount;
+
+  // Hides the dialog's toast so its close hands nothing over, unless a toast came after *seen*.
+  window.houndarrDropDialogToast = function (dialog, seen) {
+    if (seen !== toastCount) return;
     const clone = dialog.querySelector(':scope > .toast');
     if (clone) setToastShown(clone, false);
   };
@@ -115,6 +120,7 @@ window.__houndarrAppController = new AbortController();
   function showToast(message) {
     const base = document.getElementById('toast');
     if (!base || !message) return;
+    toastCount += 1;
     present(toastFor(base), message);
     if (toastTimer !== null) clearTimeout(toastTimer);
     const visibleMs = Math.min(
@@ -207,9 +213,11 @@ window.__houndarrAppController = new AbortController();
     try { msg = decodeURIComponent(raw); } catch { msg = raw; }
     if (msg) showToast(msg);
   }
-  // A history restore can bring back a toast that was showing; no timer
-  // of this run would ever hide it.
-  document.getElementById('toast')?.setAttribute('hidden', '');
+  // A history restore can bring back a toast that was showing, the page's or a
+  // dialog's copy; no timer of this run would ever hide it.
+  document.querySelectorAll('#toast, dialog > .toast').forEach((toast) => {
+    toast.setAttribute('hidden', '');
+  });
   consumeFlashCookie();
 })();
 

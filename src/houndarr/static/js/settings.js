@@ -378,6 +378,12 @@ function initSettingsPage() {
     };
 
     window.houndarrCloseAddInstanceModal = () => {
+      const form = getModalForm();
+      if (isSaveLocked()) {
+        // A save that went through, or one still running that reports its own outcome, makes a
+        // failure toast from before it stale.
+        window.houndarrDropDialogToast?.(addInstanceModal, form.toastCountAtSend);
+      }
       hxCloseDialogAnimated(addInstanceModal, closeAnimationMs, () => {
         addInstanceModalContent.replaceChildren();
         pendingModalShow = false;
@@ -516,6 +522,7 @@ function initSettingsPage() {
         const submitBtn = getSubmitButton();
         triggerEl.dataset.saveLocked = 'true';
         triggerEl.dataset.saveHadFocus = String(document.activeElement === submitBtn);
+        triggerEl.toastCountAtSend = window.houndarrToastCount?.();
         if (submitBtn) {
           submitBtn.disabled = true;
         }
@@ -632,8 +639,6 @@ function initSettingsPage() {
           (targetId === 'instance-tbody' || targetId.startsWith('instance-row-')) &&
           addInstanceModalContent.contains(evt.detail.requestConfig?.elt)
         ) {
-          // A retry that saved must not hand the page the failure toast from before it.
-          window.houndarrDropDialogToast(addInstanceModal);
           window.houndarrCloseAddInstanceModal();
         }
 

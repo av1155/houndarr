@@ -36,12 +36,12 @@ install path. You do not need to write Docker Compose by hand.
   </figcaption>
 </figure>
 
-4. Click **Install**. The template editor opens with nine fields;
-   they are covered below.
+4. Click **Install**. The template editor opens with eleven fields,
+   eight of them under **Show more settings**; they are covered below.
 
 ## Template fields
 
-The CA template exposes nine fields in this order. The defaults match
+The CA template exposes eleven fields in this order. The defaults match
 what Houndarr expects; only the timezone and appdata path typically
 need thought.
 
@@ -129,6 +129,14 @@ several active *arrs; raise it (up to `365`) if you want a longer
 audit trail. Set to `0` to disable automatic purges entirely; the
 manual `Clear logs` button under Settings > Admin still works.
 
+### URL Base (`HOUNDARR_URL_BASE`)
+
+Default: empty. Set to a path such as `/houndarr` when SWAG or Nginx
+Proxy Manager serves Houndarr under a sub-path; see
+[Reverse Proxy](/docs/guides/reverse-proxy#serving-from-a-sub-path).
+Leaving empty is correct when Houndarr has its own hostname or no
+proxy is in front.
+
 ## First launch
 
 Apply the template. The container pulls and starts. Then:
@@ -154,7 +162,7 @@ full tuning order is in
 
 ## Adding env vars that are not in the template
 
-The template covers the nine fields most users need. Three others are
+The template covers the eleven fields most users need. Two others are
 useful for specific cases:
 
 - `HOUNDARR_COOKIE_SAMESITE`: defaults to `lax`. Set to `strict` for
@@ -162,11 +170,8 @@ useful for specific cases:
   apps like Homarr that click through to Houndarr.
 - `HOUNDARR_LOG_LEVEL`: defaults to `info`. Set to `debug` when
   working through a support thread.
-- `HOUNDARR_URL_BASE`: defaults to empty. Set to a path such as
-  `/houndarr` when SWAG or Nginx Proxy Manager serves Houndarr under
-  a sub-path; see [Reverse Proxy](/docs/guides/reverse-proxy#serving-from-a-sub-path).
 
-To add any of them, scroll to the bottom of the template editor, click
+To add either, scroll to the bottom of the template editor, click
 **Add another Path, Port, Variable, Label or Device**, choose type
 **Variable**, set the key and value, and apply.
 

@@ -23,6 +23,7 @@ from houndarr.config import (
     bootstrap_settings,
 )
 from houndarr.database import get_db
+from houndarr.services.instances import update_instance
 from tests.conftest import csrf_headers
 
 # ---------------------------------------------------------------------------
@@ -187,6 +188,33 @@ def test_reset_instances_refreshes_instance_table(app: TestClient) -> None:
     assert "My Sonarr" in oob[1]
     assert f"{DEFAULT_BATCH_SIZE} / {DEFAULT_SLEEP_INTERVAL_MINUTES}m" in oob[1]
     assert "99 /" not in oob[1]
+
+
+def test_reset_instances_lists_rows_after_its_last_await(
+    app: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The refreshed table replaces every row shown by then, so it holds a change made meanwhile."""
+    _login(app)
+    app.post(
+        "/settings/instances",
+        data={**_VALID_INSTANCE, "batch_size": "99"},
+        headers=csrf_headers(app),
+    )
+    master_key = app.app.state.master_key  # type: ignore[attr-defined]
+
+    async def _ids_after_rename() -> set[int]:
+        await update_instance(1, master_key=master_key, name="Renamed during reset")
+        return set()
+
+    monkeypatch.setattr("houndarr.routes.admin.active_error_instance_ids", _ids_after_rename)
+
+    resp = app.post("/settings/admin/reset-instances", headers=csrf_headers(app))
+
+    assert resp.status_code == 200
+    oob = resp.text.split('hx-swap-oob="innerHTML:#instance-tbody"', 1)
+    assert len(oob) == 2
+    assert "Renamed during reset" in oob[1]
 
 
 def test_reset_instances_reports_success_when_table_refresh_fails(

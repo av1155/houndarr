@@ -90,6 +90,12 @@ window.__houndarrAppController = new AbortController();
     }
   }
 
+  // Hides the dialog's toast so its close hands nothing over.
+  window.houndarrDropDialogToast = function (dialog) {
+    const clone = dialog.querySelector(':scope > .toast');
+    if (clone) setToastShown(clone, false);
+  };
+
   function setToastShown(toast, shown) {
     toast.hidden = !shown;
     if (!toast.hasAttribute('popover') || shown === toast.matches(':popover-open')) return;

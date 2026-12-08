@@ -632,6 +632,8 @@ function initSettingsPage() {
           (targetId === 'instance-tbody' || targetId.startsWith('instance-row-')) &&
           addInstanceModalContent.contains(evt.detail.requestConfig?.elt)
         ) {
+          // A retry that saved must not hand the page the failure toast from before it.
+          window.houndarrDropDialogToast(addInstanceModal);
           window.houndarrCloseAddInstanceModal();
         }
 

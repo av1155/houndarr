@@ -197,7 +197,7 @@ async def test_the_original_errors_are_kept_at_debug(
     assert list(kept) == [
         "Supervisor: search cycle for 'Test Instance' failed",
         "[Test Instance] search request for 101 failed",
-        "[Test Instance] upgrade pool fetch failed",
+        "[Test Instance] upgrade pool fetch raised",
     ]
     cycle, search, pool = kept.values()
     assert "records\n  Field required" in cycle

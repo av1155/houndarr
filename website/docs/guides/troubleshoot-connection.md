@@ -97,7 +97,10 @@ Common causes:
   such as `/sonarr`.
 - Any other redirect status, such as HTTP 302, or
   `answer was not JSON, such as a login page`: usually a reverse proxy
-  sending Houndarr to its login page.
+  sending Houndarr to its login page. A proxy that redirects `http://`
+  to `https://`, or an instance URL with a URL base the *arr does not
+  use, can give the same rows. With `HOUNDARR_LOG_LEVEL=debug` the
+  container log shows where the redirect went.
 - HTTP 404: the item was removed from the instance between the
   time Houndarr read the wanted list and the time it issued the
   search. Occasional 404s are harmless. A repeating

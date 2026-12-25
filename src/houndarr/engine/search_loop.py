@@ -1164,7 +1164,7 @@ async def _fetch_pool_with_typed_wrap(
     except (EngineError, ClientError):
         raise
     except Exception as exc:
-        logger.debug("[%s] upgrade pool fetch failed", instance.core.name, exc_info=True)
+        logger.debug("[%s] upgrade pool fetch raised", instance.core.name, exc_info=True)
         raise EnginePoolFetchError(failure_reason(exc)) from exc
 
 
@@ -1219,6 +1219,7 @@ async def _run_search_pass(
     Raises:
         EngineError: The list read was refused or its answer could not be
             read; the original is preserved on ``__cause__``.
+        ClientRedirectError: A search was redirected to a blocked address.
         httpx.TransportError: The list read got no answer.
     """
     adapt_fn = config.adapt_fn

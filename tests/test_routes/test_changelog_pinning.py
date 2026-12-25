@@ -190,6 +190,8 @@ class TestRenderChangelogBulletIssueRefs:
             pytest.param(r"(\#1, #2)", "(#1, #2)", id="escaped-in-group"),
             pytest.param("PKCS#7", "PKCS#7", id="hash-in-a-word"),
             pytest.param("(see #1, #2)", "(see #1, #2)", id="other-text-in-parentheses"),
+            pytest.param("(#1, #2", "(#1, #2", id="unclosed-group"),
+            pytest.param("(#1 #2)", "(#1 #2)", id="group-without-comma"),
         ],
     )
     def test_issue_refs_render(self, raw: str, expected: str) -> None:

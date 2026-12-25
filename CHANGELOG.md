@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `WEB_CONCURRENCY` no longer starts extra workers that each search every instance; Houndarr runs one worker and logs a WARNING naming the variable. (#991)
+- An empty or non-numeric `WEB_CONCURRENCY` no longer stops Houndarr from starting. (#991)
 
 ---
 

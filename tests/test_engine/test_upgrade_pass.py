@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -36,6 +37,10 @@ _EMPTY_PAGE: dict[str, Any] = {
     "totalRecords": 0,
     "records": [],
 }
+
+
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
 
 
 def _radarr_instance(**overrides: Any) -> Any:
@@ -450,25 +455,31 @@ async def test_upgrade_empty_pool_returns_zero(
     new_callable=AsyncMock,
 )
 @pytest.mark.parametrize(
-    ("failure", "answered"),
+    ("failure", "answered", "reason"),
     [
-        (httpx.ReadTimeout("slow"), False),
-        (httpx.RemoteProtocolError("reset"), False),
-        (httpx.Response(500), True),
-        (httpx.Response(502), False),
-        (httpx.Response(503), True),
-        (httpx.Response(504), False),
-        (httpx.Response(408), True),
-        (httpx.Response(429), True),
-        (httpx.Response(200, json={"not": "a list"}), True),
+        (httpx.ReadTimeout("slow"), False, "slow"),
+        (httpx.RemoteProtocolError("reset"), False, "reset"),
+        (httpx.Response(500), True, "HTTP 500 from /api/v3/movie"),
+        (httpx.Response(502), False, "HTTP 502 from /api/v3/movie"),
+        (httpx.Response(503), True, "HTTP 503 from /api/v3/movie"),
+        (httpx.Response(504), False, "HTTP 504 from /api/v3/movie"),
+        (httpx.Response(408), True, "HTTP 408 from /api/v3/movie"),
+        (httpx.Response(429), True, "HTTP 429 from /api/v3/movie"),
+        (
+            httpx.Response(200, json={"not": "a list"}),
+            True,
+            "answer did not have the expected shape",
+        ),
     ],
     ids=["read-timeout", "protocol", "500", "502", "503", "504", "408", "429", "bad-payload"],
 )
 async def test_upgrade_pool_fetch_transient_error_defers_without_rows(
     mock_update: AsyncMock,
     seeded_instances: None,
+    caplog: pytest.LogCaptureFixture,
     failure: httpx.Response | Exception,
     answered: bool,
+    reason: str,
 ) -> None:
     """A transient library fetch failure defers the pass and writes no row.
 
@@ -492,6 +503,7 @@ async def test_upgrade_pool_fetch_transient_error_defers_without_rows(
     assert report.upgrade_deferred is True
     assert report.reached is answered
     assert [r for r in await get_log_rows() if r["search_kind"] == "upgrade"] == []
+    assert _warnings(caplog) == [f"[Test Instance] upgrade pool fetch deferred: {reason}"]
 
 
 @pytest.mark.asyncio()
@@ -504,6 +516,7 @@ async def test_upgrade_pool_fetch_transient_error_defers_without_rows(
 async def test_upgrade_pool_fetch_rejected_writes_error_row(
     mock_update: AsyncMock,
     seeded_instances: None,
+    caplog: pytest.LogCaptureFixture,
     status: int,
 ) -> None:
     """A library fetch the *arr refuses marks the instance failing (#911).
@@ -522,9 +535,9 @@ async def test_upgrade_pool_fetch_rejected_writes_error_row(
     assert count == 0
     assert report.upgrade_deferred is False
     rows = [r for r in await get_log_rows() if r["search_kind"] == "upgrade"]
-    assert [(r["action"], r["message"]) for r in rows] == [
-        ("error", f"upgrade pool fetch failed: HTTP {status} from /api/v3/movie"),
-    ]
+    failure = f"upgrade pool fetch failed: HTTP {status} from /api/v3/movie"
+    assert [(r["action"], r["message"]) for r in rows] == [("error", failure)]
+    assert _warnings(caplog) == [f"[Test Instance] {failure}"]
 
 
 @pytest.mark.asyncio()

@@ -88,16 +88,18 @@ Checks:
 `error` rows include a message field explaining what went wrong.
 Common causes:
 
-- HTTP 401 or 403: the API key is wrong, your *arr instance
-  rotated the key, or a reverse proxy in front of it wants its own
-  login. On an instance that only runs upgrade search this reads
-  `upgrade pool fetch failed: HTTP 401 from <path>`.
-- A redirect status such as HTTP 302: usually a reverse proxy
+- HTTP 401 or 403, such as
+  `missing list fetch failed: HTTP 401 from <path>`: the API key is
+  wrong, your *arr instance rotated the key, or a reverse proxy in
+  front of it wants its own login. The row starts with
+  `cutoff list` or `upgrade pool` when that is the list that failed.
+- A redirect status such as HTTP 302, or
+  `answer was not JSON, such as a login page`: usually a reverse proxy
   sending Houndarr to its login page.
 - HTTP 404: the item was removed from the instance between the
   time Houndarr read the wanted list and the time it issued the
   search. Occasional 404s are harmless. A repeating
-  `upgrade pool fetch failed: HTTP 404 from <path>` points at a wrong
+  `missing list fetch failed: HTTP 404 from <path>` points at a wrong
   instance URL instead, such as one missing the *arr's own URL base.
 - `Could not reach <url>`: the instance is unreachable. See the
   first section above.

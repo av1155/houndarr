@@ -9,6 +9,7 @@ triggers the *arr search command for each eligible item, and writes a row to
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import random
@@ -34,6 +35,7 @@ from houndarr.errors import (
     EngineOffsetPersistError,
     EnginePoolFetchError,
     describe_exception,
+    failure_reason,
 )
 from houndarr.services.cooldown import (
     active_cooldown_searched_at_ref,
@@ -1001,11 +1003,9 @@ async def _dispatch_with_typed_wrap(
     subclasses propagate unchanged so richer context from the client
     layer is not flattened.
 
-    The typed error message is the exception's own text, falling back
-    to its type name when that text is empty (an httpx timeout has
-    none).  Non-empty messages pass through byte-identical, which
-    keeps the ``search_log.message`` field stable against the
-    typed-error pinning tests.
+    The typed error message is one line from
+    :func:`~houndarr.errors.failure_reason`, since callers store it as
+    the item's ``search_log`` row and log it.
 
     Args:
         adapter: :class:`AppAdapterProto` for the instance.
@@ -1024,7 +1024,7 @@ async def _dispatch_with_typed_wrap(
     except (EngineError, ClientError):
         raise
     except Exception as exc:
-        raise EngineDispatchError(describe_exception(exc)) from exc
+        raise EngineDispatchError(failure_reason(exc)) from exc
 
 
 async def _persist_offset_with_typed_wrap(
@@ -1157,11 +1157,11 @@ async def _fetch_pool_with_typed_wrap(
     except (EngineError, ClientError):
         raise
     except Exception as exc:
-        raise EnginePoolFetchError(describe_exception(exc)) from exc
+        raise EnginePoolFetchError(failure_reason(exc)) from exc
 
 
-def _upgrade_pool_failure(exc: EnginePoolFetchError) -> str | None:
-    """Return the error-row detail for an upgrade list the *arr refused, or ``None`` to defer.
+def _upgrade_pool_defers(exc: EnginePoolFetchError) -> bool:
+    """Return whether an upgrade list failure is expected to pass, so the pass defers.
 
     A 3xx or 4xx does not pass on its own: a wrong API key, a reverse
     proxy's login redirect (the client never follows redirects), a moved
@@ -1171,12 +1171,8 @@ def _upgrade_pool_failure(exc: EnginePoolFetchError) -> str | None:
     cause = exc.__cause__
     if isinstance(cause, httpx.HTTPStatusError):
         status = cause.response.status_code
-        if status >= 500 or status in _RETRYABLE_CLIENT_STATUSES:
-            return None
-        return f"HTTP {status} from {cause.request.url.path}"
-    if isinstance(cause, (httpx.HTTPError, ValidationError)):
-        return None
-    return str(exc)
+        return status >= 500 or status in _RETRYABLE_CLIENT_STATUSES
+    return isinstance(cause, (httpx.HTTPError, ValidationError))
 
 
 # Unified search pass
@@ -1263,7 +1259,7 @@ async def _run_search_pass(
                 "[%s] %stotal probe failed (%s); falling back to page %d",
                 instance.core.name,
                 log_prefix,
-                exc,
+                failure_reason(exc),
                 page,
             )
         else:
@@ -1287,7 +1283,15 @@ async def _run_search_pass(
         if searched >= target or scanned >= scan_budget:
             break
 
-        items = await fetch_fn(page=page, page_size=page_size)
+        try:
+            items = await fetch_fn(page=page, page_size=page_size)
+        except (
+            httpx.HTTPStatusError,
+            ValidationError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as exc:
+            raise EngineError(f"{search_kind} list fetch failed: {failure_reason(exc)}") from exc
         # Pad partial pages out to page_size with sentinels in random mode so
         # the per-item probability of being in the first batch_size positions
         # of the shuffle is exactly batch_size / page_size on every page.  We
@@ -1720,8 +1724,7 @@ async def _run_upgrade_pass(
         cause = exc.__cause__
         if isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout)):
             raise ClientTransportError(f"upgrade pool fetch: {exc}") from cause
-        failure = _upgrade_pool_failure(exc)
-        if failure is None:
+        if _upgrade_pool_defers(exc):
             logger.warning("[%s] upgrade pool fetch deferred: %s", instance.core.name, exc)
             if report is not None:
                 report.upgrade_deferred = True
@@ -1740,7 +1743,7 @@ async def _run_upgrade_pass(
             search_kind="upgrade",
             cycle_id=cycle_id,
             cycle_trigger=cycle_trigger,
-            message=f"upgrade pool fetch failed: {failure}",
+            message=f"upgrade pool fetch failed: {exc}",
         )
         return 0
     if report is not None:

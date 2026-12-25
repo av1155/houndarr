@@ -319,9 +319,9 @@ overrides:
   # GHSA-wp8c-jm64-5g84 (CVE-2026-133245): parse5 >=7.0.0 <8.1.1 throws
   # an uncaught RangeError on two consecutive low surrogates, a DoS;
   # fixed in 8.1.1. No 7.x release carries the fix, so this lifts
-  # cheerio past the ^7 it declares; 8.1 is ESM-only too. Transitive via
-  # cheerio and @docusaurus/mdx-loader > rehype-raw; only used at build
-  # time.
+  # cheerio and its two parse5 adapters past the ^7 they declare; 8.1 is
+  # ESM-only too. Transitive via cheerio and @docusaurus/mdx-loader >
+  # rehype-raw; only used at build time.
   parse5: ">=8.1.1 <9"
   # hast-util-raw 9.1 drives the parse5 7 tokenizer directly and crashes
   # on raw HTML in Markdown under parse5 8; 9.2 is built for parse5 8.
@@ -345,8 +345,8 @@ overrides:
 
 # domutils 4 stopped re-exporting domhandler's isTag, which css-select 4
 # and 5 and cheerio-select 2 still read from it, so the docs build fails
-# on the search index. Drop the patch once cheerio, svgo, and
-# pretty-error resolve to releases built for domutils 4.
+# on the search index. Drop the patch once cheerio and pretty-error
+# resolve to releases built for domutils 4; svgo brings its own isTag.
 patchedDependencies:
   domutils@4: patches/domutils@4.patch
 

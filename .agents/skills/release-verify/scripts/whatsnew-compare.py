@@ -33,7 +33,7 @@ ISSUES_URL = "https://github.com/av1155/houndarr/issues/"
 CODE = re.compile(r"`([^`]+)`")
 BOLD = re.compile(r"\*\*([^*]+)\*\*")
 LINK = re.compile(r"\[([^\]]+)\]\(((?:[^()]|\([^)]*\))+)\)")
-ISSUE = re.compile(r"\(#(\d+)\)")
+ISSUES = re.compile(r"\(#\d+(?:, #\d+)*\)")
 SAFE_PREFIXES = ("http://", "https://", "mailto:", "/", "#")
 ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 SPLIT_CODE = re.compile(r"(`[^`]+`)")
@@ -150,7 +150,8 @@ def as_github(md: str) -> str:
 
 def expected_links(md: str) -> list[list[str]]:
     links = [[_strip(text), url] for text, url in LINK.findall(md) if _safe(url)]
-    issues = [[f"#{n}", f"{ISSUES_URL}{n}"] for n in ISSUE.findall(md)]
+    refs = ISSUES.findall(LINK.sub("", CODE.sub("", md)))
+    issues = [[f"#{n}", f"{ISSUES_URL}{n}"] for n in re.findall(r"\d+", " ".join(refs))]
     return sorted(links + issues)
 
 

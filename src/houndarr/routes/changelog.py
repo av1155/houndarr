@@ -66,7 +66,10 @@ _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
 # URL pattern allows one level of nested parentheses so links like
 # https://en.wikipedia.org/wiki/Foo_(bar) render correctly.
 _LINK_RE = re.compile(r"\[([^\]]+)\]\(((?:[^()]|\([^)]*\))+)\)")
-_ISSUE_REF_RE = re.compile(r"\(#(\d+)\)")
+# Rendered code spans and links match first, so a ref inside one stays
+# text, as on GitHub.
+_ISSUE_REFS_RE = re.compile(r"<(code|a) .*?</\1>|\(#\d+(?:, #\d+)*\)")
+_ISSUE_NUMBER_RE = re.compile(r"#(\d+)")
 
 # Defense-in-depth: only accept these URL schemes inside [text](url).
 # CHANGELOG.md is maintainer-authored and bundled into the image so the
@@ -101,6 +104,15 @@ def _link_substitution(match: re.Match[str]) -> str:
     return f'<a href="{url}" {_ANCHOR_ATTRS}>{text}</a>'
 
 
+def _issue_refs_substitution(match: re.Match[str]) -> str:
+    """Return the group with each ``#N`` linked, or a code span or link unchanged."""
+    if match.group(1):
+        return match.group(0)
+    return _ISSUE_NUMBER_RE.sub(
+        rf'<a href="{_GITHUB_ISSUES_URL}/\1" {_ANCHOR_ATTRS}>#\1</a>', match.group(0)
+    )
+
+
 def _escape_with_code_and_placeholders(raw: str) -> str:
     """Return *raw* HTML-escaped, with code spans rendered and escapes parked."""
     parts: list[str] = []
@@ -122,10 +134,10 @@ def _render_changelog_bullet(raw: str) -> Markup:
 
     Escapes the input, then re-applies the small vocabulary actually used
     in ``CHANGELOG.md``: `` `inline code` ``, ``**bold**``, ``[text](url)``,
-    and ``(#123)`` issue references (linked to GitHub).  A backslash
-    before ASCII punctuation outside inline code keeps that character
-    literal and is itself dropped, as in Markdown (``\\*arr`` reads
-    ``*arr``).
+    and ``(#123)`` or ``(#123, #456)`` issue references (each linked to
+    GitHub).  A backslash before ASCII punctuation outside inline code
+    keeps that character literal and is itself dropped, as in Markdown
+    (``\\*arr`` reads ``*arr``).
     """
     safe = _escape_with_code_and_placeholders(raw)
     safe = _BOLD_RE.sub(r"<strong>\1</strong>", safe)
@@ -134,10 +146,7 @@ def _render_changelog_bullet(raw: str) -> Markup:
     # callback also gates on a scheme allowlist so javascript:/data:
     # URLs never reach an href even if CHANGELOG.md contains them.
     safe = _LINK_RE.sub(_link_substitution, safe)
-    safe = _ISSUE_REF_RE.sub(
-        r'(<a href="' + _GITHUB_ISSUES_URL + r'/\1" ' + _ANCHOR_ATTRS + r">#\1</a>)",
-        safe,
-    )
+    safe = _ISSUE_REFS_RE.sub(_issue_refs_substitution, safe)
     safe = safe.translate(_RESTORE_ESCAPES)
     # Input was escape()d first, then a closed vocabulary of markdown patterns
     # (code, bold, links, issue refs) was re-applied with escaped capture groups,

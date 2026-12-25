@@ -29,6 +29,7 @@ from houndarr.engine.config.search_pass import SearchPassConfig
 from houndarr.enums import CycleTrigger, ItemType, SearchAction, SearchKind
 from houndarr.errors import (
     ClientError,
+    ClientRedirectError,
     ClientTransportError,
     EngineDispatchError,
     EngineError,
@@ -1024,6 +1025,12 @@ async def _dispatch_with_typed_wrap(
     except (EngineError, ClientError):
         raise
     except Exception as exc:
+        logger.debug(
+            "[%s] search request for %s failed",
+            instance.core.name,
+            candidate.item_id,
+            exc_info=True,
+        )
         raise EngineDispatchError(failure_reason(exc)) from exc
 
 
@@ -1157,6 +1164,7 @@ async def _fetch_pool_with_typed_wrap(
     except (EngineError, ClientError):
         raise
     except Exception as exc:
+        logger.debug("[%s] upgrade pool fetch failed", instance.core.name, exc_info=True)
         raise EnginePoolFetchError(failure_reason(exc)) from exc
 
 
@@ -1207,6 +1215,11 @@ async def _run_search_pass(
 
     Returns:
         Tuple of (items_searched, next_start_page).
+
+    Raises:
+        EngineError: The list read was refused or its answer could not be
+            read; the original is preserved on ``__cause__``.
+        httpx.TransportError: The list read got no answer.
     """
     adapt_fn = config.adapt_fn
     dispatch_fn = config.dispatch_fn
@@ -1286,7 +1299,9 @@ async def _run_search_pass(
         try:
             items = await fetch_fn(page=page, page_size=page_size)
         except (
+            ClientRedirectError,
             httpx.HTTPStatusError,
+            httpx.DecodingError,
             ValidationError,
             json.JSONDecodeError,
             UnicodeDecodeError,

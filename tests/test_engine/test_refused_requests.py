@@ -138,6 +138,75 @@ async def test_an_unreadable_list_says_so_without_quoting_the_body(
 
 @pytest.mark.asyncio()
 @respx.mock
+@_every_list
+async def test_a_redirect_to_a_blocked_address_names_the_list(
+    seeded_instances: None, kind: str
+) -> None:
+    _list_route(InstanceType.sonarr, kind)[0].mock(
+        return_value=httpx.Response(302, headers={"Location": "http://127.0.0.1/login"})
+    )
+
+    outcome = await _run(_instance(InstanceType.sonarr, kind))
+
+    assert outcome is CycleOutcome.failed
+    assert await _rows() == [
+        (
+            "error",
+            f"{kind} list fetch failed: "
+            "refusing redirect to blocked target 'http://127.0.0.1/login'",
+        )
+    ]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+@_every_list
+async def test_a_list_that_does_not_decompress_names_the_list(
+    seeded_instances: None, kind: str
+) -> None:
+    _list_route(InstanceType.sonarr, kind)[0].mock(side_effect=httpx.DecodingError("bad gzip"))
+
+    outcome = await _run(_instance(InstanceType.sonarr, kind))
+
+    assert outcome is CycleOutcome.failed
+    assert await _rows() == [("error", f"{kind} list fetch failed: bad gzip")]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_the_original_errors_are_kept_at_debug(
+    seeded_instances: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The short reason drops which field failed, so DEBUG keeps the original error."""
+    library = respx.get(f"{SONARR_URL}/api/v3/series").mock(return_value=httpx.Response(401))
+    missing = _list_route(InstanceType.sonarr, "missing")[0]
+    missing.mock(return_value=httpx.Response(200, json={"error": "x"}))
+    respx.post(f"{SONARR_URL}/api/v3/command").mock(return_value=httpx.Response(404))
+
+    with caplog.at_level(logging.DEBUG, logger="houndarr"):
+        await _run(make_instance())
+        missing.mock(return_value=httpx.Response(200, json=_MISSING_SONARR))
+        await _run(make_instance(upgrade_enabled=True))
+
+    assert library.called
+    kept = {
+        r.getMessage(): caplog.handler.format(r)
+        for r in caplog.records
+        if r.levelno == logging.DEBUG and r.exc_info
+    }
+    assert list(kept) == [
+        "Supervisor: search cycle for 'Test Instance' failed",
+        "[Test Instance] search request for 101 failed",
+        "[Test Instance] upgrade pool fetch failed",
+    ]
+    cycle, search, pool = kept.values()
+    assert "records\n  Field required" in cycle
+    assert "404 Not Found" in search
+    assert "401 Unauthorized" in pool
+
+
+@pytest.mark.asyncio()
+@respx.mock
 @pytest.mark.parametrize(
     ("answer", "probe_reason", "reason"),
     [

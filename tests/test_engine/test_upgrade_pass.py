@@ -512,22 +512,38 @@ async def test_upgrade_pool_fetch_transient_error_defers_without_rows(
     "houndarr.engine.search_loop.update_instance_offset",
     new_callable=AsyncMock,
 )
-@pytest.mark.parametrize("status", [301, 302, 307, 401, 403, 404])
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        *(
+            (
+                httpx.Response(status, headers={"Location": "/login"}),
+                f"HTTP {status} from /api/v3/movie",
+            )
+            for status in (301, 302, 307, 401, 403, 404)
+        ),
+        (
+            httpx.Response(200, html="<title>Sign in</title>"),
+            "answer was not JSON, such as a login page",
+        ),
+    ],
+    ids=["301", "302", "307", "401", "403", "404", "login-page"],
+)
 async def test_upgrade_pool_fetch_rejected_writes_error_row(
     mock_update: AsyncMock,
     seeded_instances: None,
     caplog: pytest.LogCaptureFixture,
-    status: int,
+    answer: httpx.Response,
+    reason: str,
 ) -> None:
     """A library fetch the *arr refuses marks the instance failing (#911).
 
-    A wrong API key (401/403), a reverse proxy's login redirect (3xx, the
-    client never follows redirects) or a moved URL base (404) does not
-    pass on its own, so it must not read as an empty upgrade list.
+    A wrong API key (401/403), a missing URL base (3xx, the client never
+    follows redirects), a reverse proxy's login page (a 3xx, or a 200
+    with HTML) or a wrong path (404) does not pass on its own, so it must
+    not read as an empty upgrade list.
     """
-    respx.get(f"{RADARR_URL}/api/v3/movie").mock(
-        return_value=httpx.Response(status, headers={"Location": "/login"}),
-    )
+    respx.get(f"{RADARR_URL}/api/v3/movie").mock(return_value=answer)
 
     report = CycleReport()
     count = await run_instance_search(_radarr_instance(), MASTER_KEY, report=report)
@@ -535,7 +551,7 @@ async def test_upgrade_pool_fetch_rejected_writes_error_row(
     assert count == 0
     assert report.upgrade_deferred is False
     rows = [r for r in await get_log_rows() if r["search_kind"] == "upgrade"]
-    failure = f"upgrade pool fetch failed: HTTP {status} from /api/v3/movie"
+    failure = f"upgrade pool fetch failed: {reason}"
     assert [(r["action"], r["message"]) for r in rows] == [("error", failure)]
     assert _warnings(caplog) == [f"[Test Instance] {failure}"]
 

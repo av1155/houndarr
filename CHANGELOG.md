@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WEB_CONCURRENCY` no longer starts extra workers that each search every instance; Houndarr runs one worker and logs a WARNING naming the variable. (#991)
 - An empty or non-numeric `WEB_CONCURRENCY` no longer stops Houndarr from starting. (#991)
 - A missing or cutoff list the \*arr refuses gives a one-line error row such as `missing list fetch failed: HTTP 401 from <path>`, without the request URL. (#992)
-- A login page answered in place of a missing or cutoff list gives an error row ending in `answer was not JSON, such as a login page`. (#992)
+- A login page answered in place of a missing, cutoff or upgrade list gives an error row ending in `answer was not JSON, such as a login page`. (#992)
 - A search the \*arr refuses reads `HTTP <code> from <path>` on the Logs page and in the container log instead of raw text over several lines. (#992)
 - The `upgrade pool fetch failed` and `upgrade pool fetch deferred` WARNINGs stay on one line and give a refusal as `HTTP <code> from <path>`. (#992)
 

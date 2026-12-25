@@ -599,6 +599,9 @@ class Supervisor:
                     instance.core.name,
                     exc,
                 )
+                logger.debug(
+                    "Supervisor: search cycle for %r failed", instance.core.name, exc_info=True
+                )
                 await self._write_health_row(
                     instance,
                     SearchAction.error,

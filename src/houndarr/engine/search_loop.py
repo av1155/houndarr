@@ -2060,11 +2060,7 @@ async def _run_instance_search_impl(
     the error-surface contract without indenting a 200-line try block.
     Callers outside this module should use :func:`run_instance_search`.
     """
-    logger.info(
-        "[%s] starting search cycle (batch_size=%d)",
-        instance.core.name,
-        instance.missing.batch_size,
-    )
+    logger.info("[%s] starting search cycle", instance.core.name)
 
     adapter = get_adapter(instance.core.type)
     cycle_id_value = cycle_id or str(uuid4())
@@ -2187,6 +2183,11 @@ async def _run_instance_search_impl(
     if instance.missing.missing_enabled and not missing_tags.skip:
         missing_target = max(0, instance.missing.batch_size)
         if missing_target > 0:
+            logger.info(
+                "[%s] starting missing pass (batch_size=%d)",
+                instance.core.name,
+                instance.missing.batch_size,
+            )
             held_missing_walk = _chronological_walks.get(
                 _walk_key(instance.core.id, SearchKind.missing)
             )
@@ -2222,6 +2223,9 @@ async def _run_instance_search_impl(
                 )
             report.reached = True
             report.pass_ran = True
+            logger.info(
+                "[%s] missing pass complete: %d searched", instance.core.name, missing_searched
+            )
             searched += missing_searched
             await _persist_page_offset(
                 instance,
@@ -2231,8 +2235,6 @@ async def _run_instance_search_impl(
                 value=next_missing_page,
                 held_walk=held_missing_walk,
             )
-
-    logger.info("[%s] cycle complete: %d searched", instance.core.name, searched)
 
     # --- Cutoff-unmet pass ---
     if instance.cutoff.cutoff_enabled and not cutoff_tags.skip:
@@ -2352,4 +2354,5 @@ async def _run_instance_search_impl(
                 message=message,
             )
 
+    logger.info("[%s] cycle complete: %d searched", instance.core.name, searched)
     return searched

@@ -1283,6 +1283,29 @@ def test_admin_factory_reset_wrong_password_flash(
     )
 
 
+@pytest.mark.integration
+def test_admin_factory_reset_keeps_focus_in_the_password_field(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """The dialog's delayed first focus never takes focus back from the password field."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="factory"]').click()
+    expect(page.locator("#confirm-phrase-input")).to_be_focused()
+    page.locator("button[data-dismiss-confirm]").click()
+    # One page task opens the dialog and moves focus, so the dialog's 40 ms
+    # focus timer always fires with the password field already focused.
+    focused = page.evaluate(
+        """() => new Promise((resolve) => {
+          document.querySelector('button[data-confirm-reset="factory"]').click();
+          document.getElementById('confirm-password-input').focus();
+          setTimeout(() => resolve(document.activeElement.id), 100);
+        })"""
+    )
+    assert focused == "confirm-password-input"
+
+
 # ---------------------------------------------------------------------------
 # Additional browser coverage added in the post-audit hardening pass.
 # These guard behaviours that TestClient cannot observe: the browser-only

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `upgrade pool fetch failed` and `upgrade pool fetch deferred` WARNINGs stay on one line and give a refusal as `HTTP <code> from <path>`. (#992)
 - The container log's `cycle complete: N searched` line ends the cycle and counts every pass; it came right after the missing pass with that pass's count alone, even on a cycle that then failed. (#993)
 - The `What's new` dialog links each issue in a grouped reference such as `(#918, #956)`, as the GitHub release notes do. (#994)
+- The `Factory reset` dialog keeps the cursor in its password or username field when that is selected as the dialog opens, instead of moving it to the `RESET` field. (#999)
 
 ---
 

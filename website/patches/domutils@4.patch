@@ -1,0 +1,10 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -5,4 +5,5 @@
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
++export { isTag } from "domhandler";
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file

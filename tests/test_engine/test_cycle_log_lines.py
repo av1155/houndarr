@@ -190,6 +190,11 @@ async def test_a_refused_upgrade_list_ends_its_pass_and_the_cycle(
         _done("upgrade pass", 0),
         _done("cycle", 1),
     ]
+    rows = await get_log_rows()
+    assert [(r["search_kind"], r["action"]) for r in rows] == [
+        ("missing", "searched"),
+        ("upgrade", "error"),
+    ]
 
 
 @pytest.mark.asyncio()
@@ -275,16 +280,18 @@ async def test_a_failed_tag_lookup_leaves_the_cycle_open(
 
 
 @pytest.mark.asyncio()
+@respx.mock
 async def test_a_run_now_that_fails_after_its_passes_leaves_the_cycle_open(
     seeded_instances: None, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _serve_wanted("missing", [])
     monkeypatch.setattr(
         "houndarr.repositories.search_log.has_rows_for_cycle",
         AsyncMock(side_effect=RuntimeError("database is locked")),
     )
-    instance = _radarr(missing_enabled=False, cutoff_enabled=False, upgrade_enabled=False)
+    instance = _radarr(cutoff_enabled=False, upgrade_enabled=False)
 
     with pytest.raises(EngineError, match="database is locked"):
         await run_instance_search(instance, MASTER_KEY, cycle_trigger="run_now")
 
-    assert _milestones(caplog) == [_START]
+    assert _milestones(caplog) == [_START, _MISSING_START, _done("missing pass", 0)]

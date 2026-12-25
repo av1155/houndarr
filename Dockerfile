@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 Andrea A. Venti Fuentes
-# syntax=docker/dockerfile:1
 # =============================================================================
 # Houndarr: production Docker image
 # Base: python:3.14-slim (Debian trixie slim)

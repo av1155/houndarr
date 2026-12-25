@@ -10,8 +10,12 @@ callers pick the narrowest useful base.
 
 from __future__ import annotations
 
+import json
 import re
 from urllib.parse import urlsplit
+
+import httpx
+from pydantic import ValidationError
 
 _URL_CREDENTIAL = re.compile(r"//([^/?#\s:]*):[^/?#\s]*@")
 
@@ -242,3 +246,22 @@ def describe_exception(exc: BaseException) -> str:
     carrying no such credential are returned byte-identical.
     """
     return redact_url_credentials(str(exc)) or type(exc).__name__
+
+
+def failure_reason(exc: Exception) -> str:
+    """Return one line saying why a request to an \\*arr failed.
+
+    An ``httpx`` status error gives its status and path only.  A body
+    that did not parse says so in plain words: its own message (a JSON
+    parser position, or every field pydantic rejected) means nothing to
+    an operator, and the body itself may hold whatever a proxy put there.
+    Anything else gives the first line of :func:`describe_exception`.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code} from {exc.request.url.path}"
+    if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)):
+        return "answer was not JSON, such as a login page"
+    if isinstance(exc, ValidationError):
+        return "answer did not have the expected shape"
+    lines = describe_exception(exc).splitlines()
+    return next((line for line in lines if line.strip()), type(exc).__name__)

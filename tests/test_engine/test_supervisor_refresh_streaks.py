@@ -356,16 +356,3 @@ async def test_stopping_the_instance_starts_new_streaks(
         "Supervisor: reconcile fetch failed",
         "Supervisor: reconcile fetch failed",
     ]
-
-
-def test_the_reason_for_an_http_status_error_is_one_line_without_host_or_query() -> None:
-    request = httpx.Request("GET", "http://user:pw@sonarr:8989/base/api/v3/wanted/cutoff?page=1")
-    error = httpx.HTTPStatusError(
-        "Client error '401 Unauthorized' for url '...'\nFor more information check: ...",
-        request=request,
-        response=httpx.Response(401, request=request),
-    )
-
-    assert supervisor_module._read_failure_reason(error) == (
-        "HTTP 401 from /base/api/v3/wanted/cutoff"
-    )

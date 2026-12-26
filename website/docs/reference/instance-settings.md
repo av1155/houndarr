@@ -313,8 +313,9 @@ and upgrade search modes.
 The advanced mode sends at most one `SeasonSearch`, `ArtistSearch`, or
 `AuthorSearch` per pass for each season, artist, or author with an item
 below cutoff, and tracks the cooldown on that parent. When the missing
-or upgrade pass also searches by season, artist, or author, the passes
-share that cooldown: a search from one holds back the others.
+pass also searches by season, artist, or author, the two passes share
+that cooldown: a search from one holds back the other, and a newly
+missing item under that parent can wait with it.
 
 Each of these searches covers every monitored item under the parent,
 missing ones included. One search can start several downloads, and it

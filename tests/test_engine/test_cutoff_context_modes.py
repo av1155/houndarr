@@ -287,6 +287,35 @@ async def test_a_cutoff_cooldown_outlives_the_grouped_mode_while_the_missing_pas
 
 @pytest.mark.asyncio()
 @_each_app
+@pytest.mark.parametrize("off", ["missing", "cutoff"])
+@respx.mock
+async def test_a_pass_that_is_switched_off_holds_back_no_parent(
+    seeded_instances: None, app: _App, off: str
+) -> None:
+    """The form keeps a pass's mode when the pass is switched off, as in an airing season
+    whose new episode must not wait because older ones are below cutoff."""
+    data = app.serve()
+    wanted = data.missing_ids if off == "cutoff" else data.cutoff_ids
+    parents = app.parents(data, wanted)
+    assert app.parents(data, data.missing_ids) & app.parents(data, data.cutoff_ids)
+    instance = app.instance(
+        missing_enabled=off != "missing",
+        cutoff_enabled=off != "cutoff",
+        **app.missing_grouped,
+        **app.cutoff_grouped,
+    )
+    assert await run_instance_search(instance, MASTER_KEY) == len(parents)
+
+    found = set(wanted)
+    wanted.clear()
+    await reconcile_cooldowns(app.instance_id, await app.reconcile_sets(instance))
+    wanted |= found
+
+    assert await run_instance_search(instance, MASTER_KEY) == len(parents)
+
+
+@pytest.mark.asyncio()
+@_each_app
 @pytest.mark.parametrize(
     ("missing_groups", "cutoff_groups", "known"),
     [(True, False, True), (False, True, False), (True, True, False), (False, False, True)],
@@ -301,7 +330,7 @@ async def test_an_unread_cutoff_list_hides_parents_only_when_the_cutoff_pass_gro
         **(app.missing_grouped if missing_groups else {}),
         **(app.cutoff_grouped if cutoff_groups else {}),
     }
-    instance = app.instance(**modes)
+    instance = app.instance(missing_enabled=True, **modes)
     async with app.module.make_client(instance) as client:
         walks: WantedWalks = {"cutoff": WantedWalk([], complete=False, capped=True)}
         sets = await app.module.fetch_reconcile_sets(client, instance, walks=walks)

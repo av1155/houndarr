@@ -262,17 +262,18 @@ async def walk_wanted[T](
 
 
 def wanted_parents(
-    item_mode: StrEnum, *passes: tuple[StrEnum, frozenset[tuple[str, int]] | None]
+    item_mode: StrEnum, *passes: tuple[bool, StrEnum, frozenset[tuple[str, int]] | None]
 ) -> frozenset[tuple[str, int]] | None:
     """Return :attr:`ReconcileSets.wanted_parents` for the missing and cutoff *passes*.
 
-    Each pass is its search mode and its reconcile set.  A pass in
-    *item_mode* searches no parent, so it is left out: its list failing
-    to read must not keep the other pass's parent rows.
+    Each pass is whether it is enabled, its search mode and its
+    reconcile set.  A pass that is off or in *item_mode* searches no
+    parent, so neither its list nor a failure to read it may keep the
+    other pass's parent rows.
     """
     parents: set[tuple[str, int]] = set()
-    for mode, pairs in passes:
-        if mode == item_mode:
+    for enabled, mode, pairs in passes:
+        if not enabled or mode == item_mode:
             continue
         if pairs is None:
             return None

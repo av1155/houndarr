@@ -334,8 +334,8 @@ async def fetch_reconcile_sets(
         upgrade=upgrade_set,
         wanted_parents=wanted_parents(
             LidarrSearchMode.album,
-            (instance.missing.lidarr_search_mode, missing_set),
-            (instance.cutoff.cutoff_lidarr_search_mode, cutoff_set),
+            (instance.missing.missing_enabled, instance.missing.lidarr_search_mode, missing_set),
+            (instance.cutoff.cutoff_enabled, instance.cutoff.cutoff_lidarr_search_mode, cutoff_set),
         ),
     )
 

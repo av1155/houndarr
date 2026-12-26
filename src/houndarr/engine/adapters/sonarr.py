@@ -453,8 +453,8 @@ async def fetch_reconcile_sets(
         upgrade=upgrade_set,
         wanted_parents=wanted_parents(
             SonarrSearchMode.episode,
-            (instance.missing.sonarr_search_mode, missing_set),
-            (instance.cutoff.cutoff_sonarr_search_mode, cutoff_set),
+            (instance.missing.missing_enabled, instance.missing.sonarr_search_mode, missing_set),
+            (instance.cutoff.cutoff_enabled, instance.cutoff.cutoff_sonarr_search_mode, cutoff_set),
         ),
     )
 

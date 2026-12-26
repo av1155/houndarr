@@ -74,11 +74,12 @@ class ReconcileSets:
     that pass's rows alone rather than delete cooldowns for items it
     never saw.
 
-    ``wanted_parents`` holds the synthetic ids on the list of any wanted
-    pass that searches by parent.  A parent can be on both lists while
-    its one row names only the pass that searched it last, so a missing
-    or cutoff row of a parent also lives while it appears here.  ``None``
-    means one of those lists was not read in full.
+    ``wanted_parents`` holds the synthetic ids on the list of any
+    enabled wanted pass that searches by parent.  A parent can be on
+    both lists while its one row names only the pass that searched it
+    last, so a missing or cutoff row of a parent also lives while it
+    appears here.  ``None`` means one of those lists was not read in
+    full.
     """
 
     missing: frozenset[tuple[str, int]] | None

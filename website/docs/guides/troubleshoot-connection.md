@@ -55,8 +55,9 @@ Checks:
    port on the host side.
 7. Check that the URL does not have a trailing slash.
 8. When **Test Connection** names an HTTP status, the *arr or a proxy
-   in front of it answered and refused the request. Look the status up
-   under [I see errors in the logs](#i-see-errors-in-the-logs).
+   in front of it answered with an error.
+   [I see errors in the logs](#i-see-errors-in-the-logs) explains the
+   usual ones.
 
 ## An instance is enabled but nothing is happening
 
@@ -93,8 +94,8 @@ Common causes:
 
 - HTTP 400, such as `missing list fetch failed: HTTP 400 from <path>`:
   usually the **Allowed Hosts** setting in Sonarr, Radarr, Lidarr or
-  Whisparr. Once it is filled in, the app refuses every hostname that
-  is not on the list, even with a valid API key. Under
+  Whisparr. Once it is filled in, the app refuses a hostname that is
+  not on the list, even with a valid API key. Under
   **Settings > General** in the app, add the hostname from the instance
   URL, such as `sonarr` for `http://sonarr:8989`, then restart the app.
   Behind a reverse proxy, add the hostname the proxy passes on instead.
@@ -116,8 +117,12 @@ Common causes:
 - HTTP 404: the item was removed from the instance between the
   time Houndarr read the wanted list and the time it issued the
   search. Occasional 404s are harmless. A repeating
-  `missing list fetch failed: HTTP 404 from <path>` points at a wrong
-  instance URL instead.
+  `missing list fetch failed: HTTP 404 from <path>`, or HTTP 404 from
+  **Test Connection**, points at a wrong instance URL instead.
+- HTTP 500 to 504, such as
+  `missing list fetch failed: HTTP 503 from <path>`: the *arr is still
+  starting, hit an error of its own, or is down behind a reverse proxy
+  that still answers. When the row repeats, check the *arr's own log.
 - `Could not reach <url>`: the instance is unreachable. See the
   first section above.
 - `API key cannot be decrypted with the current master key; enter it again under Settings > Instances > Edit`:

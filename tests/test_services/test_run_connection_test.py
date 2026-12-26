@@ -457,6 +457,19 @@ async def test_refused_hostname_points_at_allowed_hosts(
 
 
 @pytest.mark.asyncio()
+@pytest.mark.parametrize("charset", ["hex", "utf-16"])
+async def test_refusal_body_with_a_charset_python_cannot_read(charset: str) -> None:
+    """The body is matched as bytes: decoding it with these codecs raises."""
+    answer = httpx.Response(
+        400,
+        content=b"Bad Request - Invalid Hostname.",
+        headers={"Content-Type": f"text/html; charset={charset}"},
+    )
+    message = await _failed_test_message("sonarr", "/api/v3", answer=answer)
+    assert 'Sonarr refused the hostname "arr.example".' in message
+
+
+@pytest.mark.asyncio()
 @pytest.mark.parametrize(("type_value", "api", "app"), _APPS)
 async def test_other_http_400_points_at_the_url(type_value: str, api: str, app: str) -> None:
     """A 400 that is not the host filter's never mentions Allowed Hosts."""
@@ -559,6 +572,12 @@ async def test_refused_hostname_is_the_only_part_of_the_url_shown(url: str, host
     assert f'refused the hostname "{hostname}".' in message
     for secret in ("bob", "hunter2", "8989", "secret-key"):
         assert secret not in message
+
+
+def test_failed_check_repr_keeps_the_url_password_out() -> None:
+    """The error's own text holds the full URL, so the repr leaves it out."""
+    error = httpx.ConnectError("for url 'http://bob:hunter2@sonarr:8989'")
+    assert "hunter2" not in repr(ConnectionCheck(reachable=False, error=error))
 
 
 def test_connection_test_outcome_is_frozen_slotted() -> None:

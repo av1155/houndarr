@@ -42,7 +42,7 @@ flow the service owns.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -88,7 +88,8 @@ class ConnectionCheck:
     app_name: str | None = None
     version: str | None = None
     instance_name: str | None = None
-    error: Exception | None = None
+    # An httpx error's text carries the URL, password included.
+    error: Exception | None = field(default=None, repr=False)
 
 
 _APP_NAME_TO_TYPE: dict[str, InstanceType] = {
@@ -190,7 +191,7 @@ def _connection_failure_message(error: Exception | None, selected: InstanceType)
     if (
         status == 400
         and selected != InstanceType.readarr
-        and "Invalid Hostname" in error.response.text
+        and b"Invalid Hostname" in error.response.content
     ):
         advice = (
             f'{app} refused the hostname "{error.request.url.host}". '

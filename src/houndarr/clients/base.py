@@ -370,7 +370,7 @@ class ArrClient(ABC):
             httpx.HTTPStatusError: The server returned a non-2xx status.
             httpx.RequestError: The request failed before a full
                 response arrived.
-            httpx.InvalidURL: The instance URL is malformed.
+            httpx.InvalidURL: The request URL is too long.
             ClientRedirectError: The response redirected to a blocked
                 address.
             ValueError: The body was not JSON or did not match the

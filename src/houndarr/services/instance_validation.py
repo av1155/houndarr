@@ -677,7 +677,7 @@ async def check_connection(
         # httpx refuses a malformed URL or a non-ASCII key while the client is built.
         async with build_client(instance_type, url, api_key) as client:
             status = await client.ping()
-    # Without uvloop, a port above 65535 raises an ExceptionGroup on connect.
+    # Without uvloop, a port outside 0 to 65535 raises an ExceptionGroup on connect.
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, ClientError, ExceptionGroup) as exc:
         return ConnectionCheck(reachable=False, error=exc)
     return ConnectionCheck(

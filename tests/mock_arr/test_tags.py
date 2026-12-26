@@ -74,7 +74,7 @@ def test_readarr_books_name_their_author_by_id_and_the_author_list_carries_the_t
 
     books = client.get("/readarr/api/v1/book").json()
     assert {book["authorId"] for book in books} == {row["id"] for row in store.parents}
-    assert not any("author" in book for book in books)
+    assert not any({"author", "tags"} & book.keys() for book in books)
     authors = {row["id"]: row for row in client.get("/readarr/api/v1/author").json()}
     assert authors[1]["tags"] == [4, 5]
     assert authors[2]["tags"] == []

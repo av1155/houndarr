@@ -521,19 +521,18 @@ _AUTHOR_500 = "HTTP 500 from /api/v1/author"
 def _serve_readarr() -> dict[str, respx.Route]:
     """Serve one tagged and one untagged author, each owning one upgrade-eligible book."""
     respx.get(f"{_READARR_API}/tag").respond(json=[{"id": 7, "label": "keep"}])
-    respx.get(f"{_READARR_API}/book").respond(
-        json=[
-            {
-                "id": book_id,
-                "authorId": author_id,
-                "title": f"Book {book_id}",
-                "monitored": True,
-                "statistics": {"bookFileCount": 1},
-            }
-            for book_id, author_id in ((501, 60), (502, 61))
-        ]
-    )
+    library = [
+        {
+            "id": book_id,
+            "authorId": author_id,
+            "title": f"Book {book_id}",
+            "monitored": True,
+            "statistics": {"bookFileCount": 1},
+        }
+        for book_id, author_id in ((501, 60), (502, 61))
+    ]
     return {
+        "library": respx.get(f"{_READARR_API}/book").respond(json=library),
         "missing": respx.get(f"{_READARR_API}/wanted/missing").mock(return_value=_page([])),
         "cutoff": respx.get(f"{_READARR_API}/wanted/cutoff").mock(return_value=_page([])),
         "author": respx.get(f"{_READARR_API}/author").respond(
@@ -641,6 +640,23 @@ async def test_readarr_refused_author_list_fails_the_labelled_upgrade_pass(
             "error",
             "upgrade pool fetch failed: author list: answer was not JSON, such as a login page",
         )
+    ]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_readarr_unreadable_author_list_is_no_failure_when_nothing_is_upgradeable(
+    seeded_instances: None,
+) -> None:
+    routes = _serve_readarr()
+    fileless = {"id": 501, "authorId": 60, "title": "No file", "monitored": True}
+    routes["library"].respond(json=[fileless])
+    routes["author"].respond(401)
+
+    await run_instance_search(_readarr(TagFilterPolicy(exclude=("keep",))), MASTER_KEY)
+
+    assert [(r["action"], r["message"]) for r in await get_log_rows()] == [
+        ("info", "nothing to upgrade right now")
     ]
 
 

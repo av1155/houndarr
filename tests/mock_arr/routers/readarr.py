@@ -110,7 +110,7 @@ def _library_shape(record: dict[str, Any], data: AppData) -> dict[str, Any]:
     has_file = leaf_id not in data.missing_ids
     book_file_count = 1 if has_file else 0
     return {
-        **{key: value for key, value in record.items() if key != "author"},
+        **{key: value for key, value in record.items() if key not in ("author", "tags")},
         "statistics": {
             "bookFileCount": book_file_count,
             "bookCount": 1,

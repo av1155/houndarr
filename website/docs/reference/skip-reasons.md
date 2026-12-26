@@ -19,7 +19,7 @@ scheduling behavior, not errors.
 | ------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------- |
 | `on cooldown (Nd)`                    | per-item    | Missing item was searched less than `Cooldown (days)` ago.                                           |
 | `on cutoff cooldown (Nd)`             | per-item    | Cutoff item was searched less than `Cutoff Cooldown` ago.                                            |
-| `on upgrade cooldown (Nd)`            | per-item    | Upgrade item was searched less than `Upgrade Cooldown (days)` ago. Default 90 days.                  |
+| `on upgrade cooldown (Nd)`            | per-item    | Item was searched, by any pass, less than `Upgrade Cooldown (days)` ago. Default 90 days.            |
 | `not yet released`                    | per-item    | The release date is in the future. An item with no release date counts as released, except a Whisparr v3 scene. |
 | `radarr reports not available`        | per-item    | Radarr's own availability flag says the movie is not available yet.                                  |
 | `radarr status indicates unreleased`  | per-item    | Radarr's movie status is `tba` or `announced` and it is not flagged available.                       |

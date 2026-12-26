@@ -358,6 +358,14 @@ quality profiles and custom format scoring.
 
 ### Upgrade Cooldown (days)
 
+Minimum days between an item's last search and its next upgrade
+search. A missing or cutoff search counts too, so an item is not
+searched again right after it imports. A season, artist, or author
+search counts only when the upgrade pass searches that way too.
+
+Only the upgrade pass waits for this. A new episode of a finished
+season is searched as usual.
+
 - Default: `90`
 - Range: `7` to `3650`
 
@@ -387,7 +395,8 @@ missing search mode.
 
 How many monitored series the upgrade pass samples per cycle. The
 series offset rotates by this amount each cycle, so the whole
-library cycles through over time.
+library cycles through over time. A cycle that starts with
+`Upgrade Hourly Cap` used up keeps its series for the next one.
 
 - Default: `5`
 - Range: `1` to `100`
@@ -406,11 +415,15 @@ further down do not starve. Offsets reset to page 1 when you save
 instance settings. Upgrade offsets reset to zero when upgrade
 search is toggled off.
 
+For Sonarr and Whisparr v2 the upgrade pass keeps only a series
+offset. Within the series of one cycle, it takes the episodes it never
+searched first, then the ones searched longest ago.
+
 Under `Search Order: Random`, the page offsets and the upgrade item
 offset stay where they are: the engine picks a fresh random page each
 cycle and shuffles the upgrade pool. For Sonarr and Whisparr v2 the
-upgrade series offset still moves on each cycle, so the upgrade pool
-still works through the whole library.
+upgrade series offset still moves on, so the upgrade pool still works
+through the whole library.
 
 ## Queue backpressure
 

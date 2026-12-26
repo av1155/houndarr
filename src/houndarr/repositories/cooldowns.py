@@ -1,11 +1,14 @@
 """Cooldowns aggregate: SQL boundary for the ``cooldowns`` table.
 
-Four functions cover the full surface:
+Five functions cover the full surface:
 
 - :func:`exists_active_cooldown`: the SELECT that decides whether
   an item is still inside its cooldown window.
-- :func:`fetch_active_cooldown_searched_at`: the same active-window read,
-  returning the stored timestamp for interval-based gates.
+- :func:`fetch_active_cooldown_searched_at`: the active-window read of the
+  missing and cutoff passes, which returns the stored timestamp and passes
+  over a row only the upgrade pass waits on.
+- :func:`fetch_last_searches`: the date of every item's last search, for
+  the upgrade pass to take the oldest first.
 - :func:`upsert_cooldown`: the ``INSERT ... ON CONFLICT ... DO
   UPDATE`` that records a freshly-searched item.
 - :func:`delete_cooldowns_for_instance`: the admin "reset cooldowns"
@@ -56,55 +59,11 @@ def _iso(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
 
 
-async def _fetch_active_cooldown_value(
-    ref: ItemRef,
-    cooldown_days: int,
-    *,
-    include_timestamp: bool,
-) -> str | None:
-    """Return an active cooldown value for *ref*, if present.
-
-    Callers that only need existence keep the cheaper ``SELECT 1`` query.
-    Missing hot retry asks for ``searched_at`` and therefore uses the newest
-    matching row.
-    """
-    if cooldown_days <= 0:
-        return None
-
-    cutoff = _iso(_now_utc() - timedelta(days=cooldown_days))
-    async with get_db() as db:
-        if include_timestamp:
-            async with db.execute(
-                """
-                SELECT searched_at FROM cooldowns
-                WHERE instance_id = ?
-                  AND item_id     = ?
-                  AND item_type   = ?
-                  AND searched_at > ?
-                ORDER BY searched_at DESC
-                LIMIT 1
-                """,
-                (ref.instance_id, ref.item_id, ref.item_type.value, cutoff),
-            ) as cur:
-                row = await cur.fetchone()
-        else:
-            async with db.execute(
-                """
-                SELECT 1 FROM cooldowns
-                WHERE instance_id = ?
-                  AND item_id     = ?
-                  AND item_type   = ?
-                  AND searched_at > ?
-                LIMIT 1
-                """,
-                (ref.instance_id, ref.item_id, ref.item_type.value, cutoff),
-            ) as cur:
-                row = await cur.fetchone()
-    return str(row[0]) if row and row[0] is not None else None
-
-
 async def exists_active_cooldown(ref: ItemRef, cooldown_days: int) -> bool:
     """Return ``True`` when *ref* is still inside its cooldown window.
+
+    Any row counts, whichever pass sent the search: the upgrade pass
+    waits after a missing or cutoff search too.
 
     Short-circuits to ``False`` without touching the database when
     *cooldown_days* is zero or negative: disabling cooldowns is a
@@ -118,13 +77,37 @@ async def exists_active_cooldown(ref: ItemRef, cooldown_days: int) -> bool:
         cooldown_days: Length of the cooldown window in days.  Pass
             a non-positive value to disable.
     """
-    return (
-        await _fetch_active_cooldown_value(ref, cooldown_days, include_timestamp=False)
-    ) is not None
+    if cooldown_days <= 0:
+        return False
+
+    cutoff = _iso(_now_utc() - timedelta(days=cooldown_days))
+    async with (
+        get_db() as db,
+        db.execute(
+            """
+            SELECT 1 FROM cooldowns
+            WHERE instance_id = ?
+              AND item_id     = ?
+              AND item_type   = ?
+              AND searched_at > ?
+            LIMIT 1
+            """,
+            (ref.instance_id, ref.item_id, ref.item_type.value, cutoff),
+        ) as cur,
+    ):
+        return await cur.fetchone() is not None
 
 
 async def fetch_active_cooldown_searched_at(ref: ItemRef, cooldown_days: int) -> str | None:
-    """Return active cooldown ``searched_at`` for *ref*, if present.
+    """Return ``searched_at`` of the cooldown the missing and cutoff passes wait on.
+
+    An upgrade row holds these passes only when the item's newest search
+    in the log is an upgrade one.  Otherwise the reconciler moved the row
+    from a missing or cutoff search, for the upgrade pass alone to wait
+    on: a season stays in the upgrade pool when its next episode airs, and
+    that episode must not wait for it (issue #1040).  With the log rows
+    gone neither can be told apart, and an early search costs less than a
+    late episode.
 
     Args:
         ref: The (instance, item_id, item_type) triple to check.
@@ -135,7 +118,58 @@ async def fetch_active_cooldown_searched_at(ref: ItemRef, cooldown_days: int) ->
         Stored ``searched_at`` timestamp when the cooldown is active,
         otherwise ``None``.
     """
-    return await _fetch_active_cooldown_value(ref, cooldown_days, include_timestamp=True)
+    if cooldown_days <= 0:
+        return None
+
+    cutoff = _iso(_now_utc() - timedelta(days=cooldown_days))
+    async with (
+        get_db() as db,
+        db.execute(
+            """
+            SELECT c.searched_at FROM cooldowns c
+            WHERE c.instance_id = ?
+              AND c.item_id     = ?
+              AND c.item_type   = ?
+              AND c.searched_at > ?
+              AND (
+                    c.search_kind <> 'upgrade'
+                    OR 'upgrade' = (
+                        SELECT sl.search_kind FROM search_log sl
+                        WHERE sl.instance_id = c.instance_id
+                          AND sl.item_id     = c.item_id
+                          AND sl.item_type   = c.item_type
+                          AND sl.action      = 'searched'
+                        ORDER BY sl.timestamp DESC, sl.id DESC
+                        LIMIT 1
+                    )
+              )
+            """,
+            (ref.instance_id, ref.item_id, ref.item_type.value, cutoff),
+        ) as cur,
+    ):
+        row = await cur.fetchone()
+    return str(row["searched_at"]) if row else None
+
+
+async def fetch_last_searches(instance_id: int) -> dict[tuple[str, int], str]:
+    """Return ``searched_at`` of every cooldown row of an instance, expired ones too.
+
+    Args:
+        instance_id: Owning instance primary key.
+
+    Returns:
+        Map of ``(item_type, item_id)`` to the date of the item's last
+        search.  An item without a row was never searched, or its row was
+        deleted since.
+    """
+    async with (
+        get_db() as db,
+        db.execute(
+            "SELECT item_type, item_id, searched_at FROM cooldowns WHERE instance_id = ?",
+            (instance_id,),
+        ) as cur,
+    ):
+        return {(row["item_type"], row["item_id"]): row["searched_at"] async for row in cur}
 
 
 async def upsert_cooldown(ref: ItemRef, search_kind: str) -> None:

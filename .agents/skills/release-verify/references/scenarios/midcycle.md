@@ -94,7 +94,7 @@ Expect: `m` in `offsets at the first searched row` above 1 (the precondition; wh
 
 ## 4. Upgrade off while a cycle runs
 
-Needs `i` or `s` above 0 at the start (`s` rises every cycle by the series window; `i` in Chronological order once an upgrade search lands). If both are 0, run one cycle to its end the way step 1's one-cycle call does (without its `mpo` test), then:
+Needs `s` above 0 at the start (with the fixture's upgrade cap off it rises every cycle by the series window; a Sonarr cycle never moves `i`, the position the apps without a series window keep). If it is 0, run one cycle to its end the way step 1's one-cycle call does (without its `mpo` test), then:
 
 ```bash
 uv run --frozen --group e2e python "$RV_BIN/midcycle.py" upgrade-off upgrade-off "$c" "$bbase" "$id"

@@ -409,7 +409,8 @@ async def test_a_permanently_queued_head_of_the_upgrade_pool_does_not_starve_its
         for movie_id in json.loads(call.request.content)["movieIds"]
     ]
     assert dispatched == _SEARCHABLE_IDS
-    assert persisted == [1, 3, 5, 7]
+    # Past the queued block and the first searchable item, then round to the start.
+    assert persisted == [9, 0, 0, 0]
 
     rows = await get_log_rows()
     searched_ids = [r["item_id"] for r in rows if r["action"] == "searched"]

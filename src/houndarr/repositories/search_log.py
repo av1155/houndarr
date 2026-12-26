@@ -326,8 +326,8 @@ async def fetch_latest_missing_reason(
 
     Of the release-gate reasons, only ``not yet released`` and
     ``post-release grace`` arm a retry.  The per-app availability ones,
-    and Whisparr v2's ``no series linked`` orphan guard, cancel it, as
-    they did before the gate rows were filtered at all.
+    Whisparr v2's ``no series linked`` orphan guard and Whisparr v3's
+    ``no release date`` cancel it.
 
     Args:
         instance_id: Owning instance primary key.
@@ -362,7 +362,8 @@ async def fetch_latest_missing_reason(
                                 'whisparr v3 reports not available',
                                 'whisparr v3 status indicates unreleased',
                                 'future title not yet available',
-                                'no series linked'
+                                'no series linked',
+                                'no release date'
                             )
                             OR reason LIKE 'post-release grace%'
                         )

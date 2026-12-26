@@ -6,7 +6,8 @@ commands via :class:`~houndarr.clients.whisparr_v3.WhisparrV3Client`.
 
 Whisparr v3 is Radarr-based, so this adapter follows the same patterns as the
 Radarr adapter: movie-level search, no group keys, and the same 4-layer
-unreleased eligibility logic.
+unreleased eligibility logic.  On top of that, every pass skips a scene
+without a release date, which Whisparr v3 cannot search.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from houndarr.engine.adapters._common import (
     fetch_movie_upgrade_pool,
 )
 from houndarr.engine.candidates import (
+    NO_RELEASE_DATE_REASON,
     SearchCandidate,
     _is_unreleased,
     _is_within_post_release_grace,
@@ -38,8 +40,28 @@ _UNRELEASED_STATUSES = {"tba", "announced"}
 # ---------------------------------------------------------------------------
 
 
+def _is_undated_scene(movie: MissingWhisparrV3Movie | LibraryWhisparrV3Movie) -> bool:
+    """Return whether *movie* is a scene without a release date.
+
+    Whisparr v3 searches a scene by its date.  Without one its search fails
+    while the command still reports success.  Movies are searched by title
+    and year, so they need no date.
+    """
+    return movie.is_scene and not movie.release_date
+
+
+def _is_listed(movie: LibraryWhisparrV3Movie) -> bool:
+    """Return whether *movie* is monitored and not a missing item without a year.
+
+    Matches :meth:`WhisparrV3Client.get_missing`, which leaves those out.
+    """
+    return movie.monitored and (movie.has_file or movie.year > 0)
+
+
 def _whisparr_v3_unreleased_reason(movie: MissingWhisparrV3Movie, grace_hrs: int) -> str | None:
     """Return skip reason when a Whisparr v3 movie should be treated as not yet searchable."""
+    if _is_undated_scene(movie):
+        return NO_RELEASE_DATE_REASON
     if _is_unreleased(movie.release_date):
         return "not yet released"
     if _is_within_post_release_grace(movie.release_date, grace_hrs):
@@ -124,7 +146,9 @@ def _library_movie_label(item: LibraryWhisparrV3Movie) -> str:
 def adapt_upgrade(item: LibraryWhisparrV3Movie, instance: Instance) -> SearchCandidate:
     """Convert a Whisparr v3 library movie into a :class:`SearchCandidate` for upgrade.
 
-    No unreleased checks: upgrade items already have files.
+    No unreleased checks: upgrade items already have files.  A scene
+    without a release date still gets its skip reason, because Whisparr v3
+    cannot search it.
 
     Args:
         item: A library movie from :meth:`WhisparrV3Client.get_library`.
@@ -137,7 +161,7 @@ def adapt_upgrade(item: LibraryWhisparrV3Movie, instance: Instance) -> SearchCan
         item_id=item.movie_id,
         item_type="whisparr_v3_movie",
         label=_library_movie_label(item),
-        unreleased_reason=None,
+        unreleased_reason=NO_RELEASE_DATE_REASON if _is_undated_scene(item) else None,
         group_key=None,
         search_payload={
             "command": "MoviesSearch",
@@ -202,17 +226,17 @@ async def fetch_reconcile_sets(
     ``/api/v3/movie`` response for the whole lifetime of one client
     context.  Read that cache three ways to build the sets
     without additional network calls: missing = monitored without
-    file; cutoff = monitored with file but cutoff-unmet; upgrade =
-    monitored with file and cutoff-met.  There is no context-mode
-    variant to handle, and *walks* goes unused because the cache
-    already serves both reads.
+    file but with a year; cutoff = monitored with file but
+    cutoff-unmet; upgrade = monitored with file and cutoff-met.
+    There is no context-mode variant to handle, and *walks* goes
+    unused because the cache already serves both reads.
     """
     library = await client.get_library()
     missing_ids: set[int] = set()
     cutoff_ids: set[int] = set()
     upgrade_ids: set[int] = set()
     for movie in library:
-        if not movie.monitored:
+        if not _is_listed(movie):
             continue
         if not movie.has_file:
             missing_ids.add(movie.movie_id)
@@ -250,13 +274,15 @@ async def fetch_instance_snapshot(
     dispatch time, which adds ``isAvailable=false`` and status-based
     gates; the dashboard's Unreleased bucket reflects strictly
     pre-release items, while items skipped for those other reasons
-    surface in the logs as their explicit reason strings.
+    surface in the logs as their explicit reason strings.  Neither
+    number counts a missing item without a year, which v3's own list
+    leaves out.
     """
     movies = await client.get_library()
     monitored_total = 0
     unreleased_count = 0
     for m in movies:
-        if not m.monitored:
+        if not _is_listed(m):
             continue
         if not m.has_file or not m.cutoff_met:
             monitored_total += 1

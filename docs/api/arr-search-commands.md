@@ -232,6 +232,10 @@ from upstream Readarr.
 { "name": "MoviesSearch", "movieIds": [123] }
 ```
 
+A scene (`itemType` `scene`) without a `releaseDate` is not searched: the app
+logs `Unable to search for movie: [123]` and still ends the command as
+`completed`. A movie without one is searched by its title and year.
+
 ---
 
 ## Consolidated matrix

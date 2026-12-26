@@ -289,6 +289,48 @@ async def test_unreported_cutoff_counts_as_not_met(
     assert [m.cutoff_met for m in await client.get_library()] == [False]
 
 
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("item_type", "is_scene"),
+    [
+        ({"itemType": "scene"}, True),
+        ({"itemType": "movie"}, False),
+        ({"itemType": None}, False),
+        ({}, False),
+    ],
+)
+@respx.mock
+async def test_only_a_scene_is_marked_as_one(
+    client: WhisparrV3Client, item_type: dict[str, object], is_scene: bool
+) -> None:
+    movies = [{**_MOVIE_RECORD_MISSING, **item_type}, {**_MOVIE_RECORD_WITH_FILE, **item_type}]
+    respx.get(f"{BASE}/api/v3/movie").mock(return_value=httpx.Response(200, json=movies))
+
+    assert [m.is_scene for m in await client.get_missing()] == [is_scene]
+    assert [m.is_scene for m in await client.get_cutoff_unmet()] == [is_scene]
+    assert [m.is_scene for m in await client.get_library()] == [is_scene, is_scene]
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("year", [0, None])
+@respx.mock
+async def test_item_without_a_year_is_left_out_of_missing_only(
+    client: WhisparrV3Client, year: int | None
+) -> None:
+    """As in v3's own lists: its missing list needs a year, its cutoff list doesn't."""
+    movies = [
+        {**_MOVIE_RECORD_MISSING, "year": year},
+        {**_MOVIE_RECORD_MISSING, "id": 105},
+        {**_MOVIE_RECORD_WITH_FILE, "year": year},
+    ]
+    respx.get(f"{BASE}/api/v3/movie").mock(return_value=httpx.Response(200, json=movies))
+
+    assert [m.movie_id for m in await client.get_missing()] == [105]
+    assert await client.get_wanted_total("missing") == 1
+    assert [m.movie_id for m in await client.get_cutoff_unmet()] == [102]
+    assert await client.get_wanted_total("cutoff") == 1
+
+
 # ---------------------------------------------------------------------------
 # Context manager
 # ---------------------------------------------------------------------------

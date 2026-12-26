@@ -24,7 +24,7 @@ from pydantic import ValidationError
 
 from houndarr.engine.adapters import get_adapter
 from houndarr.engine.adapters.protocols import AppAdapterProto
-from houndarr.engine.candidates import SearchCandidate
+from houndarr.engine.candidates import NO_RELEASE_DATE_REASON, SearchCandidate
 from houndarr.engine.config.search_pass import SearchPassConfig
 from houndarr.enums import CycleTrigger, ItemType, SearchAction, SearchKind
 from houndarr.errors import (
@@ -616,6 +616,9 @@ class _ReleaseGateSkips:
     what the gate wrote before it deferred: several records of one
     parent each mean something, where the queue gate's one row per
     parent does not.
+
+    ``no release date`` rows are throttled to one a day per item and
+    pass, because only a metadata change in the *arr ends that state.
     """
 
     search_kind: SearchKind | str
@@ -654,6 +657,10 @@ class _ReleaseGateSkips:
                 await self._log(candidate, ref)
 
     async def _log(self, candidate: SearchCandidate, ref: ItemRef) -> None:
+        if candidate.unreleased_reason == NO_RELEASE_DATE_REASON:
+            skip_key = (ref.instance_id, ref.item_id, self.search_kind, "no_release_date")
+            if self.cycle_trigger != "run_now" and not await should_log_skip(skip_key):
+                return
         await _write_item_log(
             ref,
             SearchAction.skipped.value,
@@ -1851,6 +1858,11 @@ async def _run_upgrade_pass(
         cycle_id=cycle_id,
         cycle_trigger=cycle_trigger,
     )
+    release_skips = _ReleaseGateSkips(
+        search_kind="upgrade",
+        cycle_id=cycle_id,
+        cycle_trigger=cycle_trigger,
+    )
     new_offset = offset
 
     for item in rotated:
@@ -1876,6 +1888,15 @@ async def _run_upgrade_pass(
             if candidate.item_id in seen_item_ids:
                 continue
             seen_item_ids.add(candidate.item_id)
+
+        # Whisparr v3 scenes it cannot search (issue #1037).  They count as
+        # scanned, like a cooldown, so the rotation moves past them.  They
+        # carry no group key, so no row is held back for a flush.
+        if candidate.unreleased_reason is not None:
+            await release_skips.skip(candidate, ref, is_grace=False)
+            scanned += 1
+            new_offset = (offset + scanned) % len(pool)
+            continue
 
         # Tag filter (issue #637).  Mirrors the missing/cutoff pass placement:
         # runs after dedup, before the DB-hitting cooldown check, with its own

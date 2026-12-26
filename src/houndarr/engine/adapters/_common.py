@@ -1,23 +1,20 @@
 """Shared adapter templates for the search engine pipeline.
 
-The upgrade-pool builder, missing-candidate builder, and
-cutoff-candidate builder are identical across most *arr apps.  This
-module collects the shared templates so each adapter shrinks to
-per-app data shaping plus a single call into here.
+The upgrade-pool builder and the wanted-candidate builder are identical
+across most *arr apps.  This module collects the shared templates so
+each adapter shrinks to per-app data shaping plus a single call into
+here.
 
 Inhabitants:
 
 - :func:`fetch_movie_upgrade_pool`: shared library-filter for the two
   movie adapters (Radarr, Whisparr v3).
-- :class:`ContextOverride` + :func:`build_missing_candidate`: shared
-  missing-pass candidate constructor.  Two-mode adapters
-  (Sonarr / Whisparr v2 season-context, Lidarr artist-context, Readarr
-  author-context) pass a ``ContextOverride`` when their per-instance
+- :class:`ContextOverride` + :func:`build_wanted_candidate`: shared
+  candidate constructor for the missing and cutoff passes.  Two-mode
+  adapters (Sonarr / Whisparr v2 season-context, Lidarr artist-context,
+  Readarr author-context) pass a ``ContextOverride`` when the pass's
   search mode selects the parent-aggregate variant; single-mode
   adapters (Radarr, Whisparr v3) leave it as ``None``.
-- :func:`build_cutoff_candidate`: shared cutoff-pass constructor.
-  Single-mode for every app (cutoff always uses item-level dispatch
-  even when missing-pass uses parent-context).
 """
 
 from __future__ import annotations
@@ -25,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
+from enum import StrEnum
 from functools import partial
 from typing import Any, Protocol
 
@@ -263,13 +261,33 @@ async def walk_wanted[T](
     return walk
 
 
+def wanted_parents(
+    item_mode: StrEnum, *passes: tuple[bool, StrEnum, frozenset[tuple[str, int]] | None]
+) -> frozenset[tuple[str, int]] | None:
+    """Return :attr:`ReconcileSets.wanted_parents` for the missing and cutoff *passes*.
+
+    Each pass is whether it is enabled, its search mode and its
+    reconcile set.  A pass that is off or in *item_mode* searches no
+    parent, so neither its list nor a failure to read it may keep the
+    other pass's parent rows.
+    """
+    parents: set[tuple[str, int]] = set()
+    for enabled, mode, pairs in passes:
+        if not enabled or mode == item_mode:
+            continue
+        if pairs is None:
+            return None
+        parents.update(pair for pair in pairs if pair[1] < 0)
+    return frozenset(parents)
+
+
 @dataclass(frozen=True, slots=True)
 class ContextOverride:
-    """Parent-context dispatch override for the missing-pass candidate.
+    """Parent-context dispatch override for a missing or cutoff candidate.
 
     Four adapters (Sonarr, Whisparr v2, Lidarr, Readarr) optionally
-    promote a per-item search to a per-parent search when their
-    instance search-mode setting selects the parent-aggregate variant
+    promote a per-item search to a per-parent search when the pass's
+    search-mode setting selects the parent-aggregate variant
     (``season_context`` for Sonarr / Whisparr v2; ``artist_context``
     for Lidarr; ``author_context`` for Readarr).  In context mode the
     candidate uses a synthetic negative item ID, a parent-scoped log
@@ -278,9 +296,8 @@ class ContextOverride:
     ``dispatch_search`` reads.
 
     Single-mode adapters (Radarr, Whisparr v3) never set this; they
-    always run per-item.  Cutoff-pass dispatch is always per-item even
-    when the missing pass uses parent-context, so this override does
-    not apply to :func:`build_cutoff_candidate`.
+    always run per-item.  Whisparr v2 sets it on the missing pass only,
+    as its cutoff pass has no search-mode setting.
     """
 
     item_id: int
@@ -289,7 +306,7 @@ class ContextOverride:
     search_payload: dict[str, Any]
 
 
-def build_missing_candidate(
+def build_wanted_candidate(
     *,
     item_type: str,
     item_id: int,
@@ -299,7 +316,7 @@ def build_missing_candidate(
     context: ContextOverride | None = None,
     tags: tuple[int, ...] = (),
 ) -> SearchCandidate:
-    """Construct a :class:`SearchCandidate` for the missing pass.
+    """Construct a :class:`SearchCandidate` for the missing or cutoff pass.
 
     When *context* is supplied the candidate uses the override fields
     (synthetic item_id, parent-scoped label, parent-context group_key,
@@ -341,51 +358,6 @@ def build_missing_candidate(
             tags=tags,
             leaf_id=item_id,
         )
-    return SearchCandidate(
-        item_id=item_id,
-        item_type=item_type,
-        label=label,
-        unreleased_reason=unreleased_reason,
-        group_key=None,
-        search_payload=search_payload,
-        tags=tags,
-    )
-
-
-def build_cutoff_candidate(
-    *,
-    item_type: str,
-    item_id: int,
-    label: str,
-    unreleased_reason: str | None,
-    search_payload: dict[str, Any],
-    tags: tuple[int, ...] = (),
-) -> SearchCandidate:
-    """Construct a :class:`SearchCandidate` for the cutoff pass.
-
-    The cutoff pass is single-mode for every *arr regardless of how the
-    missing pass dispatches, so this helper takes no
-    :class:`ContextOverride`.  Sonarr / Whisparr v2 / Lidarr / Readarr
-    can run their missing pass under parent-context dispatch
-    (``season_context``, ``artist_context``, ``author_context``) but
-    their cutoff pass always dispatches per-item; Radarr and Whisparr
-    v3 are single-mode end to end and delegate ``adapt_cutoff`` to
-    ``adapt_missing`` directly.
-
-    Args:
-        item_type: Per-adapter type string (``"movie"``,
-            ``"episode"``, ``"album"``, ``"book"``,
-            ``"whisparr_v2_episode"``, ``"whisparr_v3_movie"``).
-        item_id: The DB-stable per-item id.
-        label: Human-readable per-item log label.
-        unreleased_reason: ``None`` when eligible; a skip-reason
-            string when the candidate should be treated as unreleased.
-        search_payload: Per-item dispatch payload.
-
-    Returns:
-        A fully populated :class:`SearchCandidate` with ``group_key``
-        always ``None``.
-    """
     return SearchCandidate(
         item_id=item_id,
         item_type=item_type,

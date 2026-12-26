@@ -182,7 +182,7 @@ class TestSonarrAdapter:
         assert cand.search_payload["series_id"] == 7
         assert cand.search_payload["season_number"] == 1
 
-    def test_adapt_cutoff_always_episode_mode(self) -> None:
+    def test_adapt_cutoff_ignores_the_missing_search_mode(self) -> None:
         inst = make_instance(
             itype=InstanceType.sonarr,
             sonarr_search_mode=SonarrSearchMode.season_context,

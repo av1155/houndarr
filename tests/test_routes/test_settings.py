@@ -797,6 +797,80 @@ def test_create_radarr_forces_episode_search_mode(app: TestClient) -> None:
     assert b'value="episode"' in edit_resp.content
 
 
+def _selected(html: str, name: str) -> str:
+    """Return the option the form shows as chosen in the *name* select."""
+    select = re.search(rf'<select[^>]*name="{name}".*?</select>', html, re.S)
+    assert select is not None, name
+    chosen = re.findall(r'<option value="([^"]*)"\s+selected', select.group(0))
+    assert len(chosen) == 1, f"{name}: {chosen}"
+    return chosen[0]
+
+
+_CUTOFF_MODES = {
+    "sonarr": ("episode", "season_context"),
+    "lidarr": ("album", "artist_context"),
+    "readarr": ("book", "author_context"),
+}
+
+
+@pytest.mark.parametrize("app_type", _CUTOFF_MODES)
+def test_cutoff_search_mode_saves_apart_from_the_other_passes(
+    app: TestClient, app_type: str
+) -> None:
+    """Create and update store the mode, and the Edit form shows it (#1002)."""
+    _login(app)
+    per_item, grouped = _CUTOFF_MODES[app_type]
+    cutoff_field = f"cutoff_{app_type}_search_mode"
+    form = {**_VALID_FORM, "type": app_type}
+
+    created = app.post(
+        "/settings/instances", data={**form, cutoff_field: grouped}, headers=csrf_headers(app)
+    )
+    assert created.status_code == 200
+    html = app.get("/settings/instances/1/edit").text
+    assert _selected(html, cutoff_field) == grouped
+    assert _selected(html, f"{app_type}_search_mode") == per_item
+    assert _selected(html, f"upgrade_{app_type}_search_mode") == per_item
+
+    updated = app.post(
+        "/settings/instances/1",
+        data={
+            **form,
+            "api_key": "__UNCHANGED__",
+            cutoff_field: per_item,
+            f"{app_type}_search_mode": grouped,
+        },
+        headers=csrf_headers(app),
+    )
+    assert updated.status_code == 200
+    html = app.get("/settings/instances/1/edit").text
+    assert _selected(html, cutoff_field) == per_item
+    assert _selected(html, f"{app_type}_search_mode") == grouped
+
+
+@pytest.mark.parametrize("app_type", ["radarr", "whisparr_v2", "whisparr_v3", "lidarr"])
+def test_cutoff_search_mode_of_another_app_is_not_stored(app: TestClient, app_type: str) -> None:
+    """The form posts every app's select, so only the chosen type's value counts."""
+    _login(app)
+    others = {
+        f"cutoff_{name}_search_mode": grouped
+        for name, (_, grouped) in _CUTOFF_MODES.items()
+        if name != app_type
+    }
+
+    created = app.post(
+        "/settings/instances",
+        data={**_VALID_FORM, "type": app_type, **others},
+        headers=csrf_headers(app),
+    )
+
+    assert created.status_code == 200, created.text
+    html = app.get("/settings/instances/1/edit").text
+    for name, (per_item, _) in _CUTOFF_MODES.items():
+        assert _selected(html, f"cutoff_{name}_search_mode") == per_item
+    assert "cutoff_whisparr_v2_search_mode" not in html
+
+
 def test_connection_check_endpoint_success(app: TestClient) -> None:
     _login(app)
     resp = app.post(
@@ -1045,6 +1119,7 @@ _SAVE_ROUTES = (
         ("allowed_time_window", "nonsense", "Invalid time range format."),
         ("search_order", "sideways", "Invalid search order."),
         ("sonarr_search_mode", "sideways", "Invalid Sonarr search mode."),
+        ("cutoff_sonarr_search_mode", "sideways", "Invalid Sonarr search mode."),
         ("upgrade_sonarr_search_mode", "sideways", "Invalid Sonarr search mode."),
         ("tag_filter_include", "x" * 65, "Tag Filter · Include: each label must be"),
         ("tag_filter_upgrade_exclude", "x" * 65, "Upgrade Tag Exclude: each label must be"),

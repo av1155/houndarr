@@ -169,6 +169,39 @@ async def test_context_synth_id_kept(seeded_instance: None) -> None:
 
 
 @pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("item_id", "search_kind", "wanted_parents", "kept"),
+    [
+        pytest.param(-1001, "missing", {("episode", -1001)}, True, id="missing-row"),
+        pytest.param(-1001, "cutoff", {("episode", -1001)}, True, id="cutoff-row"),
+        pytest.param(-1001, "missing", {("episode", -1002)}, False, id="another-parent"),
+        pytest.param(-1001, "missing", {("album", -1001)}, False, id="another-type"),
+        pytest.param(-1001, "upgrade", {("episode", -1001)}, False, id="upgrade-row"),
+        pytest.param(-1001, "missing", None, True, id="parents-not-known"),
+        pytest.param(100, "missing", None, False, id="an-item-is-never-shared"),
+        pytest.param(-1001, "upgrade", None, False, id="upgrade-row-parents-not-known"),
+    ],
+)
+async def test_a_wanted_pass_keeps_the_row_of_a_parent_the_other_one_still_lists(
+    seeded_instance: None,
+    item_id: int,
+    search_kind: str,
+    wanted_parents: set[tuple[str, int]] | None,
+    kept: bool,
+) -> None:
+    """Passes that group share one row per parent; items and the upgrade pass do not."""
+    await _seed_cooldown(1, item_id, "episode", search_kind)
+    sets = ReconcileSets(
+        missing=frozenset({("episode", 1)}),
+        cutoff=frozenset({("episode", 2)}),
+        upgrade=frozenset({("episode", 3)}),
+        wanted_parents=None if wanted_parents is None else frozenset(wanted_parents),
+    )
+    assert await reconcile_cooldowns(1, sets) == (0 if kept else 1)
+    assert await _count_cooldowns(1) == (1 if kept else 0)
+
+
+@pytest.mark.asyncio()
 async def test_batched_delete_many_rows(seeded_instance: None) -> None:
     """Deleting more than the batch size (500) still succeeds."""
     # Seed 600 orphan rows.

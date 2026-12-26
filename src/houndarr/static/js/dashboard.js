@@ -689,9 +689,7 @@ function initDashboardPage() {
         label: 'Cutoff',
         value: inst.cutoff_enabled ? 'on' : 'off',
         state: inst.cutoff_enabled ? 'on' : 'off',
-        tip:   inst.cutoff_enabled
-          ? `Cutoff-unmet pass enabled (separate ${toNumber(inst.cooldown_days)}d+ cooldown window)`
-          : 'Cutoff-unmet pass disabled',
+        tip:   inst.cutoff_enabled ? 'Cutoff-unmet pass enabled' : 'Cutoff-unmet pass disabled',
       });
 
       return chips.map(function (chip) {

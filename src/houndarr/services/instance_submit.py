@@ -14,8 +14,8 @@ function performs the same sequence of steps:
 4. Run a live connection test via :func:`check_connection` and
    :func:`type_mismatch_message`, refusing to persist when the
    remote app is unreachable or reports the wrong type.
-5. Resolve the four per-app ``*_search_mode`` form values into a
-   :class:`SearchModeBundle`.
+5. Resolve each pass's per-app ``*_search_mode`` form values into a
+   :class:`SearchModes`.
 6. Parse the ``search_order`` form value into :class:`SearchOrder`.
 7. Persist via :func:`create_instance` / :func:`update_instance` and
    return the resulting :class:`Instance`.
@@ -56,6 +56,7 @@ from houndarr.services.instances import (
     Instance,
     InstanceType,
     SearchOrder,
+    WhisparrV2SearchMode,
     create_instance,
     get_instance,
     update_instance,
@@ -242,7 +243,8 @@ def _resolve_modes_or_raise(
     sonarr: str,
     lidarr: str,
     readarr: str,
-    whisparr_v2: str,
+    # Left out for the cutoff pass, where Whisparr v2 has no mode to choose.
+    whisparr_v2: str = WhisparrV2SearchMode.episode,
 ) -> SearchModes:
     """Resolve the four per-app mode values to enum instances.
 
@@ -278,6 +280,9 @@ async def submit_create(
     cutoff_batch_size: int,
     cutoff_cooldown_days: int,
     cutoff_hourly_cap: int,
+    cutoff_sonarr_search_mode: str,
+    cutoff_lidarr_search_mode: str,
+    cutoff_readarr_search_mode: str,
     sonarr_search_mode: str,
     lidarr_search_mode: str,
     readarr_search_mode: str,
@@ -379,6 +384,12 @@ async def submit_create(
         readarr_search_mode,
         whisparr_v2_search_mode,
     )
+    cutoff_modes = _resolve_modes_or_raise(
+        instance_type,
+        cutoff_sonarr_search_mode,
+        cutoff_lidarr_search_mode,
+        cutoff_readarr_search_mode,
+    )
     upgrade_modes = _resolve_modes_or_raise(
         instance_type,
         upgrade_sonarr_search_mode,
@@ -409,6 +420,9 @@ async def submit_create(
         cutoff_batch_size=cutoff_batch_size,
         cutoff_cooldown_days=cutoff_cooldown_days,
         cutoff_hourly_cap=cutoff_hourly_cap,
+        cutoff_sonarr_search_mode=cutoff_modes.sonarr,
+        cutoff_lidarr_search_mode=cutoff_modes.lidarr,
+        cutoff_readarr_search_mode=cutoff_modes.readarr,
         sonarr_search_mode=modes.sonarr,
         lidarr_search_mode=modes.lidarr,
         readarr_search_mode=modes.readarr,
@@ -453,6 +467,9 @@ async def submit_update(
     cutoff_batch_size: int,
     cutoff_cooldown_days: int,
     cutoff_hourly_cap: int,
+    cutoff_sonarr_search_mode: str,
+    cutoff_lidarr_search_mode: str,
+    cutoff_readarr_search_mode: str,
     sonarr_search_mode: str,
     lidarr_search_mode: str,
     readarr_search_mode: str,
@@ -561,6 +578,12 @@ async def submit_update(
         readarr_search_mode,
         whisparr_v2_search_mode,
     )
+    cutoff_modes = _resolve_modes_or_raise(
+        instance_type,
+        cutoff_sonarr_search_mode,
+        cutoff_lidarr_search_mode,
+        cutoff_readarr_search_mode,
+    )
     upgrade_modes = _resolve_modes_or_raise(
         instance_type,
         upgrade_sonarr_search_mode,
@@ -590,6 +613,9 @@ async def submit_update(
         "cutoff_batch_size": cutoff_batch_size,
         "cutoff_cooldown_days": cutoff_cooldown_days,
         "cutoff_hourly_cap": cutoff_hourly_cap,
+        "cutoff_sonarr_search_mode": cutoff_modes.sonarr,
+        "cutoff_lidarr_search_mode": cutoff_modes.lidarr,
+        "cutoff_readarr_search_mode": cutoff_modes.readarr,
         "sonarr_search_mode": modes.sonarr,
         "lidarr_search_mode": modes.lidarr,
         "readarr_search_mode": modes.readarr,

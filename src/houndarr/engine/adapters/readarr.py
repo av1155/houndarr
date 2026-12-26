@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import logging
 
-from houndarr.clients.base import InstanceSnapshot, ReconcileSets, WantedWalks
+from houndarr.clients.base import InstanceSnapshot, ReconcileSets, WantedWalk, WantedWalks
 from houndarr.clients.readarr import LibraryBook, MissingBook, ReadarrClient
 from houndarr.engine.adapters._common import (
     ContextOverride,
-    build_cutoff_candidate,
-    build_missing_candidate,
+    build_wanted_candidate,
     compute_default_snapshot,
     walk_wanted,
+    wanted_parents,
 )
 from houndarr.engine.candidates import (
     SearchCandidate,
@@ -68,22 +68,15 @@ def _readarr_unreleased_reason(release_date: str | None, grace_hrs: int) -> str 
 # ---------------------------------------------------------------------------
 
 
-def adapt_missing(item: MissingBook, instance: Instance) -> SearchCandidate:
-    """Convert a Readarr missing book into a :class:`SearchCandidate`.
+def _wanted_candidate(
+    item: MissingBook, instance: Instance, mode: ReadarrSearchMode
+) -> SearchCandidate:
+    """Build the candidate for a wanted book under the pass's search *mode*.
 
-    Args:
-        item: A missing book returned by :meth:`ReadarrClient.get_missing`.
-        instance: The configured Readarr instance.
-
-    Returns:
-        A fully populated :class:`SearchCandidate`.
+    Books with no author stay per book in either mode.
     """
-    unreleased_reason = _readarr_unreleased_reason(
-        item.release_date, instance.missing.post_release_grace_hrs
-    )
-
     context: ContextOverride | None = None
-    if instance.missing.readarr_search_mode != ReadarrSearchMode.book and item.author_id > 0:
+    if mode != ReadarrSearchMode.book and item.author_id > 0:
         context = ContextOverride(
             item_id=_author_item_id(item.author_id),
             label=_author_context_label(item),
@@ -94,33 +87,7 @@ def adapt_missing(item: MissingBook, instance: Instance) -> SearchCandidate:
             },
         )
 
-    return build_missing_candidate(
-        item_type="book",
-        item_id=item.book_id,
-        label=_book_label(item),
-        unreleased_reason=unreleased_reason,
-        search_payload={
-            "command": "BookSearch",
-            "book_id": item.book_id,
-        },
-        context=context,
-        tags=item.tags,
-    )
-
-
-def adapt_cutoff(item: MissingBook, instance: Instance) -> SearchCandidate:
-    """Convert a Readarr cutoff-unmet book into a :class:`SearchCandidate`.
-
-    Cutoff always uses book-mode regardless of ``readarr_search_mode``.
-
-    Args:
-        item: A cutoff-unmet book from :meth:`ReadarrClient.get_cutoff_unmet`.
-        instance: The configured Readarr instance.
-
-    Returns:
-        A fully populated :class:`SearchCandidate`.
-    """
-    return build_cutoff_candidate(
+    return build_wanted_candidate(
         item_type="book",
         item_id=item.book_id,
         label=_book_label(item),
@@ -131,8 +98,36 @@ def adapt_cutoff(item: MissingBook, instance: Instance) -> SearchCandidate:
             "command": "BookSearch",
             "book_id": item.book_id,
         },
+        context=context,
         tags=item.tags,
     )
+
+
+def adapt_missing(item: MissingBook, instance: Instance) -> SearchCandidate:
+    """Convert a Readarr missing book into a :class:`SearchCandidate`.
+
+    Args:
+        item: A missing book returned by :meth:`ReadarrClient.get_missing`.
+        instance: The configured Readarr instance.
+
+    Returns:
+        A fully populated :class:`SearchCandidate`.
+    """
+    return _wanted_candidate(item, instance, instance.missing.readarr_search_mode)
+
+
+def adapt_cutoff(item: MissingBook, instance: Instance) -> SearchCandidate:
+    """Convert a Readarr cutoff-unmet book into a :class:`SearchCandidate`.
+
+    Args:
+        item: A cutoff-unmet book from :meth:`ReadarrClient.get_cutoff_unmet`.
+        instance: The configured Readarr instance.  The cutoff pass reads its
+            own ``cutoff_readarr_search_mode``, whatever the missing pass uses.
+
+    Returns:
+        A fully populated :class:`SearchCandidate`.
+    """
+    return _wanted_candidate(item, instance, instance.cutoff.cutoff_readarr_search_mode)
 
 
 def _library_book_label(item: LibraryBook) -> str:
@@ -279,6 +274,23 @@ def _author_synth_pairs(items: list[MissingBook]) -> frozenset[tuple[str, int]]:
     return frozenset(("book", _author_item_id(aid)) for aid in authors)
 
 
+def _wanted_pairs(
+    walk: WantedWalk[MissingBook], mode: ReadarrSearchMode
+) -> frozenset[tuple[str, int]] | None:
+    """Return every id a pass searching in *mode* may have put on cooldown.
+
+    ``None`` when the list was not read in full, which keeps the pass's
+    cooldowns.  Book ids stay in under author context, for books with no
+    author and for rows written before the mode changed.
+    """
+    if not walk.complete:
+        return None
+    pairs = _book_leaf_pairs(walk.items)
+    if mode != ReadarrSearchMode.book:
+        pairs |= _author_synth_pairs(walk.items)
+    return pairs
+
+
 async def fetch_reconcile_sets(
     client: ReadarrClient,
     instance: Instance,
@@ -288,19 +300,14 @@ async def fetch_reconcile_sets(
     """Return the authoritative wanted / upgrade-pool sets for Readarr.
 
     Parallels the Lidarr implementation: leaf book ids always, plus
-    synthetic negative author ids when the instance runs author-context
-    missing-pass mode.  Cutoff cooldowns are always leaf.  When
-    ``upgrade_enabled`` is false the upgrade set short-circuits to
-    empty so the library scan is skipped.
+    synthetic negative author ids for a pass that runs in author-context
+    mode.  When ``upgrade_enabled`` is false the upgrade set
+    short-circuits to empty so the library scan is skipped.
     """
     missing = await walk_wanted(walks, "missing", client.get_wanted_page)
     cutoff = await walk_wanted(walks, "cutoff", client.get_wanted_page)
-    missing_set: frozenset[tuple[str, int]] | None = None
-    if missing.complete:
-        missing_set = _book_leaf_pairs(missing.items)
-        if instance.missing.readarr_search_mode != ReadarrSearchMode.book:
-            missing_set = missing_set | _author_synth_pairs(missing.items)
-    cutoff_set = _book_leaf_pairs(cutoff.items) if cutoff.complete else None
+    missing_set = _wanted_pairs(missing, instance.missing.readarr_search_mode)
+    cutoff_set = _wanted_pairs(cutoff, instance.cutoff.cutoff_readarr_search_mode)
     upgrade_set: frozenset[tuple[str, int]] = frozenset()
     if instance.upgrade.upgrade_enabled:
         upgrade_candidates = [
@@ -308,7 +315,20 @@ async def fetch_reconcile_sets(
             for item in await _library_upgrade_pool(client, cutoff.items)
         ]
         upgrade_set = frozenset((str(c.item_type), c.item_id) for c in upgrade_candidates)
-    return ReconcileSets(missing=missing_set, cutoff=cutoff_set, upgrade=upgrade_set)
+    return ReconcileSets(
+        missing=missing_set,
+        cutoff=cutoff_set,
+        upgrade=upgrade_set,
+        wanted_parents=wanted_parents(
+            ReadarrSearchMode.book,
+            (instance.missing.missing_enabled, instance.missing.readarr_search_mode, missing_set),
+            (
+                instance.cutoff.cutoff_enabled,
+                instance.cutoff.cutoff_readarr_search_mode,
+                cutoff_set,
+            ),
+        ),
+    )
 
 
 async def fetch_instance_snapshot(

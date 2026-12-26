@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Schema version: bump when adding new migrations
 # ---------------------------------------------------------------------------
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 # v20: per-instance tag-based include / exclude filter for *arr items.
 # Column names are baked in here as constants so a future rename never
@@ -59,8 +59,8 @@ _ITEM_TYPES_V15 = _ITEM_TYPES_V10
 _ITEM_TYPES_V16 = "'episode', 'movie', 'album', 'book', 'whisparr_v2_episode', 'whisparr_v3_movie'"
 
 # The instances column block at v23.  _migrate_to_v23 rebuilds older tables from
-# it and _SCHEMA_SQL creates fresh ones from it, so both carry the same columns,
-# order, defaults and CHECK clauses.
+# it and the fresh DDL starts from it, so both carry the same columns, order,
+# defaults and CHECK clauses.
 _INSTANCES_COLUMNS_V23 = f"""
     id                   INTEGER PRIMARY KEY AUTOINCREMENT,
     name                 TEXT    NOT NULL,
@@ -176,8 +176,29 @@ _INSTANCES_COLUMN_NAMES_V23 = (
     "updated_at",
 )
 
+# v24: the cutoff pass's per-app search modes, column name to definition.  The
+# v24 ALTERs append them to an existing table, so the fresh DDL lists them last.
+_V24_CUTOFF_MODE_COLUMNS = {
+    "cutoff_sonarr_search_mode": (
+        "TEXT NOT NULL DEFAULT 'episode'"
+        " CHECK(cutoff_sonarr_search_mode IN ('episode', 'season_context'))"
+    ),
+    "cutoff_lidarr_search_mode": (
+        "TEXT NOT NULL DEFAULT 'album'"
+        " CHECK(cutoff_lidarr_search_mode IN ('album', 'artist_context'))"
+    ),
+    "cutoff_readarr_search_mode": (
+        "TEXT NOT NULL DEFAULT 'book'"
+        " CHECK(cutoff_readarr_search_mode IN ('book', 'author_context'))"
+    ),
+}
+
+_INSTANCES_COLUMNS_V24 = _INSTANCES_COLUMNS_V23.rstrip() + "".join(
+    f",\n    {name} {definition}" for name, definition in _V24_CUTOFF_MODE_COLUMNS.items()
+)
+
 # Aliases used by _SCHEMA_SQL.  Always point at the most recent snapshot.
-_INSTANCES_COLUMNS = _INSTANCES_COLUMNS_V23
+_INSTANCES_COLUMNS = _INSTANCES_COLUMNS_V24
 _ITEM_TYPES = _ITEM_TYPES_V16
 
 _SCHEMA_SQL = f"""
@@ -479,6 +500,8 @@ async def _init_db_migrations(db: aiosqlite.Connection) -> None:
     # v23 column by name, and only this pass guarantees they all exist on
     # a database stamped ahead of its columns.
     await _migrate_to_v23(db)
+    # Only here as well: the v23 rebuild would drop columns it does not know.
+    await _migrate_to_v24(db)
     await _ensure_v3_indexes(db)
     # PRAGMA optimize keeps the planner's sqlite_stat1 entries fresh as
     # search_log grows.  Cheap on healthy DBs, prevents silent index
@@ -544,7 +567,7 @@ async def _run_migrations(db: aiosqlite.Connection, from_version: int) -> None:
         await _migrate_to_v21(db)
     if from_version < 22:
         await _migrate_to_v22(db)
-    # v23 runs from the self-heal pass in init_db_migrations instead.
+    # v23 and v24 run from the self-heal pass in init_db_migrations instead.
 
     logger.info("Migrated database from schema version %d to %d", from_version, SCHEMA_VERSION)
     await db.execute(
@@ -1855,6 +1878,17 @@ async def _reset_out_of_range_settings_v23(db: aiosqlite.Connection) -> None:
             len(interval_resets),
             ", ".join(interval_resets),
         )
+
+
+async def _migrate_to_v24(db: aiosqlite.Connection) -> None:
+    """Add the cutoff pass's per-app search modes to the instances table.
+
+    Issue #1002.  Each column defaults to the item-level mode, so existing
+    instances search as before.
+    """
+    for column, definition in _V24_CUTOFF_MODE_COLUMNS.items():
+        if not await _column_exists(db, "instances", column):
+            await db.execute(f"ALTER TABLE instances ADD COLUMN {column} {definition}")
 
 
 async def _column_exists(db: aiosqlite.Connection, table_name: str, column_name: str) -> bool:

@@ -257,12 +257,8 @@ def test_sonarr_adapt_missing_series_id_none_falls_back() -> None:
     assert cand.group_key is None
 
 
-def test_sonarr_adapt_cutoff_always_episode_mode() -> None:
-    """Cutoff pass always uses episode mode, regardless of sonarr_search_mode."""
-    inst = make_instance(
-        itype=InstanceType.sonarr,
-        sonarr_search_mode=SonarrSearchMode.episode,
-    )
+def test_sonarr_adapt_cutoff_defaults_to_episode_mode() -> None:
+    inst = make_instance(itype=InstanceType.sonarr)
     item = _missing_episode()
     cand = sonarr_adapter.adapt_cutoff(item, inst)
 
@@ -272,7 +268,7 @@ def test_sonarr_adapt_cutoff_always_episode_mode() -> None:
 
 
 def test_sonarr_adapt_cutoff_season_context_still_episode() -> None:
-    """Even with season_context setting, cutoff uses episode mode."""
+    """The missing pass's season_context setting does not reach the cutoff pass."""
     inst = make_instance(
         itype=InstanceType.sonarr,
         sonarr_search_mode=SonarrSearchMode.season_context,
@@ -373,8 +369,7 @@ def test_lidarr_adapt_missing_artist_id_zero_fallback() -> None:
     assert cand.search_payload["command"] == "AlbumSearch"
 
 
-def test_lidarr_adapt_cutoff_always_album_mode() -> None:
-    """Cutoff always uses album mode regardless of lidarr_search_mode."""
+def test_lidarr_adapt_cutoff_ignores_the_missing_search_mode() -> None:
     inst = make_instance(
         itype=InstanceType.lidarr,
         lidarr_search_mode=LidarrSearchMode.artist_context,
@@ -449,8 +444,7 @@ def test_readarr_adapt_missing_author_id_zero_fallback() -> None:
     assert cand.search_payload["command"] == "BookSearch"
 
 
-def test_readarr_adapt_cutoff_always_book_mode() -> None:
-    """Cutoff always uses book mode regardless of readarr_search_mode."""
+def test_readarr_adapt_cutoff_ignores_the_missing_search_mode() -> None:
     inst = make_instance(
         itype=InstanceType.readarr,
         readarr_search_mode=ReadarrSearchMode.author_context,

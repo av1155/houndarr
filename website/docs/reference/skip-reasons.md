@@ -178,13 +178,13 @@ for the field reference and the per-app tag-source mapping.
 
 ## Log deduplication
 
-Eight reasons are deduplicated in the log: `on cooldown`, `on cutoff
+Nine reasons are deduplicated in the log: `on cooldown`, `on cutoff
 cooldown`, `on upgrade cooldown`, `in hot retry window`, `waiting on
-post-release grace`, `already in download queue`, and the two
+post-release grace`, `already in download queue`, and the three
 `tag filter` skip reasons. Each
 `(instance, item, pass, reason)` combination writes at most one
 `search_log` row every 24 hours on scheduled cycles, except that the
-two `tag filter` reasons share one entry and so suppress each other.
+three `tag filter` reasons share one entry and so suppress each other.
 `Run now` always writes its rows. The engine still evaluates every
 candidate every cycle; only the log write is suppressed. This keeps the
 logs readable when many items share the same cooldown, the same

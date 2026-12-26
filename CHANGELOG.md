@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard's `Cutoff` chip no longer gives the missing pass's cooldown as the cutoff one in its tooltip. (#1002)
 - On Readarr's upgrade pass, `Tag Filter · Include` no longer skips every book, and `Tag Filter · Exclude` and `Upgrade Tag Exclude` skip books by authors with an excluded tag. (#1026)
 - With tag labels set, a Readarr book whose author can't be looked up is skipped as `tag filter (tags unknown)` instead of counting as untagged, and the upgrade pass waits a cycle when `/api/v1/author` can't be read. (#1026)
+- On Whisparr v3, `Chronological` search order goes from the oldest release date to the newest; items were searched in the order Whisparr returned them. (#1027)
 - A connection test the \*arr refuses names the HTTP status, and when the \*arr's `Allowed Hosts` setting is the cause, the hostname to add to it. (#1028)
 - A connection test with a port that is not a number, or an API key with a character such as `é`, answers `Connection failed` instead of HTTP 500. (#1028)
 - The type mismatch message names `Whisparr v2` or `Whisparr v3` instead of `Whisparr_V2` or `Whisparr_V3`. (#1028)

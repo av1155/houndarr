@@ -27,8 +27,5 @@ class WhisparrV3LibraryMovie(_ArrModel):
     monitored: bool | None = None
     has_file: bool | None = Field(default=None, alias="hasFile")
     movie_file: _WireMovieFile | None = Field(default=None, alias="movieFile")
-    in_cinemas: str | None = Field(default=None, alias="inCinemas")
-    physical_release: str | None = Field(default=None, alias="physicalRelease")
-    digital_release: str | None = Field(default=None, alias="digitalRelease")
     release_date: str | None = Field(default=None, alias="releaseDate")
     tags: list[int] | None = None

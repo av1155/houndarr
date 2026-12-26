@@ -140,7 +140,7 @@ class WhisparrV3Client(ArrClient):
         movies = await self._get_all_movies()
         missing = sorted(
             [_parse_movie(m) for m in movies if m.monitored and not m.has_file],
-            key=lambda m: m.in_cinemas or "",
+            key=_oldest_first,
         )
         start = (page - 1) * page_size
         return missing[start : start + page_size]
@@ -186,7 +186,7 @@ class WhisparrV3Client(ArrClient):
                 cutoff_not_met = m.movie_file.quality_cutoff_not_met
             if cutoff_not_met:
                 cutoff.append(_parse_movie(m))
-        cutoff.sort(key=lambda m: m.in_cinemas or "")
+        cutoff.sort(key=_oldest_first)
         start = (page - 1) * page_size
         return cutoff[start : start + page_size]
 
@@ -256,6 +256,16 @@ class WhisparrV3Client(ArrClient):
 # ---------------------------------------------------------------------------
 # Parsing helpers
 # ---------------------------------------------------------------------------
+
+
+def _oldest_first(movie: MissingWhisparrV3Movie) -> tuple[str, int]:
+    """Sort key for the wanted lists: release date, then ID.
+
+    Whisparr v3 sends ``releaseDate`` and no ``inCinemas``.  Items without
+    a date come first, and the ID keeps equal dates in the same order on
+    every pass, so the page offset does not skip or repeat items.
+    """
+    return (movie.release_date or "", movie.movie_id)
 
 
 def _parse_library_movie(wire: WhisparrV3LibraryMovie) -> LibraryWhisparrV3Movie:

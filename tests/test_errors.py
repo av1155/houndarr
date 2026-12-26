@@ -10,7 +10,6 @@ from houndarr.errors import (
     ClientError,
     ClientHTTPError,
     ClientTransportError,
-    ClientUnreachableError,
     ClientValidationError,
     CooldownStateError,
     CsrfValidationError,
@@ -52,7 +51,6 @@ class TestClientBranch:
             ClientHTTPError,
             ClientTransportError,
             ClientValidationError,
-            ClientUnreachableError,
         ],
     )
     def test_concretes_inherit_client_error(self, cls: type[Exception]) -> None:

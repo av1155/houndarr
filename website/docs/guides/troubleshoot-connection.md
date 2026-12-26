@@ -117,8 +117,9 @@ Common causes:
 - HTTP 404: the item was removed from the instance between the
   time Houndarr read the wanted list and the time it issued the
   search. Occasional 404s are harmless. A repeating
-  `missing list fetch failed: HTTP 404 from <path>`, or HTTP 404 from
-  **Test Connection**, points at a wrong instance URL instead.
+  `missing list fetch failed: HTTP 404 from <path>` points at a wrong
+  instance URL instead. HTTP 404 from **Test Connection** means a wrong
+  URL or a wrong **Type**, such as Radarr picked for a Lidarr.
 - HTTP 500 to 504, such as
   `missing list fetch failed: HTTP 503 from <path>`: the *arr is still
   starting, hit an error of its own, or is down behind a reverse proxy

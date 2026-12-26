@@ -371,6 +371,8 @@ class ArrClient(ABC):
             httpx.RequestError: The request failed before a full
                 response arrived.
             httpx.InvalidURL: The request URL is too long.
+            ExceptionGroup: The port is above 65535 and the event loop
+                is not uvloop.
             ClientRedirectError: The response redirected to a blocked
                 address.
             ValueError: The body was not JSON or did not match the

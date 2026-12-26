@@ -199,6 +199,9 @@ def _connection_failure_message(error: Exception | None, selected: InstanceType)
         )
     elif status == 400:
         advice = f"Check the URL, including http or https, and any reverse proxy in front of {app}."
+    elif status == 404:
+        # Lidarr and Readarr serve /api/v1, the other apps /api/v3, so a wrong type can be a 404.
+        advice = "Check the URL, and that the type matches the app."
     elif status >= 500:
         advice = f"{app}, or a proxy in front of it, cannot answer right now. Try again shortly."
     else:
@@ -674,7 +677,8 @@ async def check_connection(
         # httpx refuses a malformed URL or a non-ASCII key while the client is built.
         async with build_client(instance_type, url, api_key) as client:
             status = await client.ping()
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError, ClientError) as exc:
+    # Without uvloop, a port above 65535 raises an ExceptionGroup on connect.
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, ClientError, ExceptionGroup) as exc:
         return ConnectionCheck(reachable=False, error=exc)
     return ConnectionCheck(
         reachable=True,

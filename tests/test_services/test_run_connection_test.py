@@ -502,7 +502,17 @@ async def test_server_error_says_to_try_again(status: int) -> None:
 
 
 @pytest.mark.asyncio()
-@pytest.mark.parametrize("status", [302, 307, 401, 403, 404, 407, 429])
+@pytest.mark.parametrize(("type_value", "api"), [("radarr", "/api/v3"), ("readarr", "/api/v1")])
+async def test_http_404_asks_for_the_type_too(type_value: str, api: str) -> None:
+    """Lidarr and Readarr serve /api/v1 and the rest /api/v3, so a wrong type is a 404."""
+    message = await _failed_test_message(type_value, api, answer=httpx.Response(404))
+    assert message == (
+        "Connection failed: HTTP 404. Check the URL, and that the type matches the app."
+    )
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("status", [302, 307, 401, 403, 407, 429])
 async def test_other_statuses_are_named(status: int) -> None:
     """Every other refusal keeps the URL and API key advice and names its status."""
     message = await _failed_test_message("sonarr", "/api/v3", answer=httpx.Response(status))
@@ -542,11 +552,16 @@ async def test_unusable_answer_names_no_status(answer: httpx.Response) -> None:
 @pytest.mark.asyncio()
 @pytest.mark.parametrize(
     ("url", "api_key"),
-    [("http://sonarr:abc", "key"), ("http://sonarr:8989", "kéy")],
-    ids=["port-not-a-number", "key-not-ascii"],
+    [
+        ("http://sonarr:abc", "key"),
+        ("http://sonarr:8989", "kéy"),
+        # An address, since some resolvers refuse this port before the connect does.
+        ("http://192.0.2.1:89890", "key"),
+    ],
+    ids=["port-not-a-number", "key-not-ascii", "port-out-of-range"],
 )
 async def test_input_the_client_refuses_fails_the_test(url: str, api_key: str) -> None:
-    """httpx raises on these while the client is built, before any request."""
+    """These raise before a connection is made, two of them while the client is built."""
     outcome = await run_connection_test(
         master_key=b"", type_value="sonarr", url=url, api_key=api_key
     )

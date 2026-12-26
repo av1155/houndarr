@@ -44,7 +44,7 @@ The `X-Api-Key` header is required.
 | `generated_at` | string | UTC response generation time, formatted as an ISO timestamp ending in `Z`. |
 | `totals` | object | Library-health summary across enabled, healthy instances. |
 | `totals.tracked` | integer | Items Houndarr is responsible for: eligible, gated, unreleased, and upgrade-cooldown items. |
-| `totals.eligible` | integer | Monitored items Houndarr can search now. Disabled instances and instances with active errors do not contribute. |
+| `totals.eligible` | integer | Missing plus cutoff-unmet items that are neither on cooldown nor unreleased. Items skipped for another reason, such as a tag filter or `no release date`, still count. Disabled instances and instances with active errors do not contribute. |
 | `totals.gated` | integer | Missing plus cutoff-unmet items waiting on a per-item cooldown. |
 | `totals.unreleased` | integer | Monitored items whose release date has not arrived yet. |
 | `totals.searches_7d` | integer | Rolling count of successful search attempts recorded during the last seven days. |

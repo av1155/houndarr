@@ -24,6 +24,7 @@ from houndarr.engine.adapters.whisparr_v3 import (
     adapt_upgrade,
     dispatch_search,
     fetch_instance_snapshot,
+    fetch_reconcile_sets,
     fetch_upgrade_pool,
 )
 from houndarr.engine.candidates import SearchCandidate
@@ -139,6 +140,17 @@ class TestUnreleasedReason:
     def test_available_without_release_date(self) -> None:
         assert _whisparr_v3_unreleased_reason(_make_movie(release_date=None), 6) is None
 
+    def test_undated_scene(self) -> None:
+        m = _make_movie(release_date=None, is_scene=True)
+        assert _whisparr_v3_unreleased_reason(m, 6) == "no release date"
+
+    def test_undated_scene_reason_comes_before_the_availability_ones(self) -> None:
+        m = _make_movie(release_date=None, is_scene=True, is_available=False, status="tba")
+        assert _whisparr_v3_unreleased_reason(m, 6) == "no release date"
+
+    def test_dated_scene(self) -> None:
+        assert _whisparr_v3_unreleased_reason(_make_movie(is_scene=True), 6) is None
+
     def test_future_release_date(self) -> None:
         m = _make_movie(release_date=_FUTURE_RELEASE)
         assert _whisparr_v3_unreleased_reason(m, 6) == "not yet released"
@@ -219,6 +231,15 @@ class TestAdaptUpgrade:
         assert candidate.unreleased_reason is None
         assert candidate.search_payload["command"] == "MoviesSearch"
 
+    @pytest.mark.parametrize(("is_scene", "reason"), [(True, "no release date"), (False, None)])
+    def test_undated_item(self, is_scene: bool, reason: str | None) -> None:
+        lib = _make_library_movie(release_date=None, is_scene=is_scene)
+        assert adapt_upgrade(lib, _make_instance()).unreleased_reason == reason
+
+    def test_future_scene_with_a_file_is_still_eligible(self) -> None:
+        lib = _make_library_movie(release_date=_FUTURE_RELEASE, is_scene=True)
+        assert adapt_upgrade(lib, _make_instance()).unreleased_reason is None
+
 
 # ---------------------------------------------------------------------------
 # fetch_upgrade_pool
@@ -259,6 +280,29 @@ class TestDispatchSearch:
         candidate = adapt_missing(_make_movie(), _make_instance())
         await dispatch_search(mock_client, candidate)
         mock_client.search.assert_awaited_once_with(201)
+
+
+# ---------------------------------------------------------------------------
+# fetch_reconcile_sets
+# ---------------------------------------------------------------------------
+
+
+class TestFetchReconcileSets:
+    @pytest.mark.asyncio()
+    async def test_yearless_item_is_left_out_of_missing_only(self) -> None:
+        client = AsyncMock(spec=WhisparrV3Client)
+        client.get_library.return_value = [
+            _make_library_movie(movie_id=1, has_file=False, cutoff_met=False),
+            _make_library_movie(movie_id=2, has_file=False, cutoff_met=False, year=0),
+            _make_library_movie(movie_id=3, cutoff_met=False, year=0),
+            _make_library_movie(movie_id=4, year=0),
+        ]
+
+        sets = await fetch_reconcile_sets(client, _make_instance())
+
+        assert sets.missing == {("whisparr_v3_movie", 1)}
+        assert sets.cutoff == {("whisparr_v3_movie", 3)}
+        assert sets.upgrade == {("whisparr_v3_movie", 4)}
 
 
 # ---------------------------------------------------------------------------
@@ -336,6 +380,25 @@ class TestFetchInstanceSnapshot:
         client = AsyncMock(spec=WhisparrV3Client)
         client.get_library.return_value = [
             _make_library_movie(has_file=False, cutoff_met=False, release_date=None),
+        ]
+
+        snap = await fetch_instance_snapshot(client, _make_instance())
+
+        assert snap.monitored_total == 1
+        assert snap.unreleased_count == 0
+
+    @pytest.mark.asyncio()
+    async def test_yearless_item_counts_only_with_a_file(self) -> None:
+        client = AsyncMock(spec=WhisparrV3Client)
+        client.get_library.return_value = [
+            _make_library_movie(
+                movie_id=1,
+                year=0,
+                has_file=False,
+                cutoff_met=False,
+                release_date=_FUTURE_RELEASE,
+            ),
+            _make_library_movie(movie_id=2, year=0, has_file=True, cutoff_met=False),
         ]
 
         snap = await fetch_instance_snapshot(client, _make_instance())

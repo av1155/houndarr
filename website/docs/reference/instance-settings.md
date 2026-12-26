@@ -97,7 +97,8 @@ Hours to wait after an item's release date before searching.
   skip.
 - Items with a release date in the future log as `not yet released`
   regardless of this setting. An item with no release date counts as
-  released.
+  released, except a Whisparr v3 scene, which logs as
+  `no release date`.
 
 ### Hot Retry Window (hours)
 

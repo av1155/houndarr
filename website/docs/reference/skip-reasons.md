@@ -20,13 +20,14 @@ scheduling behavior, not errors.
 | `on cooldown (Nd)`                    | per-item    | Missing item was searched less than `Cooldown (days)` ago.                                           |
 | `on cutoff cooldown (Nd)`             | per-item    | Cutoff item was searched less than `Cutoff Cooldown` ago.                                            |
 | `on upgrade cooldown (Nd)`            | per-item    | Upgrade item was searched less than `Upgrade Cooldown (days)` ago. Default 90 days.                  |
-| `not yet released`                    | per-item    | The release date is in the future. An item with no release date counts as released.                  |
+| `not yet released`                    | per-item    | The release date is in the future. An item with no release date counts as released, except a Whisparr v3 scene. |
 | `radarr reports not available`        | per-item    | Radarr's own availability flag says the movie is not available yet.                                  |
 | `radarr status indicates unreleased`  | per-item    | Radarr's movie status is `tba` or `announced` and it is not flagged available.                       |
 | `whisparr v3 reports not available`   | per-item    | Whisparr v3's availability flag says the scene is not available yet.                                 |
 | `whisparr v3 status indicates unreleased` | per-item | Whisparr v3's status is `tba` or `announced` and it is not flagged available.                        |
 | `future title not yet available`      | per-item    | The Radarr or Whisparr v3 release year is still ahead, the status is not released, and it is not flagged available. |
 | `no series linked`                    | per-item    | Whisparr v2 returned an episode with no series attached, so it cannot be searched.                   |
+| `no release date`                     | per-item    | Whisparr v3 has no release date for the scene and can't search for it without one. Movies in Whisparr v3 don't need a date. |
 | `post-release grace (Nh)`             | per-item    | Release date passed but the grace window (default 6 hours) has not elapsed.                          |
 | `waiting on post-release grace (Nh)`  | per-item    | Season, artist, or author parent holding its early retry until a wanted item's grace window has certainly passed. |
 | `in hot retry window (Nh)`            | per-item    | Missing item is inside its hot retry window, but the retry interval has not elapsed.                 |
@@ -178,10 +179,10 @@ for the field reference and the per-app tag-source mapping.
 
 ## Log deduplication
 
-Nine reasons are deduplicated in the log: `on cooldown`, `on cutoff
+Ten reasons are deduplicated in the log: `on cooldown`, `on cutoff
 cooldown`, `on upgrade cooldown`, `in hot retry window`, `waiting on
-post-release grace`, `already in download queue`, and the three
-`tag filter` skip reasons. Each
+post-release grace`, `already in download queue`, `no release date`,
+and the three `tag filter` skip reasons. Each
 `(instance, item, pass, reason)` combination writes at most one
 `search_log` row every 24 hours on scheduled cycles, except that the
 three `tag filter` reasons share one entry and so suppress each other.

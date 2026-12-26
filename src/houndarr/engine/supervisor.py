@@ -881,7 +881,15 @@ class Supervisor:
         reconciling with the older mode would delete them (issue #1041).
         """
         async with self._run_locks.setdefault(instance_id, asyncio.Lock()):
-            instance = await get_instance(instance_id, master_key=self._master_key)
+            try:
+                instance = await get_instance(instance_id, master_key=self._master_key)
+            except Exception:
+                logger.exception(
+                    "Supervisor: could not read the settings of instance %d; "
+                    "its snapshot refresh is skipped",
+                    instance_id,
+                )
+                return
             if instance is not None:
                 await self._refresh_one_snapshot(instance)
 

@@ -10,6 +10,7 @@ searched again.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -161,3 +162,22 @@ async def test_an_instance_that_can_no_longer_be_searched_is_not_read(
     await refresh(change)
 
     assert not wanted.called
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_a_failed_settings_read_leaves_the_next_instance_its_refresh(
+    radarr_then_sonarr: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def fail_for_radarr(instance_id: int, *, master_key: bytes) -> Instance | None:
+        if instance_id != _SONARR_ID:
+            raise sqlite3.OperationalError("database is locked")
+        return await get_instance(instance_id, master_key=master_key)
+
+    monkeypatch.setattr("houndarr.engine.supervisor.get_instance", fail_for_radarr)
+    _serve_sonarr()
+
+    await Supervisor(master_key=MASTER_KEY)._refresh_all_snapshots_once()
+
+    assert (await _sonarr()).snapshot.snapshot_refreshed_at
+    assert "could not read the settings of instance 1" in caplog.text

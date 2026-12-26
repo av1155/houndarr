@@ -364,7 +364,9 @@ searched again right after it imports. A season, artist, or author
 search counts only when the upgrade pass searches that way too.
 
 Only the upgrade pass waits for this. A new episode of a finished
-season is searched as usual.
+season is searched as usual, unless the upgrade pass itself searched
+that season. A missing or cutoff pass that also searches by season,
+artist, or author then waits out its own cooldown first.
 
 - Default: `90`
 - Range: `7` to `3650`

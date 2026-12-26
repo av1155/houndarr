@@ -78,7 +78,7 @@ id and never wait on a parent.
 
 A `not yet released` row in these modes is handled differently. Sonarr,
 Whisparr v2, Lidarr and Readarr keep unreleased items out of their
-wanted lists, so one reaches Houndarr only while this host's clock
+missing lists, so one reaches Houndarr only while this host's clock
 trails the \*arr's, and it says nothing about the parent. When another
 item of that parent passed the same release check on the cycle, the row
 is dropped rather than logged against the parent, whether or not that

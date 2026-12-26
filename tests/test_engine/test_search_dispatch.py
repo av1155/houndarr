@@ -555,7 +555,7 @@ async def test_errored_dispatch_continues(
 
 
 # ---------------------------------------------------------------------------
-# Cutoff pass always uses item-level search mode
+# The missing pass's search mode does not reach the cutoff pass
 # ---------------------------------------------------------------------------
 
 
@@ -564,7 +564,7 @@ async def test_errored_dispatch_continues(
 async def test_sonarr_cutoff_uses_episode_search(
     seeded_instances: None,
 ) -> None:
-    """Cutoff pass always uses EpisodeSearch even in season_context mode."""
+    """Cutoff keeps EpisodeSearch when only the missing pass is in season_context."""
     respx.get(f"{SONARR_URL}/api/v3/wanted/missing").mock(
         return_value=httpx.Response(200, json=_EMPTY_PAGE),
     )
@@ -591,7 +591,7 @@ async def test_sonarr_cutoff_uses_episode_search(
 async def test_lidarr_cutoff_uses_album_search(
     seeded_instances: None,
 ) -> None:
-    """Cutoff pass always uses AlbumSearch even in artist_context mode."""
+    """Cutoff keeps AlbumSearch when only the missing pass is in artist_context."""
     respx.get(f"{LIDARR_URL}/api/v1/wanted/missing").mock(
         return_value=httpx.Response(200, json=_EMPTY_PAGE),
     )
@@ -618,7 +618,7 @@ async def test_lidarr_cutoff_uses_album_search(
 async def test_readarr_cutoff_uses_book_search(
     seeded_instances: None,
 ) -> None:
-    """Cutoff pass always uses BookSearch even in author_context mode."""
+    """Cutoff keeps BookSearch when only the missing pass is in author_context."""
     respx.get(f"{READARR_URL}/api/v1/wanted/missing").mock(
         return_value=httpx.Response(200, json=_EMPTY_PAGE),
     )

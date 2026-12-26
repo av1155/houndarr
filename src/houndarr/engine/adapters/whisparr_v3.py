@@ -20,7 +20,7 @@ from houndarr.clients.whisparr_v3 import (
     WhisparrV3Client,
 )
 from houndarr.engine.adapters._common import (
-    build_missing_candidate,
+    build_wanted_candidate,
     fetch_movie_upgrade_pool,
 )
 from houndarr.engine.candidates import (
@@ -92,7 +92,7 @@ def adapt_missing(item: MissingWhisparrV3Movie, instance: Instance) -> SearchCan
     Returns:
         A fully populated :class:`SearchCandidate`.
     """
-    return build_missing_candidate(
+    return build_wanted_candidate(
         item_type="whisparr_v3_movie",
         item_id=item.movie_id,
         label=_movie_label(item),

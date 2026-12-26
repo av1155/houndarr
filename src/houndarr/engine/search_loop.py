@@ -601,10 +601,10 @@ class _ReleaseGateSkips:
     record was already released, which is what arms the parent's
     release-timing retry once the window elapses, and the bound in
     :func:`_is_group_grace_unresolved` keeps that from repeating.  A
-    ``not yet released`` row carries no such proof: in a context mode
-    it only appears while this host's clock trails the *arr's, since
-    the apps that have those modes keep unreleased records out of
-    ``wanted/missing``.
+    ``not yet released`` row carries no such proof: on the missing pass
+    in a context mode it only appears while this host's clock trails
+    the *arr's, since the apps that have those modes keep unreleased
+    records out of ``wanted/missing``.
 
     One row is held per blocked record rather than per parent, which is
     what the gate wrote before it deferred: several records of one

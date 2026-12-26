@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Sonarr, Lidarr and Readarr have a `Cutoff Search Mode` that can send one season, artist or author search instead of one per item; it is off by default. (#1002)
+- Schema v24 adds the three cutoff search mode columns at their per-item defaults, so existing instances search as before; 1.14.0 runs on a v24 database. (#1002)
+
 ### Changed
 
 - The missing pass logs its own `starting missing pass (batch_size=N)` and `missing pass complete: N searched` lines, and `starting search cycle` no longer carries the batch size. (#993)

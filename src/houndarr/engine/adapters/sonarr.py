@@ -15,12 +15,11 @@ import httpx
 from pydantic import ValidationError
 
 from houndarr.clients._wire_models import ArrSeries
-from houndarr.clients.base import InstanceSnapshot, ReconcileSets, WantedWalks
+from houndarr.clients.base import InstanceSnapshot, ReconcileSets, WantedWalk, WantedWalks
 from houndarr.clients.sonarr import LibraryEpisode, MissingEpisode, SonarrClient
 from houndarr.engine.adapters._common import (
     ContextOverride,
-    build_cutoff_candidate,
-    build_missing_candidate,
+    build_wanted_candidate,
     compute_default_snapshot,
     walk_wanted,
 )
@@ -108,31 +107,15 @@ def _sonarr_unreleased_reason(air_date_utc: str | None, grace_hrs: int) -> str |
 # ---------------------------------------------------------------------------
 
 
-def adapt_missing(item: MissingEpisode, instance: Instance) -> SearchCandidate:
-    """Convert a Sonarr missing episode into a :class:`SearchCandidate`.
+def _wanted_candidate(
+    item: MissingEpisode, instance: Instance, mode: SonarrSearchMode
+) -> SearchCandidate:
+    """Build the candidate for a wanted episode under the pass's search *mode*.
 
-    Replicates the branching logic from ``search_loop.py`` for episode-mode
-    versus season-context mode, including synthetic season ID generation,
-    label selection, and unreleased-delay checking.
-
-    Args:
-        item: A missing episode returned by :meth:`SonarrClient.get_missing`.
-        instance: The configured Sonarr instance (provides search-mode and
-            unreleased-delay settings).
-
-    Returns:
-        A fully populated :class:`SearchCandidate`.
+    Specials and episodes with no series stay per episode in either mode.
     """
-    unreleased_reason = _sonarr_unreleased_reason(
-        item.air_date_utc, instance.missing.post_release_grace_hrs
-    )
-
     context: ContextOverride | None = None
-    if (
-        instance.missing.sonarr_search_mode != SonarrSearchMode.episode
-        and item.series_id is not None
-        and item.season > 0
-    ):
+    if mode != SonarrSearchMode.episode and item.series_id is not None and item.season > 0:
         context = ContextOverride(
             item_id=_season_item_id(item.series_id, item.season),
             label=_season_context_label(item),
@@ -144,35 +127,7 @@ def adapt_missing(item: MissingEpisode, instance: Instance) -> SearchCandidate:
             },
         )
 
-    return build_missing_candidate(
-        item_type="episode",
-        item_id=item.episode_id,
-        label=_episode_label(item),
-        unreleased_reason=unreleased_reason,
-        search_payload={
-            "command": "EpisodeSearch",
-            "episode_id": item.episode_id,
-        },
-        context=context,
-        tags=item.tags,
-    )
-
-
-def adapt_cutoff(item: MissingEpisode, instance: Instance) -> SearchCandidate:
-    """Convert a Sonarr cutoff-unmet episode into a :class:`SearchCandidate`.
-
-    The cutoff pass always uses episode-mode regardless of
-    ``instance.missing.sonarr_search_mode``, matching the current behavior in
-    ``search_loop.py``.
-
-    Args:
-        item: A cutoff-unmet episode from :meth:`SonarrClient.get_cutoff_unmet`.
-        instance: The configured Sonarr instance.
-
-    Returns:
-        A fully populated :class:`SearchCandidate`.
-    """
-    return build_cutoff_candidate(
+    return build_wanted_candidate(
         item_type="episode",
         item_id=item.episode_id,
         label=_episode_label(item),
@@ -183,8 +138,37 @@ def adapt_cutoff(item: MissingEpisode, instance: Instance) -> SearchCandidate:
             "command": "EpisodeSearch",
             "episode_id": item.episode_id,
         },
+        context=context,
         tags=item.tags,
     )
+
+
+def adapt_missing(item: MissingEpisode, instance: Instance) -> SearchCandidate:
+    """Convert a Sonarr missing episode into a :class:`SearchCandidate`.
+
+    Args:
+        item: A missing episode returned by :meth:`SonarrClient.get_missing`.
+        instance: The configured Sonarr instance (provides search-mode and
+            unreleased-delay settings).
+
+    Returns:
+        A fully populated :class:`SearchCandidate`.
+    """
+    return _wanted_candidate(item, instance, instance.missing.sonarr_search_mode)
+
+
+def adapt_cutoff(item: MissingEpisode, instance: Instance) -> SearchCandidate:
+    """Convert a Sonarr cutoff-unmet episode into a :class:`SearchCandidate`.
+
+    Args:
+        item: A cutoff-unmet episode from :meth:`SonarrClient.get_cutoff_unmet`.
+        instance: The configured Sonarr instance.  The cutoff pass reads its
+            own ``cutoff_sonarr_search_mode``, whatever the missing pass uses.
+
+    Returns:
+        A fully populated :class:`SearchCandidate`.
+    """
+    return _wanted_candidate(item, instance, instance.cutoff.cutoff_sonarr_search_mode)
 
 
 def _library_episode_label(item: LibraryEpisode) -> str:
@@ -403,7 +387,7 @@ def _season_synth_pairs(items: list[MissingEpisode]) -> frozenset[tuple[str, int
     Collapses the leaf wanted list to the set of ``(series_id,
     season)`` parents, then renders each parent through
     :func:`_season_item_id` so the synthetic negative ids match what
-    :func:`adapt_missing` stamps onto cooldowns in season-context
+    :func:`_wanted_candidate` stamps onto cooldowns in season-context
     mode.  Items without ``series_id`` are skipped; they could not
     have produced a season-context cooldown in the first place.
     """
@@ -414,6 +398,23 @@ def _season_synth_pairs(items: list[MissingEpisode]) -> frozenset[tuple[str, int
     return frozenset(("episode", _season_item_id(sid, sn)) for sid, sn in parents)
 
 
+def _wanted_pairs(
+    walk: WantedWalk[MissingEpisode], mode: SonarrSearchMode
+) -> frozenset[tuple[str, int]] | None:
+    """Return every id a pass searching in *mode* may have put on cooldown.
+
+    ``None`` when the list was not read in full, which keeps the pass's
+    cooldowns.  Episode ids stay in under season context, for specials
+    and for rows written before the mode changed.
+    """
+    if not walk.complete:
+        return None
+    pairs = _episode_leaf_pairs(walk.items)
+    if mode != SonarrSearchMode.episode:
+        pairs |= _season_synth_pairs(walk.items)
+    return pairs
+
+
 async def fetch_reconcile_sets(
     client: SonarrClient,
     instance: Instance,
@@ -422,29 +423,22 @@ async def fetch_reconcile_sets(
 ) -> ReconcileSets:
     """Return the authoritative wanted / upgrade-pool sets for Sonarr.
 
-    Always unions leaf episode ids into the missing / cutoff sets.
-    When the instance runs in ``season_context`` missing-pass mode, the
-    missing set ALSO carries synthetic negative season ids derived
-    from the same wanted list so cooldown rows stamped under the
-    season-context path keep matching.  Cutoff is always dispatched
-    per-episode, so cutoff cooldown rows never carry synthetic ids;
-    the cutoff reconcile set stays leaf-only.  The upgrade set walks
-    the FULL monitored library via :func:`_fetch_all_upgrade_episodes`
-    rather than the cycle-rotation window, otherwise reconcile would
-    treat every upgrade cooldown outside the current 5-series slice as
-    an orphan and truncate ``upgrade_cooldown_days`` to one rotation.
-    When ``upgrade_enabled`` is false the upgrade set is an empty
-    frozenset so no library traffic is paid; no upgrade cooldowns can
-    exist in that state anyway.
+    The missing and cutoff sets always carry leaf episode ids.  A pass
+    that runs in ``season_context`` mode ALSO carries synthetic negative
+    season ids derived from its own wanted list, so cooldown rows
+    stamped under the season-context path keep matching.  The upgrade
+    set walks the FULL monitored library via
+    :func:`_fetch_all_upgrade_episodes` rather than the cycle-rotation
+    window, otherwise reconcile would treat every upgrade cooldown
+    outside the current 5-series slice as an orphan and truncate
+    ``upgrade_cooldown_days`` to one rotation.  When ``upgrade_enabled``
+    is false the upgrade set is an empty frozenset so no library traffic
+    is paid; no upgrade cooldowns can exist in that state anyway.
     """
     missing = await walk_wanted(walks, "missing", client.get_wanted_page)
     cutoff = await walk_wanted(walks, "cutoff", client.get_wanted_page)
-    missing_set: frozenset[tuple[str, int]] | None = None
-    if missing.complete:
-        missing_set = _episode_leaf_pairs(missing.items)
-        if instance.missing.sonarr_search_mode != SonarrSearchMode.episode:
-            missing_set = missing_set | _season_synth_pairs(missing.items)
-    cutoff_set = _episode_leaf_pairs(cutoff.items) if cutoff.complete else None
+    missing_set = _wanted_pairs(missing, instance.missing.sonarr_search_mode)
+    cutoff_set = _wanted_pairs(cutoff, instance.cutoff.cutoff_sonarr_search_mode)
     upgrade_set: frozenset[tuple[str, int]] | None = frozenset()
     if instance.upgrade.upgrade_enabled:
         episodes, complete = await _fetch_all_upgrade_episodes(client, instance)

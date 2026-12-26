@@ -121,11 +121,11 @@ wheels = [
 
 [[package]]
 name = "async-lru"
-version = "2.4.0"
+version = "2.5.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/8f/43/9d22679e8dd0ed965182cca990d32c68b150730cce8046ad61b3179b5b7a/async_lru-2.4.0.tar.gz", hash = "sha256:b0b0077d9b7596615b3c12d0aad4f6aeccaaa0ac75ceae472608ede89e764c08", size = 22927, upload-time = "2026-10-12T18:12:54.276Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b1/bb/f6f3612f57dc7e1410b110549bcea1c6a2c20bd0e1eb52348ee0cc40e0b0/async_lru-2.5.0.tar.gz", hash = "sha256:5b56919feb734a54b9d7bd1b574628030e0ff3115b168d77b5a53580e486f45a", size = 24835, upload-time = "2026-12-10T04:01:10.463Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/0b/6a817103fb78faca4970c686a61065047da7226aba0d7cae6d4299b20c59/async_lru-2.4.0-py3-none-any.whl", hash = "sha256:1b46a96419ef91fe11431d58db98d792c9b4250001427191a40faf1031934212", size = 10045, upload-time = "2026-10-12T18:12:53.091Z" },
+    { url = "https://files.pythonhosted.org/packages/75/13/077186b4ffdd4a2ef414a25b1e1a6cfd1a6ca850b419eb0ea3baae943ecf/async_lru-2.5.0-py3-none-any.whl", hash = "sha256:2d14abccef499234ac89b36c2ef6e330c55ea0b923137c3d8181dd354116a9dc", size = 10188, upload-time = "2026-12-10T04:01:09.377Z" },
 ]
 
 [[package]]
@@ -552,7 +552,7 @@ e2e = [
 requires-dist = [
     { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "aiosqlitepool", specifier = "==1.0.0" },
-    { name = "async-lru", specifier = "==2.4.0" },
+    { name = "async-lru", specifier = "==2.5.0" },
     { name = "bcrypt", specifier = ">=5.0.0" },
     { name = "click", specifier = ">=8.3.2" },
     { name = "cryptography", specifier = ">=50.0.0" },

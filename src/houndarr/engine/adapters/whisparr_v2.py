@@ -29,8 +29,7 @@ from houndarr.clients.whisparr_v2 import (
 )
 from houndarr.engine.adapters._common import (
     ContextOverride,
-    build_cutoff_candidate,
-    build_missing_candidate,
+    build_wanted_candidate,
     compute_default_snapshot,
     walk_wanted,
 )
@@ -136,7 +135,7 @@ def adapt_missing(item: MissingWhisparrV2Episode, instance: Instance) -> SearchC
             },
         )
 
-    return build_missing_candidate(
+    return build_wanted_candidate(
         item_type="whisparr_v2_episode",
         item_id=item.episode_id,
         label=_episode_label(item),
@@ -170,7 +169,7 @@ def adapt_cutoff(item: MissingWhisparrV2Episode, instance: Instance) -> SearchCa
     if item.series_id is None and unreleased_reason is None:
         unreleased_reason = "no series linked"
 
-    return build_cutoff_candidate(
+    return build_wanted_candidate(
         item_type="whisparr_v2_episode",
         item_id=item.episode_id,
         label=_episode_label(item),

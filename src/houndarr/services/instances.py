@@ -20,6 +20,9 @@ from houndarr.config import (
     DEFAULT_CUTOFF_BATCH_SIZE,
     DEFAULT_CUTOFF_COOLDOWN_DAYS,
     DEFAULT_CUTOFF_HOURLY_CAP,
+    DEFAULT_CUTOFF_LIDARR_SEARCH_MODE,
+    DEFAULT_CUTOFF_READARR_SEARCH_MODE,
+    DEFAULT_CUTOFF_SONARR_SEARCH_MODE,
     DEFAULT_HOURLY_CAP,
     DEFAULT_LIDARR_SEARCH_MODE,
     DEFAULT_MISSING_HOT_RETRY_INTERVAL_HOURS,
@@ -55,28 +58,28 @@ class InstanceType(StrEnum):
 
 
 class SonarrSearchMode(StrEnum):
-    """Supported Sonarr missing-search strategies."""
+    """Supported Sonarr search strategies."""
 
     episode = "episode"
     season_context = "season_context"
 
 
 class LidarrSearchMode(StrEnum):
-    """Supported Lidarr missing-search strategies."""
+    """Supported Lidarr search strategies."""
 
     album = "album"
     artist_context = "artist_context"
 
 
 class ReadarrSearchMode(StrEnum):
-    """Supported Readarr missing-search strategies."""
+    """Supported Readarr search strategies."""
 
     book = "book"
     author_context = "author_context"
 
 
 class WhisparrV2SearchMode(StrEnum):
-    """Supported Whisparr v2 missing-search strategies."""
+    """Supported Whisparr v2 search strategies."""
 
     episode = "episode"
     season_context = "season_context"
@@ -172,15 +175,25 @@ class CutoffPolicy:
     ``cutoff_enabled`` is the master switch; the three rate fields mirror
     :class:`MissingPolicy` at the cutoff cadence, which is typically much
     slower because cutoff-unmet is an optional polish pass, not the
-    primary workload.  Cutoff is single-mode per app (no
-    ``*_search_mode`` knobs) because the upstream *arr APIs expose a
-    single cutoff endpoint per app.
+    primary workload.  Sonarr, Lidarr and Readarr each have a
+    ``cutoff_*_search_mode`` knob that parallels the missing-pass one.
+    Whisparr v2 has none, so its cutoff pass always searches per
+    episode.
     """
 
     cutoff_enabled: bool = False
     cutoff_batch_size: int = DEFAULT_CUTOFF_BATCH_SIZE
     cutoff_cooldown_days: int = DEFAULT_CUTOFF_COOLDOWN_DAYS
     cutoff_hourly_cap: int = DEFAULT_CUTOFF_HOURLY_CAP
+    cutoff_sonarr_search_mode: SonarrSearchMode = SonarrSearchMode(
+        DEFAULT_CUTOFF_SONARR_SEARCH_MODE
+    )
+    cutoff_lidarr_search_mode: LidarrSearchMode = LidarrSearchMode(
+        DEFAULT_CUTOFF_LIDARR_SEARCH_MODE
+    )
+    cutoff_readarr_search_mode: ReadarrSearchMode = ReadarrSearchMode(
+        DEFAULT_CUTOFF_READARR_SEARCH_MODE
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -319,6 +332,10 @@ class TagFilterPolicy:
         """Return the labels *kind*'s pass skips: instance-wide first, then its own."""
         return tuple(dict.fromkeys(self.exclude + self.pass_exclude(kind)))
 
+    def applies_to(self, kind: SearchKind) -> bool:
+        """Return whether *kind*'s pass has any label to filter by."""
+        return bool(self.include or self.exclude_for(kind))
+
 
 @dataclass(frozen=True, slots=True)
 class Instance:
@@ -388,6 +405,15 @@ async def create_instance(
     cutoff_batch_size: int = DEFAULT_CUTOFF_BATCH_SIZE,
     cutoff_cooldown_days: int = DEFAULT_CUTOFF_COOLDOWN_DAYS,
     cutoff_hourly_cap: int = DEFAULT_CUTOFF_HOURLY_CAP,
+    cutoff_sonarr_search_mode: SonarrSearchMode = SonarrSearchMode(
+        DEFAULT_CUTOFF_SONARR_SEARCH_MODE
+    ),
+    cutoff_lidarr_search_mode: LidarrSearchMode = LidarrSearchMode(
+        DEFAULT_CUTOFF_LIDARR_SEARCH_MODE
+    ),
+    cutoff_readarr_search_mode: ReadarrSearchMode = ReadarrSearchMode(
+        DEFAULT_CUTOFF_READARR_SEARCH_MODE
+    ),
     sonarr_search_mode: SonarrSearchMode = SonarrSearchMode(DEFAULT_SONARR_SEARCH_MODE),
     lidarr_search_mode: LidarrSearchMode = LidarrSearchMode(DEFAULT_LIDARR_SEARCH_MODE),
     readarr_search_mode: ReadarrSearchMode = ReadarrSearchMode(DEFAULT_READARR_SEARCH_MODE),
@@ -446,6 +472,9 @@ async def create_instance(
         cutoff_batch_size: Number of cutoff-unmet items per run.
         cutoff_cooldown_days: Days to wait before re-searching cutoff-unmet items.
         cutoff_hourly_cap: Maximum cutoff searches allowed per hour.
+        cutoff_sonarr_search_mode: Sonarr cutoff-search strategy mode.
+        cutoff_lidarr_search_mode: Lidarr cutoff-search strategy mode.
+        cutoff_readarr_search_mode: Readarr cutoff-search strategy mode.
         sonarr_search_mode: Sonarr missing-search strategy mode.
         lidarr_search_mode: Lidarr missing-search strategy mode.
         readarr_search_mode: Readarr missing-search strategy mode.
@@ -500,6 +529,9 @@ async def create_instance(
         cutoff_batch_size=cutoff_batch_size,
         cutoff_cooldown_days=cutoff_cooldown_days,
         cutoff_hourly_cap=cutoff_hourly_cap,
+        cutoff_sonarr_search_mode=cutoff_sonarr_search_mode,
+        cutoff_lidarr_search_mode=cutoff_lidarr_search_mode,
+        cutoff_readarr_search_mode=cutoff_readarr_search_mode,
         sonarr_search_mode=sonarr_search_mode,
         lidarr_search_mode=lidarr_search_mode,
         readarr_search_mode=readarr_search_mode,

@@ -32,7 +32,7 @@ from houndarr.errors import (
     ClientError,
     ClientTransportError,
     EngineError,
-    describe_exception,
+    failure_reason,
     redact_url_credentials,
     redact_url_password,
 )
@@ -112,24 +112,6 @@ def _is_key_error(row: NewestLogRow | None) -> bool:
 def _reachable_again(instance: Instance) -> str:
     """Return the row that closes an open ``Could not reach`` error."""
     return f"{instance.core.name!r} ({redact_url_password(instance.core.url)}) is reachable again"
-
-
-def _read_failure_reason(exc: Exception) -> str:
-    """Return one line saying why an *arr read failed.
-
-    An ``httpx`` status error gives its status and path only.  A body
-    that did not parse says so in plain words: its own message (a JSON
-    parser position, or every field pydantic rejected) means nothing to
-    an operator, and the body itself may hold whatever a proxy put there.
-    """
-    if isinstance(exc, httpx.HTTPStatusError):
-        return f"HTTP {exc.response.status_code} from {exc.request.url.path}"
-    if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)):
-        return "answer was not JSON, such as a login page"
-    if isinstance(exc, ValidationError):
-        return "answer did not have the expected shape"
-    lines = describe_exception(exc).splitlines()
-    return next((line for line in lines if line.strip()), type(exc).__name__)
 
 
 def _name_lists(names: list[str]) -> str:
@@ -429,7 +411,7 @@ class Supervisor:
                 "Supervisor: %s failed for %r (%s); %s",
                 what,
                 instance.core.name,
-                _read_failure_reason(exc),
+                failure_reason(exc),
                 kept,
             )
         logger.debug("Supervisor: %s failed for %r", what, instance.core.name, exc_info=True)
@@ -616,6 +598,9 @@ class Supervisor:
                     "Supervisor: search cycle for %r failed: %s",
                     instance.core.name,
                     exc,
+                )
+                logger.debug(
+                    "Supervisor: search cycle for %r failed", instance.core.name, exc_info=True
                 )
                 await self._write_health_row(
                     instance,

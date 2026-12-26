@@ -38,10 +38,7 @@ _MOVIE_RECORD_MISSING = {
     "status": "released",
     "minimumAvailability": "released",
     "isAvailable": True,
-    "inCinemas": "2024-06-15T00:00:00Z",
-    "physicalRelease": None,
-    "releaseDate": None,
-    "digitalRelease": "2024-06-15",
+    "releaseDate": "2024-06-15T00:00:00Z",
     "hasFile": False,
     "monitored": True,
 }
@@ -53,10 +50,7 @@ _MOVIE_RECORD_WITH_FILE = {
     "status": "released",
     "minimumAvailability": "released",
     "isAvailable": True,
-    "inCinemas": "2023-01-10T00:00:00Z",
-    "physicalRelease": None,
-    "releaseDate": None,
-    "digitalRelease": "2023-01-10",
+    "releaseDate": "2023-01-10T00:00:00Z",
     "hasFile": True,
     "monitored": True,
     "movieFile": {"qualityCutoffNotMet": True},
@@ -106,9 +100,10 @@ async def test_ping_success(client: WhisparrV3Client) -> None:
 
 @pytest.mark.asyncio()
 @respx.mock
-async def test_ping_non_2xx_returns_none(client: WhisparrV3Client) -> None:
+async def test_ping_non_2xx_raises(client: WhisparrV3Client) -> None:
     respx.get(f"{BASE}/api/v3/system/status").mock(return_value=httpx.Response(401))
-    assert await client.ping() is None
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.ping()
 
 
 # ---------------------------------------------------------------------------
@@ -127,7 +122,7 @@ async def test_get_missing_filters_monitored_no_file(client: WhisparrV3Client) -
     assert movie.movie_id == 101
     assert movie.title == "Scene One"
     assert movie.year == 2024
-    assert movie.digital_release == "2024-06-15"
+    assert movie.release_date == "2024-06-15T00:00:00Z"
 
 
 @pytest.mark.asyncio()
@@ -147,7 +142,7 @@ async def test_get_missing_pagination(client: WhisparrV3Client) -> None:
             **_MOVIE_RECORD_MISSING,
             "id": i,
             "title": f"Movie {i}",
-            "inCinemas": f"2024-0{i}-01T00:00:00Z",
+            "releaseDate": f"2024-0{i}-01T00:00:00Z",
         }
         for i in range(1, 6)
     ]
@@ -163,6 +158,31 @@ async def test_get_missing_pagination(client: WhisparrV3Client) -> None:
     page3 = await client.get_missing(page=3, page_size=2)
     assert len(page3) == 1
     assert page3[0].movie_id == 5
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("kind", ["missing", "cutoff"])
+@respx.mock
+async def test_wanted_lists_are_oldest_release_first(client: WhisparrV3Client, kind: str) -> None:
+    """Undated items come first, and equal dates keep ID order across the page boundary."""
+    record = _MOVIE_RECORD_MISSING if kind == "missing" else _MOVIE_RECORD_WITH_FILE
+    undated = {name: value for name, value in record.items() if name != "releaseDate"}
+    movies = [
+        {**record, "id": 7, "releaseDate": "2024-03-01T00:00:00Z"},
+        {**record, "id": 6, "releaseDate": None},
+        {**record, "id": 5, "releaseDate": "2022-11-20T00:00:00Z"},
+        {**record, "id": 4, "releaseDate": "2024-03-01T00:00:00Z"},
+        {**record, "id": 3, "releaseDate": "2023-08-05T00:00:00Z"},
+        {**undated, "id": 2},
+    ]
+    respx.get(f"{BASE}/api/v3/movie").mock(return_value=httpx.Response(200, json=movies))
+    fetch = client.get_missing if kind == "missing" else client.get_cutoff_unmet
+
+    page1 = await fetch(page=1, page_size=5)
+    page2 = await fetch(page=2, page_size=5)
+
+    assert [m.movie_id for m in page1] == [2, 6, 5, 3, 4]
+    assert [m.movie_id for m in page2] == [7]
 
 
 @pytest.mark.asyncio()
@@ -251,6 +271,22 @@ async def test_get_library_returns_all(client: WhisparrV3Client) -> None:
     assert cutoff_met_movie.cutoff_met is True
     cutoff_unmet_movie = next(m for m in results if m.movie_id == 102)
     assert cutoff_unmet_movie.cutoff_met is False
+    assert cutoff_unmet_movie.release_date == "2023-01-10T00:00:00Z"
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("movie_file", [None, {}])
+@respx.mock
+async def test_unreported_cutoff_counts_as_not_met(
+    client: WhisparrV3Client, movie_file: dict[str, object] | None
+) -> None:
+    """The cutoff list, its total and the library agree on a file with no cutoff state."""
+    movie = {**_MOVIE_RECORD_WITH_FILE, "movieFile": movie_file}
+    respx.get(f"{BASE}/api/v3/movie").mock(return_value=httpx.Response(200, json=[movie]))
+
+    assert [m.movie_id for m in await client.get_cutoff_unmet()] == [102]
+    assert await client.get_wanted_total("cutoff") == 1
+    assert [m.cutoff_met for m in await client.get_library()] == [False]
 
 
 # ---------------------------------------------------------------------------

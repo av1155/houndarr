@@ -219,9 +219,24 @@
           Maximum successful cutoff searches per hour (<code>0</code> = unlimited).
         </p>
       </div>
+      <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
+        <div class="flex items-center justify-between gap-3">
+          <h3 class="text-sm font-semibold text-slate-200">Cutoff Search Mode</h3>
+          <span class="text-[0.6875rem] px-2 py-0.5 rounded-full bg-surface-3 text-slate-400 border border-border-default font-mono"
+            >Per-app setting</span
+          >
+        </div>
+        <p class="mt-1 text-sm text-slate-300">
+          Sonarr, Lidarr, and Readarr each offer an advanced search mode for the cutoff pass,
+          independent of the missing search mode. It searches the whole season, artist, or author,
+          missing items included. When the missing pass searches this way too, the two share its
+          cooldown. Whisparr v2 always searches per episode here; Radarr and Whisparr v3 always use
+          movie-level search.
+        </p>
+      </div>
     </div>
     <p class="mt-4 text-xs text-slate-400">
-      Cutoff has its own budget and cooldown so it does not compete with missing searches.
+      Cutoff has its own budget and cooldown length, separate from missing searches.
     </p>
   </section>
 

@@ -39,6 +39,9 @@ from houndarr.config import (
     DEFAULT_CUTOFF_BATCH_SIZE,
     DEFAULT_CUTOFF_COOLDOWN_DAYS,
     DEFAULT_CUTOFF_HOURLY_CAP,
+    DEFAULT_CUTOFF_LIDARR_SEARCH_MODE,
+    DEFAULT_CUTOFF_READARR_SEARCH_MODE,
+    DEFAULT_CUTOFF_SONARR_SEARCH_MODE,
     DEFAULT_HOURLY_CAP,
     DEFAULT_LIDARR_SEARCH_MODE,
     DEFAULT_MISSING_HOT_RETRY_INTERVAL_HOURS,
@@ -207,6 +210,9 @@ def _row_to_instance(row: aiosqlite.Row, master_key: bytes) -> Instance:
             cutoff_batch_size=row["cutoff_batch_size"],
             cutoff_cooldown_days=row["cutoff_cooldown_days"],
             cutoff_hourly_cap=row["cutoff_hourly_cap"],
+            cutoff_sonarr_search_mode=SonarrSearchMode(row["cutoff_sonarr_search_mode"]),
+            cutoff_lidarr_search_mode=LidarrSearchMode(row["cutoff_lidarr_search_mode"]),
+            cutoff_readarr_search_mode=ReadarrSearchMode(row["cutoff_readarr_search_mode"]),
         ),
         upgrade=UpgradePolicy(
             upgrade_enabled=bool(row["upgrade_enabled"]),
@@ -316,6 +322,15 @@ class InstanceInsert:
     cutoff_batch_size: int = DEFAULT_CUTOFF_BATCH_SIZE
     cutoff_cooldown_days: int = DEFAULT_CUTOFF_COOLDOWN_DAYS
     cutoff_hourly_cap: int = DEFAULT_CUTOFF_HOURLY_CAP
+    cutoff_sonarr_search_mode: SonarrSearchMode = SonarrSearchMode(
+        DEFAULT_CUTOFF_SONARR_SEARCH_MODE
+    )
+    cutoff_lidarr_search_mode: LidarrSearchMode = LidarrSearchMode(
+        DEFAULT_CUTOFF_LIDARR_SEARCH_MODE
+    )
+    cutoff_readarr_search_mode: ReadarrSearchMode = ReadarrSearchMode(
+        DEFAULT_CUTOFF_READARR_SEARCH_MODE
+    )
     sonarr_search_mode: SonarrSearchMode = SonarrSearchMode(DEFAULT_SONARR_SEARCH_MODE)
     lidarr_search_mode: LidarrSearchMode = LidarrSearchMode(DEFAULT_LIDARR_SEARCH_MODE)
     readarr_search_mode: ReadarrSearchMode = ReadarrSearchMode(DEFAULT_READARR_SEARCH_MODE)
@@ -385,6 +400,9 @@ class InstanceUpdate:
     cutoff_batch_size: int | None = None
     cutoff_cooldown_days: int | None = None
     cutoff_hourly_cap: int | None = None
+    cutoff_sonarr_search_mode: SonarrSearchMode | None = None
+    cutoff_lidarr_search_mode: LidarrSearchMode | None = None
+    cutoff_readarr_search_mode: ReadarrSearchMode | None = None
     sonarr_search_mode: SonarrSearchMode | None = None
     lidarr_search_mode: LidarrSearchMode | None = None
     readarr_search_mode: ReadarrSearchMode | None = None
@@ -424,6 +442,9 @@ _ENUM_UPDATE_FIELDS: frozenset[str] = frozenset(
         "lidarr_search_mode",
         "readarr_search_mode",
         "whisparr_v2_search_mode",
+        "cutoff_sonarr_search_mode",
+        "cutoff_lidarr_search_mode",
+        "cutoff_readarr_search_mode",
         "upgrade_sonarr_search_mode",
         "upgrade_lidarr_search_mode",
         "upgrade_readarr_search_mode",
@@ -495,6 +516,8 @@ async def insert_instance(payload: InstanceInsert, *, master_key: bytes) -> int:
                 hourly_cap, cooldown_days, post_release_grace_hrs,
                 missing_hot_retry_window_hrs, missing_hot_retry_interval_hrs, queue_limit,
                 cutoff_enabled, cutoff_batch_size, cutoff_cooldown_days, cutoff_hourly_cap,
+                cutoff_sonarr_search_mode, cutoff_lidarr_search_mode,
+                cutoff_readarr_search_mode,
                 sonarr_search_mode, lidarr_search_mode, readarr_search_mode,
                 whisparr_v2_search_mode,
                 upgrade_enabled, upgrade_batch_size, upgrade_cooldown_days,
@@ -507,7 +530,8 @@ async def insert_instance(payload: InstanceInsert, *, master_key: bytes) -> int:
                 tag_filter_cutoff_exclude, tag_filter_upgrade_exclude
             ) VALUES (
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?
             )
             """,
             (
@@ -529,6 +553,9 @@ async def insert_instance(payload: InstanceInsert, *, master_key: bytes) -> int:
                 payload.cutoff_batch_size,
                 payload.cutoff_cooldown_days,
                 payload.cutoff_hourly_cap,
+                payload.cutoff_sonarr_search_mode.value,
+                payload.cutoff_lidarr_search_mode.value,
+                payload.cutoff_readarr_search_mode.value,
                 payload.sonarr_search_mode.value,
                 payload.lidarr_search_mode.value,
                 payload.readarr_search_mode.value,

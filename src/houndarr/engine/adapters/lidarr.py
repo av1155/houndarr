@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import logging
 
-from houndarr.clients.base import InstanceSnapshot, ReconcileSets, WantedWalks
+from houndarr.clients.base import InstanceSnapshot, ReconcileSets, WantedWalk, WantedWalks
 from houndarr.clients.lidarr import LibraryAlbum, LidarrClient, MissingAlbum
 from houndarr.engine.adapters._common import (
     ContextOverride,
-    build_cutoff_candidate,
-    build_missing_candidate,
+    build_wanted_candidate,
     compute_default_snapshot,
     walk_wanted,
+    wanted_parents,
 )
 from houndarr.engine.candidates import (
     SearchCandidate,
@@ -69,22 +69,15 @@ def _lidarr_unreleased_reason(release_date: str | None, grace_hrs: int) -> str |
 # ---------------------------------------------------------------------------
 
 
-def adapt_missing(item: MissingAlbum, instance: Instance) -> SearchCandidate:
-    """Convert a Lidarr missing album into a :class:`SearchCandidate`.
+def _wanted_candidate(
+    item: MissingAlbum, instance: Instance, mode: LidarrSearchMode
+) -> SearchCandidate:
+    """Build the candidate for a wanted album under the pass's search *mode*.
 
-    Args:
-        item: A missing album returned by :meth:`LidarrClient.get_missing`.
-        instance: The configured Lidarr instance.
-
-    Returns:
-        A fully populated :class:`SearchCandidate`.
+    Albums with no artist stay per album in either mode.
     """
-    unreleased_reason = _lidarr_unreleased_reason(
-        item.release_date, instance.missing.post_release_grace_hrs
-    )
-
     context: ContextOverride | None = None
-    if instance.missing.lidarr_search_mode != LidarrSearchMode.album and item.artist_id > 0:
+    if mode != LidarrSearchMode.album and item.artist_id > 0:
         context = ContextOverride(
             item_id=_artist_item_id(item.artist_id),
             label=_artist_context_label(item),
@@ -95,33 +88,7 @@ def adapt_missing(item: MissingAlbum, instance: Instance) -> SearchCandidate:
             },
         )
 
-    return build_missing_candidate(
-        item_type="album",
-        item_id=item.album_id,
-        label=_album_label(item),
-        unreleased_reason=unreleased_reason,
-        search_payload={
-            "command": "AlbumSearch",
-            "album_id": item.album_id,
-        },
-        context=context,
-        tags=item.tags,
-    )
-
-
-def adapt_cutoff(item: MissingAlbum, instance: Instance) -> SearchCandidate:
-    """Convert a Lidarr cutoff-unmet album into a :class:`SearchCandidate`.
-
-    Cutoff always uses album-mode regardless of ``lidarr_search_mode``.
-
-    Args:
-        item: A cutoff-unmet album from :meth:`LidarrClient.get_cutoff_unmet`.
-        instance: The configured Lidarr instance.
-
-    Returns:
-        A fully populated :class:`SearchCandidate`.
-    """
-    return build_cutoff_candidate(
+    return build_wanted_candidate(
         item_type="album",
         item_id=item.album_id,
         label=_album_label(item),
@@ -132,8 +99,36 @@ def adapt_cutoff(item: MissingAlbum, instance: Instance) -> SearchCandidate:
             "command": "AlbumSearch",
             "album_id": item.album_id,
         },
+        context=context,
         tags=item.tags,
     )
+
+
+def adapt_missing(item: MissingAlbum, instance: Instance) -> SearchCandidate:
+    """Convert a Lidarr missing album into a :class:`SearchCandidate`.
+
+    Args:
+        item: A missing album returned by :meth:`LidarrClient.get_missing`.
+        instance: The configured Lidarr instance.
+
+    Returns:
+        A fully populated :class:`SearchCandidate`.
+    """
+    return _wanted_candidate(item, instance, instance.missing.lidarr_search_mode)
+
+
+def adapt_cutoff(item: MissingAlbum, instance: Instance) -> SearchCandidate:
+    """Convert a Lidarr cutoff-unmet album into a :class:`SearchCandidate`.
+
+    Args:
+        item: A cutoff-unmet album from :meth:`LidarrClient.get_cutoff_unmet`.
+        instance: The configured Lidarr instance.  The cutoff pass reads its
+            own ``cutoff_lidarr_search_mode``, whatever the missing pass uses.
+
+    Returns:
+        A fully populated :class:`SearchCandidate`.
+    """
+    return _wanted_candidate(item, instance, instance.cutoff.cutoff_lidarr_search_mode)
 
 
 def _library_album_label(item: LibraryAlbum) -> str:
@@ -282,12 +277,29 @@ def _artist_synth_pairs(items: list[MissingAlbum]) -> frozenset[tuple[str, int]]
 
     Collapses the leaf wanted list to the set of distinct artist ids,
     then renders each through :func:`_artist_item_id` so the negative
-    synthetic ids match what :func:`adapt_missing` stamps in
+    synthetic ids match what :func:`_wanted_candidate` stamps in
     artist-context mode.  Items with ``artist_id <= 0`` are skipped;
     those would not have produced a context-mode cooldown.
     """
     artists = {it.artist_id for it in items if it.artist_id and it.artist_id > 0}
     return frozenset(("album", _artist_item_id(aid)) for aid in artists)
+
+
+def _wanted_pairs(
+    walk: WantedWalk[MissingAlbum], mode: LidarrSearchMode
+) -> frozenset[tuple[str, int]] | None:
+    """Return every id a pass searching in *mode* may have put on cooldown.
+
+    ``None`` when the list was not read in full, which keeps the pass's
+    cooldowns.  Album ids stay in under artist context, for albums with
+    no artist and for rows written before the mode changed.
+    """
+    if not walk.complete:
+        return None
+    pairs = _album_leaf_pairs(walk.items)
+    if mode != LidarrSearchMode.album:
+        pairs |= _artist_synth_pairs(walk.items)
+    return pairs
 
 
 async def fetch_reconcile_sets(
@@ -298,23 +310,17 @@ async def fetch_reconcile_sets(
 ) -> ReconcileSets:
     """Return the authoritative wanted / upgrade-pool sets for Lidarr.
 
-    The missing set always carries leaf album ids.  When the instance
-    runs in ``artist_context`` missing-pass mode, synthetic negative
-    artist ids derived from the same wanted list are unioned in so
-    cooldown rows written under the context path keep matching.
-    Cutoff cooldowns are always leaf (album-level dispatch); no
-    context-mode promotion happens there.  When ``upgrade_enabled`` is
-    false the upgrade set short-circuits to empty so the library scan
-    is skipped.
+    The missing and cutoff sets always carry leaf album ids.  A pass
+    that runs in ``artist_context`` mode also carries synthetic negative
+    artist ids derived from its own wanted list, so cooldown rows
+    written under the context path keep matching.  When
+    ``upgrade_enabled`` is false the upgrade set short-circuits to empty
+    so the library scan is skipped.
     """
     missing = await walk_wanted(walks, "missing", client.get_wanted_page)
     cutoff = await walk_wanted(walks, "cutoff", client.get_wanted_page)
-    missing_set: frozenset[tuple[str, int]] | None = None
-    if missing.complete:
-        missing_set = _album_leaf_pairs(missing.items)
-        if instance.missing.lidarr_search_mode != LidarrSearchMode.album:
-            missing_set = missing_set | _artist_synth_pairs(missing.items)
-    cutoff_set = _album_leaf_pairs(cutoff.items) if cutoff.complete else None
+    missing_set = _wanted_pairs(missing, instance.missing.lidarr_search_mode)
+    cutoff_set = _wanted_pairs(cutoff, instance.cutoff.cutoff_lidarr_search_mode)
     upgrade_set: frozenset[tuple[str, int]] = frozenset()
     if instance.upgrade.upgrade_enabled:
         upgrade_candidates = [
@@ -322,7 +328,16 @@ async def fetch_reconcile_sets(
             for item in await _library_upgrade_pool(client, cutoff.items)
         ]
         upgrade_set = frozenset((str(c.item_type), c.item_id) for c in upgrade_candidates)
-    return ReconcileSets(missing=missing_set, cutoff=cutoff_set, upgrade=upgrade_set)
+    return ReconcileSets(
+        missing=missing_set,
+        cutoff=cutoff_set,
+        upgrade=upgrade_set,
+        wanted_parents=wanted_parents(
+            LidarrSearchMode.album,
+            (instance.missing.missing_enabled, instance.missing.lidarr_search_mode, missing_set),
+            (instance.cutoff.cutoff_enabled, instance.cutoff.cutoff_lidarr_search_mode, cutoff_set),
+        ),
+    )
 
 
 async def fetch_instance_snapshot(

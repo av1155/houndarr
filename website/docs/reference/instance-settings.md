@@ -125,7 +125,7 @@ Release date evaluation varies by app type:
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Radarr              | `digitalRelease` -> `physicalRelease` -> `releaseDate` -> `inCinemas`. Unavailable or pre-release titles may be skipped via `isAvailable` / `status`. |
 | Sonarr, Whisparr v2 | `airDateUtc` (Sonarr) or `releaseDate` (Whisparr v2)                                                                                                  |
-| Whisparr v3         | Same chain as Radarr: `digitalRelease` -> `physicalRelease` -> `releaseDate` -> `inCinemas`                                                           |
+| Whisparr v3         | `releaseDate`. Unavailable or pre-release titles may be skipped via `isAvailable` / `status`.                                                         |
 | Lidarr              | Album `releaseDate`                                                                                                                                   |
 | Readarr             | Book `releaseDate`                                                                                                                                    |
 
@@ -219,6 +219,12 @@ Item-to-tag mapping by app:
 | Lidarr | The artist row that owns the album |
 | Readarr | The author row that owns the book |
 
+Readarr's library names each book's author by id only, so on the upgrade
+pass the tags come from its author list. If that list can't be read, an
+upgrade pass with labels to apply waits for the next cycle. On any pass
+with labels, a book whose author can't be looked up is skipped with
+`tag filter (tags unknown)`.
+
 For the skip-row format see
 [Skip Reasons](/docs/reference/skip-reasons#tag-filter).
 
@@ -239,13 +245,15 @@ gaps, tag the series in Sonarr and add that tag to both `Cutoff Tag
 Exclude` and `Upgrade Tag Exclude`.
 
 These fields hold back Houndarr's searches only. The *arr's RSS sync
-still grabs upgrades, and so can a missing-pass search in
-Season-context, Artist-context, or Author-context mode: its
+still grabs upgrades, and so can a missing-pass or cutoff-pass search
+in Season-context, Artist-context, or Author-context mode: its
 `SeasonSearch`, `ArtistSearch`, or `AuthorSearch` covers every
 monitored episode, album, or book in that season, artist, or author,
 including ones that already have files, and the *arr takes any upgrade
-its quality profile allows. Leave the missing search mode on its
-default when tagged files must stay as they are.
+its quality profile allows. A cutoff-pass one also searches the missing
+items that `Missing Tag Exclude` holds back. Leave the missing and
+cutoff search modes on their defaults when tagged items must stay as
+they are.
 
 ## Search Order
 
@@ -288,12 +296,45 @@ Maximum successful cutoff searches per hour.
 
 Cutoff searches use separate cap and cooldown from missing
 searches, so the two passes do not draw from the same budget. The
-missing-pass release-aware retry does not apply to cutoff searches.
+exception is a cooldown on a season, artist, or author
+([Cutoff Search Mode](#cutoff-search-mode)). The missing-pass
+release-aware retry does not apply to cutoff searches.
 
 ### Cutoff Tag Exclude
 
 Skips tagged items on the cutoff pass only. See
 [Per-pass exclude](#per-pass-exclude).
+
+### Cutoff Search Mode
+
+Per-app strategy for cutoff-pass commands. Independent of the missing
+and upgrade search modes.
+
+- Sonarr: Episode (default) or Season-context
+- Lidarr: Album (default) or Artist-context
+- Readarr: Book (default) or Author-context
+- Whisparr v2: Always per episode (no mode selection)
+- Radarr, Whisparr v3: Always movie-level (no mode selection)
+
+The advanced mode sends at most one `SeasonSearch`, `ArtistSearch`, or
+`AuthorSearch` per pass for each season, artist, or author with an item
+below cutoff, and tracks the cooldown on that parent. When the missing
+pass also searches by season, artist, or author, the two passes share
+that cooldown: a search from one holds back the other, and a newly
+missing item under that parent can wait with it.
+
+Each of these searches covers every monitored item under the parent,
+missing ones included. One search can start several downloads, and it
+counts once against `Cutoff Cap`.
+
+The upgrade pass only takes items that already meet cutoff, so it never
+searches a season, artist, or author whose files are all below it. This
+mode does.
+
+- Lidarr can accept a discography release in this mode.
+- A Readarr author search can miss a release that a book search finds,
+  mostly for books with a subtitle. Houndarr does not follow it with a
+  book search.
 
 ## Library upgrade controls
 

@@ -356,7 +356,7 @@ def _setup_and_login(client: TestClient, prefix: str = _BASE) -> None:
 
 
 def _url(path: str) -> str:
-    """Return an absolute URL so httpx keeps a leading ``//`` in the path."""
+    """Return an absolute URL so the client keeps a leading ``//`` in the path."""
     return f"http://testserver{path}"
 
 

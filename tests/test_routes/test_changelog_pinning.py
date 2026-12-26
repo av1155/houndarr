@@ -146,6 +146,58 @@ _LINK_ATTRS = (
 )
 
 
+def _ref(number: int) -> str:
+    return (
+        f'<a href="https://github.com/av1155/houndarr/issues/{number}"{_LINK_ATTRS}>#{number}</a>'
+    )
+
+
+class TestRenderChangelogBulletIssueRefs:
+    """Pin which issue references link: each one in a group, none in code or a link."""
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            pytest.param("x. (#852)", f"x. ({_ref(852)})", id="single"),
+            pytest.param("(#918) (#956)", f"({_ref(918)}) ({_ref(956)})", id="adjacent"),
+            pytest.param("x. (#918, #956)", f"x. ({_ref(918)}, {_ref(956)})", id="group-of-two"),
+            pytest.param("(#1, #2, #3)", f"({_ref(1)}, {_ref(2)}, {_ref(3)})", id="group-of-three"),
+            pytest.param(
+                "**(#1, #2)**", f"<strong>({_ref(1)}, {_ref(2)})</strong>", id="group-in-bold"
+            ),
+            pytest.param(
+                "`a` (#1, #2) `b`",
+                f'<code class="text-brand-300">a</code> ({_ref(1)}, {_ref(2)}) '
+                '<code class="text-brand-300">b</code>',
+                id="group-between-code",
+            ),
+            pytest.param(
+                "`(#1)` `(#1, #2)`",
+                '<code class="text-brand-300">(#1)</code> '
+                '<code class="text-brand-300">(#1, #2)</code>',
+                id="in-code",
+            ),
+            pytest.param(
+                "[a (#1)](u) [b (#1, #2)](u)",
+                f'<a href="u"{_LINK_ATTRS}>a (#1)</a> <a href="u"{_LINK_ATTRS}>b (#1, #2)</a>',
+                id="in-link-text",
+            ),
+            pytest.param(
+                "[a](https://e.com/b(#1))",
+                f'<a href="https://e.com/b(#1)"{_LINK_ATTRS}>a</a>',
+                id="in-link-url",
+            ),
+            pytest.param(r"(\#1, #2)", "(#1, #2)", id="escaped-in-group"),
+            pytest.param("PKCS#7", "PKCS#7", id="hash-in-a-word"),
+            pytest.param("(see #1, #2)", "(see #1, #2)", id="other-text-in-parentheses"),
+            pytest.param("(#1, #2", "(#1, #2", id="unclosed-group"),
+            pytest.param("(#1 #2)", "(#1 #2)", id="group-without-comma"),
+        ],
+    )
+    def test_issue_refs_render(self, raw: str, expected: str) -> None:
+        assert str(_render_changelog_bullet(raw)) == expected
+
+
 class TestRenderChangelogBulletEscapes:
     """Pin Markdown backslash escapes: the character stays, the backslash goes."""
 

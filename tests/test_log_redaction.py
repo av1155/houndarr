@@ -105,11 +105,11 @@ def test_uvicorn_log_config_leaves_uvicorns_default_untouched() -> None:
     assert set(config["formatters"]) >= {"default", "access"}
 
 
-@pytest.mark.usefixtures("restore_logging")
-def test_dev_reload_child_logs_houndarr_debug(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Under ``--dev`` only uvicorn configures the reload child's logging, from cli()'s config."""
+@pytest.fixture()
+def uvicorn_kwargs(
+    restore_logging: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> dict[str, Any]:
+    """Stub the server and bootstrap under cli(); holds what cli() passed to ``uvicorn.run``."""
     captured: dict[str, Any] = {}
 
     def fake_run(app: str, **kwargs: Any) -> None:
@@ -121,10 +121,18 @@ def test_dev_reload_child_logs_houndarr_debug(
     monkeypatch.setattr(uvicorn, "run", fake_run)
     monkeypatch.setattr("houndarr.bootstrap.bootstrap_non_web", fake_bootstrap)
     monkeypatch.setattr(os, "environ", dict(os.environ))
+    return captured
+
+
+def test_dev_reload_child_logs_houndarr_debug(
+    uvicorn_kwargs: dict[str, Any], tmp_path: Path
+) -> None:
+    """Under ``--dev`` only uvicorn configures the reload child's logging, from cli()'s config."""
     args = ["--data-dir", str(tmp_path), "--dev", "--log-level", "debug"]
     result = CliRunner().invoke(cli, args)
     assert result.exit_code == 0, result.output
-    config = uvicorn.Config(**captured)
+    config = uvicorn.Config(**uvicorn_kwargs)
+    assert config.should_reload
     root = logging.getLogger()
     root.handlers.clear()
     root.setLevel(logging.WARNING)
@@ -136,6 +144,38 @@ def test_dev_reload_child_logs_houndarr_debug(
     assert root.handlers
     assert logging.getLogger("houndarr.engine.supervisor").isEnabledFor(logging.DEBUG)
     assert logging.getLogger("aiosqlite").getEffectiveLevel() == logging.INFO
+
+
+@pytest.mark.parametrize(
+    ("value", "warns"),
+    [
+        (None, False),
+        ("", False),
+        ("1", False),
+        (" 1 ", False),
+        ("2", True),
+        ("0", True),
+        ("two", True),
+    ],
+)
+def test_cli_runs_one_worker_whatever_web_concurrency_says(
+    value: str | None, warns: bool, uvicorn_kwargs: dict[str, Any], tmp_path: Path
+) -> None:
+    """uvicorn reads WEB_CONCURRENCY when cli() names no worker count (#991)."""
+    os.environ.pop("WEB_CONCURRENCY", None)
+    if value is not None:
+        os.environ["WEB_CONCURRENCY"] = value
+
+    result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert uvicorn_kwargs["workers"] == 1
+    assert uvicorn.Config(**uvicorn_kwargs).workers == 1
+    logged = [line for line in result.output.splitlines() if "WEB_CONCURRENCY" in line]
+    warning = (
+        f"WARNING:     WEB_CONCURRENCY={value} is ignored; Houndarr always runs a single worker"
+    )
+    assert logged == ([warning] if warns else [])
 
 
 @pytest.mark.usefixtures("restore_logging")

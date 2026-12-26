@@ -20,7 +20,6 @@ from houndarr.clients._wire_models import (
     SystemStatus,
 )
 from houndarr.errors import (
-    ClientError,
     ClientHTTPError,
     ClientRedirectError,
     ClientTransportError,
@@ -58,8 +57,9 @@ class ReconcileSets:
     album / book / scene searches, or the negative synthetic ids
     (e.g. ``-(series_id * 1000 + season_number)``) that context-mode
     adapters stamp when the search was dispatched at the parent
-    level.  A cooldown row is considered live iff its ``(item_type,
-    item_id)`` appears in the matching ``search_kind`` set.
+    level.  A cooldown row is live while its ``(item_type, item_id)``
+    appears in the matching ``search_kind`` set, or under the
+    ``wanted_parents`` rule below.
 
     The adapter populates both leaves AND synthetics in one pass:
     synthetics are derived from the leaf wanted list by grouping on
@@ -72,11 +72,19 @@ class ReconcileSets:
     not add up, a series that failed to load); the reconciler leaves
     that pass's rows alone rather than delete cooldowns for items it
     never saw.
+
+    ``wanted_parents`` holds the synthetic ids on the list of any
+    enabled wanted pass that searches by parent.  A parent can be on
+    both lists while its one row names only the pass that searched it
+    last, so a missing or cutoff row of a parent also lives while it
+    appears here.  ``None`` means one of those lists was not read in
+    full.
     """
 
     missing: frozenset[tuple[str, int]] | None
     cutoff: frozenset[tuple[str, int]] | None
     upgrade: frozenset[tuple[str, int]] | None
+    wanted_parents: frozenset[tuple[str, int]] | None = frozenset()
 
     @classmethod
     def empty(cls) -> ReconcileSets:
@@ -159,21 +167,6 @@ and the reconcile fetch, so each list is read once per refresh."""
 
 # Default timeouts (seconds): connect=5, read=30
 _DEFAULT_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
-
-# Exceptions :meth:`ArrClient.ping` collapses to ``None``.  The contract
-# is "never raise on a ping failure"; this tuple enumerates every known
-# failure mode (transport, malformed URL, JSON-parse, schema-mismatch,
-# and any ``ClientError`` raised by the response event_hook such as
-# ``ClientRedirectError`` when a 3xx ``Location`` targets a blocked
-# address range).  Callers that need a typed escalation wrap the
-# ``None`` return themselves.
-_PING_SAFE_ERRORS: tuple[type[BaseException], ...] = (
-    httpx.HTTPError,
-    httpx.InvalidURL,
-    ValueError,
-    ValidationError,
-    ClientError,
-)
 
 # HTTP status codes that carry a redirect target in the Location header.
 # The AsyncClient is configured with ``follow_redirects=False`` so httpx
@@ -362,8 +355,8 @@ class ArrClient(ABC):
 
     # Health check
 
-    async def ping(self) -> SystemStatus | None:
-        """Return the parsed system status if reachable, or ``None``.
+    async def ping(self) -> SystemStatus:
+        """Return the parsed system status.
 
         Uses the system/status endpoint at :attr:`_SYSTEM_STATUS_PATH`.
         Defaults to ``/api/v3/system/status`` (Radarr, Sonarr, Whisparr);
@@ -371,18 +364,21 @@ class ArrClient(ABC):
 
         The returned :class:`SystemStatus` exposes ``app_name``,
         ``instance_name``, and ``version``; all are optional because *arr
-        forks sometimes omit them.  Network failures and malformed payloads both collapse to
-        ``None`` so callers can treat unreachable and unparseable alike.
-        Callers that need a typed escalation of the unreachable state
-        (for example the supervisor's reconnect loop) wrap the ``None``
-        return in :class:`~houndarr.errors.ClientUnreachableError`
-        themselves; this method intentionally does not raise.
+        forks sometimes omit them.
+
+        Raises:
+            httpx.HTTPStatusError: The server returned a non-2xx status.
+            httpx.RequestError: The request failed before a full
+                response arrived.
+            httpx.InvalidURL: The request URL is too long.
+            ExceptionGroup: The port is outside 0 to 65535 and the event
+                loop is not uvloop.
+            ClientRedirectError: The response redirected to a blocked
+                address.
+            ValueError: The body was not JSON or did not match the
+                :class:`SystemStatus` schema.
         """
-        try:
-            result = await self._get(self._SYSTEM_STATUS_PATH)
-            return SystemStatus.model_validate(result)
-        except _PING_SAFE_ERRORS:
-            return None
+        return SystemStatus.model_validate(await self._get(self._SYSTEM_STATUS_PATH))
 
     # Queue status
 

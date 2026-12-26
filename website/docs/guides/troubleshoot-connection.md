@@ -54,6 +54,10 @@ Checks:
    runtime-provided aliases for the host and use the published
    port on the host side.
 7. Check that the URL does not have a trailing slash.
+8. When **Test Connection** names an HTTP status, the *arr or a proxy
+   in front of it answered with an error.
+   [I see errors in the logs](#i-see-errors-in-the-logs) explains the
+   usual ones.
 
 ## An instance is enabled but nothing is happening
 
@@ -88,17 +92,38 @@ Checks:
 `error` rows include a message field explaining what went wrong.
 Common causes:
 
-- HTTP 401 or 403: the API key is wrong, your *arr instance
-  rotated the key, or a reverse proxy in front of it wants its own
-  login. On an instance that only runs upgrade search this reads
-  `upgrade pool fetch failed: HTTP 401 from <path>`.
-- A redirect status such as HTTP 302: usually a reverse proxy
-  sending Houndarr to its login page.
+- HTTP 400, such as `missing list fetch failed: HTTP 400 from <path>`:
+  usually the **Allowed Hosts** setting in Sonarr, Radarr, Lidarr or
+  Whisparr. Once it is filled in, the app refuses a hostname that is
+  not on the list, even with a valid API key. Under
+  **Settings > General** in the app, add the hostname from the instance
+  URL, such as `sonarr` for `http://sonarr:8989`, then restart the app.
+  Behind a reverse proxy, add the hostname the proxy passes on instead.
+  Readarr has no such setting. An `http://` URL to an HTTPS port can
+  also give HTTP 400.
+- HTTP 401 or 403, such as
+  `missing list fetch failed: HTTP 401 from <path>`: the API key is
+  wrong, your *arr instance rotated the key, or a reverse proxy in
+  front of it wants its own login. The row starts with
+  `cutoff list` or `upgrade pool` when that is the list that failed.
+- HTTP 307: usually an instance URL without the *arr's own URL base,
+  such as `/sonarr`.
+- Any other redirect status, such as HTTP 302, or
+  `answer was not JSON, such as a login page`: usually a reverse proxy
+  sending Houndarr to its login page. A proxy that redirects `http://`
+  to `https://`, or an instance URL with a URL base the *arr does not
+  use, can give the same rows. With `HOUNDARR_LOG_LEVEL=debug` the
+  container log shows where the redirect went.
 - HTTP 404: the item was removed from the instance between the
   time Houndarr read the wanted list and the time it issued the
   search. Occasional 404s are harmless. A repeating
-  `upgrade pool fetch failed: HTTP 404 from <path>` points at a wrong
-  instance URL instead, such as one missing the *arr's own URL base.
+  `missing list fetch failed: HTTP 404 from <path>` points at a wrong
+  instance URL instead. HTTP 404 from **Test Connection** means a wrong
+  URL or a wrong **Type**, such as Radarr picked for a Lidarr.
+- HTTP 500 to 504, such as
+  `missing list fetch failed: HTTP 503 from <path>`: the *arr is still
+  starting, hit an error of its own, or is down behind a reverse proxy
+  that still answers. When the row repeats, check the *arr's own log.
 - `Could not reach <url>`: the instance is unreachable. See the
   first section above.
 - `API key cannot be decrypted with the current master key; enter it again under Settings > Instances > Edit`:

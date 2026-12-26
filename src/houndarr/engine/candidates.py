@@ -48,10 +48,12 @@ class SearchCandidate:
         tags: Tag IDs that apply to the candidate's parent entity.  For
             Radarr / Whisparr v3 these come from the movie itself; for
             Sonarr / Whisparr v2 from the embedded series; for Lidarr /
-            Readarr from the embedded artist / author.  Consumed by the
-            engine's per-cycle tag filter (issue #637); empty tuple when
-            the *arr did not return tags or the operator has not enabled
-            the filter on this instance.
+            Readarr from the artist / author.  Consumed by the engine's
+            per-cycle tag filter (issue #637); empty tuple when the *arr
+            did not return tags or the operator has not enabled the
+            filter on this instance.  ``None`` means the tags are
+            unknown: Readarr sent the book without its author and the
+            author list did not have it or could not be read.
         leaf_id: The wanted record's own episode, album, or book ID when
             ``item_id`` is a synthetic season/artist/author ID; ``None`` in
             item-level modes, where ``item_id`` already is that ID.  The
@@ -64,7 +66,7 @@ class SearchCandidate:
     unreleased_reason: str | None
     group_key: tuple[int, int] | None
     search_payload: dict[str, Any]
-    tags: tuple[int, ...] = ()
+    tags: tuple[int, ...] | None = ()
     leaf_id: int | None = None
 
 

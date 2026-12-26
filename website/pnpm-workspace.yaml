@@ -272,13 +272,14 @@ overrides:
   # 7.4.6 on the 7.x line. Transitive via @docusaurus/core >
   # webpack-dev-server; only active during `pnpm start`.
   webpack-dev-middleware: ">=7.4.6 <8"
-  # GHSA-rj75-hqrm-r3gf (CVE-2026-104844): postcss-selector-parser
-  # parses flat selectors in quadratic time, a CPU-exhaustion DoS,
-  # fixed in 6.1.5 and 7.1.6. Both lines resolve in the tree: the
-  # cssnano 6 plugins declare ^6.0.x and the newer postcss plugins
-  # declare ^7.0.0.
-  "postcss-selector-parser@6": ">=6.1.5 <7"
-  "postcss-selector-parser@7": ">=7.1.6 <8"
+  # GHSA-67xj-gfww-g738 (CVE-2026-144684): postcss-selector-parser
+  # parses crafted selectors in quadratic time, a CPU-exhaustion DoS,
+  # fixed in 6.1.6 and 7.1.8. Supersedes the earlier >=6.1.5 and >=7.1.6
+  # floors for GHSA-rj75-hqrm-r3gf (CVE-2026-104844, the same cost on
+  # flat selectors). Both lines resolve in the tree: the cssnano 6
+  # plugins declare ^6.0.x and the newer postcss plugins declare ^7.0.0.
+  "postcss-selector-parser@6": ">=6.1.6 <7"
+  "postcss-selector-parser@7": ">=7.1.8 <8"
   # tinypool <2.1.2 lets prototype pollution in worker or run() options
   # reach code execution: GHSA-5gmw-xhrv-c9v3 (CVE-2026-104848, fixed
   # in 2.1.1) and GHSA-85c8-ppgw-ccpr (CVE-2026-104849, fixed in
@@ -295,6 +296,59 @@ overrides:
   # source map's sourcesContent, revealing the input source code; fixed
   # in 5.51.3. Transitive via the Docusaurus webpack minifiers.
   terser: ">=5.51.3 <6"
+  # domutils <4.1.0 carries two high DoS advisories, GHSA-67qx-9g9r-35qr
+  # (CVE-2026-145164, memory exhaustion on nested feed items) and
+  # GHSA-42h4-gpjh-8xhf (CVE-2026-145165, excessive CPU use in
+  # removeSubsets()), plus four medium ones for deeply nested documents:
+  # GHSA-5pwf-qwq7-cwxj, GHSA-f3vc-4w2g-4762, GHSA-pvqx-4ghw-x6gp, and
+  # GHSA-qx47-vpjg-465w. No 2.x or 3.x release carries the fixes, so
+  # this lifts cheerio, cheerio-select, css-select, and htmlparser2 past
+  # the ranges they declare. 4.x is ESM-only, which Node 22.12 loads
+  # through require(), and needs the patch under patchedDependencies.
+  # Transitive via cheerio, svgo, and html-webpack-plugin >
+  # pretty-error; only used at build time.
+  domutils: ">=4.1.0 <5"
+  # css-what <8.1.0 overflows the call stack on deeply nested selectors
+  # (GHSA-2xp8-p559-r942, CVE-2026-141400, in parse();
+  # GHSA-9j36-46c5-8qff, CVE-2026-141399, in stringify()) and accepts
+  # raw CSS delimiters in names (GHSA-4x64-245j-54h4, CVE-2026-141401).
+  # No 6.x release carries the fixes, so this lifts css-select,
+  # cheerio-select, and svgo past the ^6 they declare; 8.1 is ESM-only
+  # too. Only used at build time.
+  css-what: ">=8.1.0 <9"
+  # GHSA-wp8c-jm64-5g84 (CVE-2026-133245): parse5 >=7.0.0 <8.1.1 throws
+  # an uncaught RangeError on two consecutive low surrogates, a DoS;
+  # fixed in 8.1.1. No 7.x release carries the fix, so this lifts
+  # cheerio and its two parse5 adapters past the ^7 they declare; 8.1 is
+  # ESM-only too. Transitive via cheerio and @docusaurus/mdx-loader >
+  # rehype-raw; only used at build time.
+  parse5: ">=8.1.1 <9"
+  # hast-util-raw 9.1 drives the parse5 7 tokenizer directly and crashes
+  # on raw HTML in Markdown under parse5 8; 9.2 is built for parse5 8.
+  hast-util-raw: ">=9.2.2 <10"
+  # GHSA-mc5p-3gj7-h877 (CVE-2026-144776): es-toolkit <1.53.1 compiles
+  # attacker-controlled options of its compat template() into executable
+  # source; fixed in 1.53.1. Transitive via @docusaurus/theme-mermaid >
+  # mermaid.
+  es-toolkit: ">=1.53.1 <2"
+  # GHSA-f27v-pv5m-c5g6 (CVE-2026-93750): http-cache-semantics <4.3.0
+  # ignores Vary wildcards, so one client can be served a response
+  # cached for another; fixed in 4.3.0. Transitive via @docusaurus/core
+  # > update-notifier > got; only used by the CLI's update check.
+  http-cache-semantics: ">=4.3.0 <5"
+  # GHSA-rfgr-cjwv-66j6 (CVE-2026-137201): semver parses a crafted
+  # version range in quadratic time, a DoS, fixed in 6.3.2 and 7.8.6.
+  # Both lines resolve in the tree: the @babel packages declare ^6.3.1
+  # and Docusaurus declares ^7.5.4.
+  "semver@6": ">=6.3.2 <7"
+  "semver@7": ">=7.8.6 <8"
+
+# domutils 4 stopped re-exporting domhandler's isTag, which css-select 4
+# and 5 and cheerio-select 2 still read from it, so the docs build fails
+# on the search index. Drop the patch once cheerio and pretty-error
+# resolve to releases built for domutils 4; svgo brings its own isTag.
+patchedDependencies:
+  domutils@4: patches/domutils@4.patch
 
 # pnpm 11 replaces `onlyBuiltDependencies` with an explicit allow-map.
 # Each entry permits the named package's install scripts to run;

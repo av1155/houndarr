@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Sonarr, Lidarr and Readarr have a `Cutoff Search Mode` that can send one season, artist or author search instead of one per item; it is off by default. (#1002)
+- Schema v24 adds the three cutoff search mode columns at their per-item defaults, so existing instances search as before; 1.14.0 runs on a v24 database. (#1002)
+
+### Changed
+
+- The missing pass logs its own `starting missing pass (batch_size=N)` and `missing pass complete: N searched` lines, and `starting search cycle` no longer carries the batch size. (#993)
+
+### Fixed
+
+- `WEB_CONCURRENCY` no longer starts extra workers that each search every instance; Houndarr runs one worker and logs a WARNING naming the variable. (#991)
+- An empty or non-numeric `WEB_CONCURRENCY` no longer stops Houndarr from starting. (#991)
+- A missing or cutoff list the \*arr refuses gives a one-line error row such as `missing list fetch failed: HTTP 401 from <path>`, without the request URL. (#992)
+- A login page answered in place of a missing, cutoff or upgrade list gives an error row ending in `answer was not JSON, such as a login page`. (#992)
+- A search the \*arr refuses reads `HTTP <code> from <path>` on the Logs page and in the container log instead of raw text over several lines. (#992)
+- The `upgrade pool fetch failed` and `upgrade pool fetch deferred` WARNINGs stay on one line and give a refusal as `HTTP <code> from <path>`. (#992)
+- The container log's `cycle complete: N searched` line ends the cycle and counts every pass; it came right after the missing pass with that pass's count alone, even on a cycle that then failed. (#993)
+- The `What's new` dialog links each issue in a grouped reference such as `(#918, #956)`, as the GitHub release notes do. (#994)
+- The `Factory reset` dialog keeps the cursor in its password or username field when that is selected as the dialog opens, instead of moving it to the `RESET` field. (#999)
+- The dashboard's `Cutoff` chip no longer gives the missing pass's cooldown as the cutoff one in its tooltip. (#1002)
+- On Readarr's upgrade pass, `Tag Filter · Include` no longer skips every book, and `Tag Filter · Exclude` and `Upgrade Tag Exclude` skip books by authors with an excluded tag. (#1026)
+- With tag labels set, a Readarr book whose author can't be looked up is skipped as `tag filter (tags unknown)` instead of counting as untagged, and the upgrade pass waits a cycle when `/api/v1/author` can't be read. (#1026)
+- On Whisparr v3, `Chronological` search order goes from the oldest release date to the newest; items were searched in the order Whisparr returned them. (#1027)
+- A connection test the \*arr refuses names the HTTP status, and when the \*arr's `Allowed Hosts` setting is the cause, the hostname to add to it. (#1028)
+- A connection test with a port that is not a number, or an API key with a character such as `é`, answers `Connection failed` instead of HTTP 500. (#1028)
+- The type mismatch message names `Whisparr v2` or `Whisparr v3` instead of `Whisparr_V2` or `Whisparr_V3`. (#1028)
+
 ---
 
 ## [1.14.0] - 2026-12-08

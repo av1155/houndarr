@@ -22,9 +22,9 @@
 
 {#- tip_icon: inline helper that emits a Lucide help-circle trigger for
     the tooltip controller (tooltip.js + .app-tooltip CSS).  The
-    instance-form has eight hand-authored per-type select labels outside
-    the forms.form_field / forms.select_field macros, so this keeps the
-    SVG body from repeating eight times.  For fields rendered via those
+    instance-form has hand-authored per-type select labels outside the
+    forms.form_field / forms.select_field macros, so this keeps the SVG
+    body from repeating in each one.  For fields rendered via those
     macros, pass tip_ref= directly instead. -#}
 {%- macro tip_icon(slug, aria_label) -%}
 <button type="button" class="tip-trigger" data-tip-ref="{{ slug }}" aria-label="Help: {{ aria_label }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></button>
@@ -128,7 +128,7 @@
 <template id="tip-cutoff_enabled">
   <p class="tip__eyebrow">Cutoff search</p>
   <p>Optional second pass that searches items below your quality cutoff. Keep it off until the missing backlog is stable; enabling both passes at once competes for indexer budget.</p>
-  <p class="tip__hint">Uses a separate batch, cap, and cooldown from the missing pass.</p>
+  <p class="tip__hint">Uses a separate batch, cap, and cooldown length from the missing pass.</p>
 </template>
 <template id="tip-cutoff_batch_size">
   <p class="tip__eyebrow">Cutoff batch · per cycle</p>
@@ -137,7 +137,7 @@
 </template>
 <template id="tip-cutoff_cooldown_days">
   <p class="tip__eyebrow">Cutoff cooldown</p>
-  <p>Minimum days before the same cutoff item can be searched again. Separate from the missing cooldown so the two passes do not draw from the same retry budget.</p>
+  <p>Minimum days before the same cutoff item can be searched again. Set separately from the missing cooldown.</p>
   <p class="tip__hint">Default 21 days.</p>
 </template>
 <template id="tip-cutoff_hourly_cap">
@@ -149,6 +149,21 @@
   <p class="tip__eyebrow">Cutoff tag exclude</p>
   <p>Skip items carrying any of these tags on the cutoff pass only, in addition to Tag Filter · Exclude. Comma-separated, case-insensitive labels.</p>
   <p class="tip__hint">Blank = only Tag Filter · Exclude applies. Unknown labels are logged once per cycle and ignored.</p>
+</template>
+<template id="tip-cutoff_sonarr_search_mode">
+  <p class="tip__eyebrow">Sonarr cutoff search mode</p>
+  <p>Strategy for cutoff-pass commands, independent of the missing mode. Episode fires one command per cutoff-unmet episode; season-context sends one SeasonSearch per season.</p>
+  <p class="tip__hint">A season search covers every monitored episode in the season, missing ones included. Cooldown is tracked at the season level.</p>
+</template>
+<template id="tip-cutoff_lidarr_search_mode">
+  <p class="tip__eyebrow">Lidarr cutoff search mode</p>
+  <p>Strategy for cutoff-pass commands, independent of the missing mode. Album fires one command per cutoff-unmet album; artist-context sends one ArtistSearch per artist.</p>
+  <p class="tip__hint">An artist search covers every monitored album by the artist, missing ones included. Cooldown is tracked at the artist level.</p>
+</template>
+<template id="tip-cutoff_readarr_search_mode">
+  <p class="tip__eyebrow">Readarr cutoff search mode</p>
+  <p>Strategy for cutoff-pass commands, independent of the missing mode. Book fires one command per cutoff-unmet book; author-context sends one AuthorSearch per author.</p>
+  <p class="tip__hint">An author search covers every monitored book by the author, missing ones included. Cooldown is tracked at the author level.</p>
 </template>
 <template id="tip-upgrade_enabled">
   <p class="tip__eyebrow">Upgrade search</p>
@@ -616,6 +631,46 @@
             tip_ref="tag_filter_cutoff_exclude",
         ) }}
         <p class="mt-1.5 text-xs text-slate-600">Comma-separated tag labels. Also skip these on the cutoff pass, on top of Tag Filter · Exclude. Blank = no extra exclusions.</p>
+      </div>
+      {# Per-app cutoff search mode selectors.  Whisparr v2's cutoff pass has no mode. #}
+      <div data-sonarr-only="true"
+           {% if instance.core.type.value != 'sonarr' %}style="display:none;"{% endif %}>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide" for="{{ form_id }}-cutoff-sonarr-mode">
+          Sonarr Cutoff Search Mode{{ tip_icon("cutoff_sonarr_search_mode", "Sonarr cutoff search mode") }}
+        </label>
+        <select id="{{ form_id }}-cutoff-sonarr-mode" name="cutoff_sonarr_search_mode"
+                data-default-value="{{ defaults.cutoff.cutoff_sonarr_search_mode.value }}"
+                class="{{ select_cls }}">
+          <option value="episode"        {% if instance.cutoff.cutoff_sonarr_search_mode.value == 'episode'        %}selected{% endif %}>Episode search (default)</option>
+          <option value="season_context" {% if instance.cutoff.cutoff_sonarr_search_mode.value == 'season_context' %}selected{% endif %}>Season-context search (advanced)</option>
+        </select>
+        <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: season search is not pack-only and may pull noisier results.</p>
+      </div>
+      <div data-lidarr-only="true"
+           {% if instance.core.type.value != 'lidarr' %}style="display:none;"{% endif %}>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide" for="{{ form_id }}-cutoff-lidarr-mode">
+          Lidarr Cutoff Search Mode{{ tip_icon("cutoff_lidarr_search_mode", "Lidarr cutoff search mode") }}
+        </label>
+        <select id="{{ form_id }}-cutoff-lidarr-mode" name="cutoff_lidarr_search_mode"
+                data-default-value="{{ defaults.cutoff.cutoff_lidarr_search_mode.value }}"
+                class="{{ select_cls }}">
+          <option value="album"          {% if instance.cutoff.cutoff_lidarr_search_mode.value == 'album'          %}selected{% endif %}>Album search (default)</option>
+          <option value="artist_context" {% if instance.cutoff.cutoff_lidarr_search_mode.value == 'artist_context' %}selected{% endif %}>Artist-context search (advanced)</option>
+        </select>
+        <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: artist search is broader and may pull noisier results.</p>
+      </div>
+      <div data-readarr-only="true"
+           {% if instance.core.type.value != 'readarr' %}style="display:none;"{% endif %}>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide" for="{{ form_id }}-cutoff-readarr-mode">
+          Readarr Cutoff Search Mode{{ tip_icon("cutoff_readarr_search_mode", "Readarr cutoff search mode") }}
+        </label>
+        <select id="{{ form_id }}-cutoff-readarr-mode" name="cutoff_readarr_search_mode"
+                data-default-value="{{ defaults.cutoff.cutoff_readarr_search_mode.value }}"
+                class="{{ select_cls }}">
+          <option value="book"           {% if instance.cutoff.cutoff_readarr_search_mode.value == 'book'           %}selected{% endif %}>Book search (default)</option>
+          <option value="author_context" {% if instance.cutoff.cutoff_readarr_search_mode.value == 'author_context' %}selected{% endif %}>Author-context search (advanced)</option>
+        </select>
+        <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: author search is broader and may pull noisier results.</p>
       </div>
     </section>
 

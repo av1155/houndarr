@@ -9,17 +9,17 @@ description: The *arr API command Houndarr sends for each search pass, per app t
 The API command Houndarr issues when the engine triggers a search,
 per *arr app type. "Default" is the mode shipped with a fresh
 install; the "Advanced" mode, when available, is selected in the
-instance's search mode field.
+instance's search mode field for that pass.
 
 ## Per-app command contract
 
-| App | Default command | Advanced command (missing pass) | Upgrade pass |
-|-----|-----------------|----------------------------------|--------------|
+| App | Default command | Advanced command (missing and cutoff passes) | Upgrade pass |
+|-----|-----------------|----------------------------------------------|--------------|
 | Radarr | `MoviesSearch` with `movieIds` | n/a (always movie-level) | `MoviesSearch` |
 | Sonarr | `EpisodeSearch` with `episodeIds` | `SeasonSearch` with `seriesId` + `seasonNumber` | `EpisodeSearch` or `SeasonSearch` |
 | Lidarr | `AlbumSearch` with `albumIds` | `ArtistSearch` with `artistId` | `AlbumSearch` or `ArtistSearch` |
 | Readarr | `BookSearch` with `bookIds` | `AuthorSearch` with `authorId` | `BookSearch` or `AuthorSearch` |
-| Whisparr v2 | `EpisodeSearch` with `episodeIds` | `SeasonSearch` with `seriesId` + `seasonNumber` | `EpisodeSearch` or `SeasonSearch` |
+| Whisparr v2 | `EpisodeSearch` with `episodeIds` | `SeasonSearch` with `seriesId` + `seasonNumber` (missing pass only) | `EpisodeSearch` or `SeasonSearch` |
 | Whisparr v3 | `MoviesSearch` with `movieIds` | n/a (always movie-level) | `MoviesSearch` |
 
 Wanted-list reads are restricted to monitored items

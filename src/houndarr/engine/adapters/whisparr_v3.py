@@ -20,14 +20,13 @@ from houndarr.clients.whisparr_v3 import (
     WhisparrV3Client,
 )
 from houndarr.engine.adapters._common import (
-    build_missing_candidate,
+    build_wanted_candidate,
     fetch_movie_upgrade_pool,
 )
 from houndarr.engine.candidates import (
     SearchCandidate,
     _is_unreleased,
     _is_within_post_release_grace,
-    _parse_iso_utc,
 )
 from houndarr.services.instances import Instance
 
@@ -39,17 +38,11 @@ _UNRELEASED_STATUSES = {"tba", "announced"}
 # ---------------------------------------------------------------------------
 
 
-def _whisparr_v3_release_anchor(movie: MissingWhisparrV3Movie) -> str | None:
-    """Return preferred release anchor in fallback order."""
-    return movie.digital_release or movie.physical_release or movie.release_date or movie.in_cinemas
-
-
 def _whisparr_v3_unreleased_reason(movie: MissingWhisparrV3Movie, grace_hrs: int) -> str | None:
     """Return skip reason when a Whisparr v3 movie should be treated as not yet searchable."""
-    release_anchor = _whisparr_v3_release_anchor(movie)
-    if _is_unreleased(release_anchor):
+    if _is_unreleased(movie.release_date):
         return "not yet released"
-    if _is_within_post_release_grace(release_anchor, grace_hrs):
+    if _is_within_post_release_grace(movie.release_date, grace_hrs):
         return f"post-release grace ({grace_hrs}h)"
 
     if movie.is_available is False:
@@ -92,7 +85,7 @@ def adapt_missing(item: MissingWhisparrV3Movie, instance: Instance) -> SearchCan
     Returns:
         A fully populated :class:`SearchCandidate`.
     """
-    return build_missing_candidate(
+    return build_wanted_candidate(
         item_type="whisparr_v3_movie",
         item_id=item.movie_id,
         label=_movie_label(item),
@@ -252,8 +245,7 @@ async def fetch_instance_snapshot(
     have no file OR have a file but the cutoff is unmet, matching
     the missing + cutoff sum the other adapters derive from
     ``totalRecords``.  ``unreleased_count`` counts monitored items
-    whose first parseable release anchor (digital → physical →
-    in-cinemas → release_date) is strictly in the future.  This
+    whose release date is strictly in the future.  This
     intentionally stays narrower than :func:`_whisparr_v3_unreleased_reason` at
     dispatch time, which adds ``isAvailable=false`` and status-based
     gates; the dashboard's Unreleased bucket reflects strictly
@@ -261,19 +253,15 @@ async def fetch_instance_snapshot(
     surface in the logs as their explicit reason strings.
     """
     movies = await client.get_library()
-    now = datetime.now(UTC)
     monitored_total = 0
     unreleased_count = 0
     for m in movies:
         if not m.monitored:
             continue
-        if (not m.has_file) or (m.has_file and not m.cutoff_met):
+        if not m.has_file or not m.cutoff_met:
             monitored_total += 1
-        for val in (m.digital_release, m.physical_release, m.in_cinemas, m.release_date):
-            parsed = _parse_iso_utc(val)
-            if parsed is not None and parsed > now:
-                unreleased_count += 1
-                break
+        if _is_unreleased(m.release_date):
+            unreleased_count += 1
     return InstanceSnapshot(
         monitored_total=monitored_total,
         unreleased_count=unreleased_count,

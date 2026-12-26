@@ -98,7 +98,9 @@ Debug:
   which tag ids (Sonarr and Whisparr v2 leaves carry them on the embedded
   `series`, Lidarr on `artist`, Readarr on `author`). Each leaf holds its
   own copy of its parent, so list every leaf of a series, artist or author
-  with the same tags, as a real *arr would report them. Add
+  with the same tags, as a real *arr would report them. A Readarr library
+  book has no `author`; its tags are on the `/author` row, which carries
+  every tag any of that author's books has. Add
   `"status": 503` or `"html": true` to make `/tag` fail; either resets on
   the next PUT that omits it. `GET /__tags__/{app}` returns the setup plus
   how many times `/tag` was read.

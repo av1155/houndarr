@@ -271,8 +271,8 @@ async def fetch_instance_snapshot(
     ``totalRecords``.  ``unreleased_count`` counts monitored items
     whose release date is strictly in the future.  This
     intentionally stays narrower than :func:`_whisparr_v3_unreleased_reason` at
-    dispatch time, which adds ``isAvailable=false`` and status-based
-    gates; the dashboard's Unreleased bucket reflects strictly
+    dispatch time, which adds undated-scene, ``isAvailable=false`` and
+    status-based gates; the dashboard's Unreleased bucket reflects strictly
     pre-release items, while items skipped for those other reasons
     surface in the logs as their explicit reason strings.  Neither
     number counts a missing item without a year, which v3's own list

@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A connection test with a port that is not a number, or an API key with a character such as `é`, answers `Connection failed` instead of HTTP 500. (#1028)
 - The type mismatch message names `Whisparr v2` or `Whisparr v3` instead of `Whisparr_V2` or `Whisparr_V3`. (#1028)
 - Whisparr v3 scenes without a release date, which Whisparr can't search, are skipped as `no release date` instead of using up a search and a cooldown. (#1037)
-- On Whisparr v3, items without a year are no longer counted or searched as missing, so the missing count matches Whisparr's own list. (#1037)
+- On Whisparr v3, items without a year are no longer searched as missing or counted in the dashboard's `Wanted`, as in Whisparr's own missing list. (#1037)
 
 ---
 

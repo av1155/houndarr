@@ -258,7 +258,7 @@ async def fetch_instance_snapshot(
     for m in movies:
         if not m.monitored:
             continue
-        if (not m.has_file) or (m.has_file and not m.cutoff_met):
+        if not m.has_file or not m.cutoff_met:
             monitored_total += 1
         if _is_unreleased(m.release_date):
             unreleased_count += 1

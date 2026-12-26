@@ -35,6 +35,7 @@ scheduling behavior, not errors.
 | `upgrade hourly limit reached (N/hr)` | per-item    | Upgrade pass hit `Upgrade Hourly Cap` of `N`.                                                        |
 | `tag filter (no included tag)`        | per-item    | `Tag Filter · Include` is set and the item does not carry any matching tag.                          |
 | `tag filter (excluded tag)`           | per-item    | The item carries a tag in `Tag Filter · Exclude` or in the pass's own `Missing Tag Exclude`, `Cutoff Tag Exclude` or `Upgrade Tag Exclude` field. |
+| `tag filter (tags unknown)`           | per-item    | The pass has tag labels to apply, but Readarr sent the book without its author and Houndarr couldn't look the author up. |
 | `already in download queue`           | per-item    | The \*arr already has this item in its download queue (downloading, importing, or delayed).          |
 | `queue backpressure (N/M)`            | cycle-level (info) | Download queue has `N` items, at or above `Queue Limit` of `M`. Entire cycle is skipped.      |
 | `outside allowed time window`         | cycle-level (info) | Current time falls outside every window defined in `Allowed Search Window`. Entire cycle is skipped. Adds `(TZ=<value> not loaded, using UTC)` when `TZ` could not be loaded. |
@@ -177,13 +178,13 @@ for the field reference and the per-app tag-source mapping.
 
 ## Log deduplication
 
-Eight reasons are deduplicated in the log: `on cooldown`, `on cutoff
+Nine reasons are deduplicated in the log: `on cooldown`, `on cutoff
 cooldown`, `on upgrade cooldown`, `in hot retry window`, `waiting on
-post-release grace`, `already in download queue`, and the two
+post-release grace`, `already in download queue`, and the three
 `tag filter` skip reasons. Each
 `(instance, item, pass, reason)` combination writes at most one
 `search_log` row every 24 hours on scheduled cycles, except that the
-two `tag filter` reasons share one entry and so suppress each other.
+three `tag filter` reasons share one entry and so suppress each other.
 `Run now` always writes its rows. The engine still evaluates every
 candidate every cycle; only the log write is suppressed. This keeps the
 logs readable when many items share the same cooldown, the same

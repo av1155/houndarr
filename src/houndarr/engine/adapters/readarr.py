@@ -23,6 +23,8 @@ from houndarr.engine.candidates import (
     _is_unreleased,
     _is_within_post_release_grace,
 )
+from houndarr.enums import SearchKind
+from houndarr.errors import EnginePoolFetchError, failure_reason
 from houndarr.services.instances import Instance, ReadarrSearchMode
 
 logger = logging.getLogger(__name__)
@@ -209,6 +211,10 @@ async def fetch_upgrade_pool(
 
     Returns:
         List of upgrade-eligible :class:`LibraryBook` items.
+
+    Raises:
+        EnginePoolFetchError: The pass filters by tag and the author list,
+            which holds the tags, could not be read.
     """
     cutoff = await walk_wanted(None, "cutoff", client.get_wanted_page)
     if cutoff.capped:
@@ -218,16 +224,27 @@ async def fetch_upgrade_pool(
             instance.core.name,
             len({item.book_id for item in cutoff.items}),
         )
-    return await _library_upgrade_pool(client, cutoff.items)
+    pool = await _library_upgrade_pool(client, cutoff.items)
+    error = client.authors_error
+    # Left to the tag filter, the whole library would be skipped at one log row per book.
+    if (
+        error is not None
+        and instance.tag_filter.applies_to(SearchKind.upgrade)
+        and any(book.tags is None for book in pool)
+    ):
+        raise EnginePoolFetchError(f"author list: {failure_reason(error)}") from error
+    return pool
 
 
 async def _library_upgrade_pool(
     client: ReadarrClient,
     cutoff: list[MissingBook],
+    *,
+    with_authors: bool = True,
 ) -> list[LibraryBook]:
     """Return monitored books with files that are not in the *cutoff* list."""
     exclusion = {item.book_id for item in cutoff}
-    library = await client.get_books()
+    library = await client.get_books(with_authors=with_authors)
     return [b for b in library if b.monitored and b.has_file and b.book_id not in exclusion]
 
 
@@ -312,7 +329,7 @@ async def fetch_reconcile_sets(
     if instance.upgrade.upgrade_enabled:
         upgrade_candidates = [
             adapt_upgrade(item, instance)
-            for item in await _library_upgrade_pool(client, cutoff.items)
+            for item in await _library_upgrade_pool(client, cutoff.items, with_authors=False)
         ]
         upgrade_set = frozenset((str(c.item_type), c.item_id) for c in upgrade_candidates)
     return ReconcileSets(

@@ -219,6 +219,12 @@ Item-to-tag mapping by app:
 | Lidarr | The artist row that owns the album |
 | Readarr | The author row that owns the book |
 
+Readarr's library names each book's author by id only, so on the upgrade
+pass the tags come from its author list. If that list can't be read, an
+upgrade pass with labels to apply waits for the next cycle. On any pass
+with labels, a book whose author can't be looked up is skipped with
+`tag filter (tags unknown)`.
+
 For the skip-row format see
 [Skip Reasons](/docs/reference/skip-reasons#tag-filter).
 

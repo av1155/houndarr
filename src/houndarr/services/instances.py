@@ -332,6 +332,10 @@ class TagFilterPolicy:
         """Return the labels *kind*'s pass skips: instance-wide first, then its own."""
         return tuple(dict.fromkeys(self.exclude + self.pass_exclude(kind)))
 
+    def applies_to(self, kind: SearchKind) -> bool:
+        """Return whether *kind*'s pass has any label to filter by."""
+        return bool(self.include or self.exclude_for(kind))
+
 
 @dataclass(frozen=True, slots=True)
 class Instance:

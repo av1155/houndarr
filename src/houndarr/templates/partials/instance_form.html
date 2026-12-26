@@ -128,7 +128,7 @@
 <template id="tip-cutoff_enabled">
   <p class="tip__eyebrow">Cutoff search</p>
   <p>Optional second pass that searches items below your quality cutoff. Keep it off until the missing backlog is stable; enabling both passes at once competes for indexer budget.</p>
-  <p class="tip__hint">Uses a separate batch, cap, and cooldown from the missing pass.</p>
+  <p class="tip__hint">Uses a separate batch, cap, and cooldown length from the missing pass.</p>
 </template>
 <template id="tip-cutoff_batch_size">
   <p class="tip__eyebrow">Cutoff batch · per cycle</p>
@@ -137,7 +137,7 @@
 </template>
 <template id="tip-cutoff_cooldown_days">
   <p class="tip__eyebrow">Cutoff cooldown</p>
-  <p>Minimum days before the same cutoff item can be searched again. Separate from the missing cooldown so the two passes do not draw from the same retry budget.</p>
+  <p>Minimum days before the same cutoff item can be searched again. Set separately from the missing cooldown.</p>
   <p class="tip__hint">Default 21 days.</p>
 </template>
 <template id="tip-cutoff_hourly_cap">

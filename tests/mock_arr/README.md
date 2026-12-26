@@ -67,7 +67,7 @@ Lidarr / Readarr (v1):
 - `GET /api/v1/wanted/cutoff`
 - `GET /api/v1/{artist,album}` or `/api/v1/{author,book}`
 
-Whisparr v3 (no `/wanted` endpoints):
+Whisparr v3 (Houndarr doesn't read its `/wanted` endpoints, so the mock has none):
 - `GET /api/v3/movie` (full library; Houndarr filters in memory)
 
 Every `/wanted` page is sorted the way the real app sorts it, and the

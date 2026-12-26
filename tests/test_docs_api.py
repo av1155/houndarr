@@ -11,8 +11,8 @@ import pytest
 
 SONARR_SNAPSHOT_SHA256 = "261777767acd7e3031767f769fe22d22af679a89741b2d4aeefa604dfca895d4"
 RADARR_SNAPSHOT_SHA256 = "d5f746089126a02f26d955e773bf187355cb1434597e2795cbbd516608573c45"
-WHISPARR_V2_SNAPSHOT_SHA256 = "e16d5052c6da3fdb9c54739890412c340c4b485c0a1b53af15f5a6ac837bb0a2"
-WHISPARR_V3_SNAPSHOT_SHA256 = "349b0dd4abdf92a569e03b834aa40e4061856ea401be89232d3ed6c2cd2e1250"
+WHISPARR_V2_SNAPSHOT_SHA256 = "b1017246c517d0744517196e9af78dc7c79b2516de482502e9dc51041b361052"
+WHISPARR_V3_SNAPSHOT_SHA256 = "1ee2ca0f4d67fbf385d642276156569f5ca767a087040aa62ecaa59b77351177"
 LIDARR_SNAPSHOT_SHA256 = "4ae9e79e9662898ed4704ce80f091161587a9f0d664f9e518b11a038616e491f"
 READARR_SNAPSHOT_SHA256 = "67816240e90b225d897fa713bd3f842f90d26d4c73cb522d8a8b59d32391cad8"
 
@@ -91,6 +91,16 @@ def test_whisparr_v3_snapshot_contains_expected_endpoints() -> None:
     assert "/api/v3/system/status" in paths
     assert "/api/v3/movie" in paths
     assert "/api/v3/command" in paths
+
+
+def test_whisparr_v3_snapshot_has_the_movie_fields_houndarr_reads() -> None:
+    root = Path(__file__).resolve().parents[1]
+    spec: dict[str, Any] = _load_openapi(root / "docs" / "api" / "whisparr_v3_openapi.json")
+    schemas = spec["components"]["schemas"]
+    movie = schemas["MovieResource"]["properties"]
+    assert {"hasFile", "isAvailable", "monitored", "movieFile", "releaseDate"} <= set(movie)
+    assert {"id", "status", "tags", "title", "year"} <= set(movie)
+    assert "qualityCutoffNotMet" in schemas["MovieFileResource"]["properties"]
 
 
 def test_lidarr_snapshot_contains_expected_endpoints() -> None:

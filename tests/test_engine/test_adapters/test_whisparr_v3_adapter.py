@@ -269,8 +269,8 @@ class TestDispatchSearch:
 class TestFetchInstanceSnapshot:
     """Verify the snapshot composition for Whisparr v3.
 
-    v3 has no ``/wanted`` endpoint, so this adapter walks the cached
-    library directly.  ``monitored_total`` counts items that are
+    The v3 client does not read ``/wanted``, so this adapter walks the
+    cached library directly.  ``monitored_total`` counts items that are
     monitored AND (missing OR cutoff-unmet).  ``unreleased_count``
     counts monitored items whose release date is strictly in the
     future.  Status-based skips

@@ -380,8 +380,9 @@ async def compute_default_snapshot[T](
     """Build an :class:`InstanceSnapshot` from a ``/wanted``-paged client.
 
     Used by the five paginated adapters (Sonarr, Radarr, Lidarr,
-    Readarr, Whisparr v2).  Whisparr v3 has no ``/wanted`` endpoint and
-    composes its own snapshot in one cached library walk.
+    Readarr, Whisparr v2).  The Whisparr v3 client does not read
+    ``/wanted``, so its adapter composes its own snapshot in one cached
+    library walk.
 
     The composition has two pieces:
 

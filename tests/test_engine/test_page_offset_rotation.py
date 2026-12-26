@@ -23,7 +23,7 @@ from houndarr.services.instances import (
     SonarrSearchMode,
     get_instance,
 )
-from tests.mock_arr.server import SeedConfig, create_app
+from tests.mock_arr.server import SeedConfig, build_state, create_app
 
 from .conftest import (
     _COMMAND_RESP,
@@ -870,18 +870,24 @@ async def _mock_walk_order(instance: Instance, kind: str, page_size: int) -> lis
 @pytest.mark.asyncio()
 @respx.mock
 @pytest.mark.parametrize(
-    ("instance_id", "itype", "kind", "cycles"),
+    ("instance_id", "itype", "kind", "date_field", "cycles"),
     [
-        (1, InstanceType.sonarr, "missing", 52),
-        (1, InstanceType.sonarr, "cutoff", 22),
-        (2, InstanceType.radarr, "missing", 15),
-        (6, InstanceType.whisparr_v3, "missing", 15),
+        (1, InstanceType.sonarr, "missing", "airDateUtc", 52),
+        (1, InstanceType.sonarr, "cutoff", "airDateUtc", 22),
+        (2, InstanceType.radarr, "missing", "inCinemas", 15),
+        (6, InstanceType.whisparr_v3, "missing", "releaseDate", 15),
+        (6, InstanceType.whisparr_v3, "cutoff", "releaseDate", 7),
     ],
 )
 async def test_walk_covers_every_mock_item_once_per_lap(
-    seeded_instances: None, instance_id: int, itype: InstanceType, kind: str, cycles: int
+    seeded_instances: None,
+    instance_id: int,
+    itype: InstanceType,
+    kind: str,
+    date_field: str,
+    cycles: int,
 ) -> None:
-    """Batch 20 at cooldown 0 against the seeded mock: the list in order, then a new lap."""
+    """Batch 20 at cooldown 0 against the seeded mock: oldest first, then a new lap."""
     respx.route(host="mock-arr").mock(side_effect=respx.ASGIHandler(create_app(_MOCK_SEED)))
     missing = kind == "missing"
     instance = make_instance(
@@ -904,7 +910,11 @@ async def test_walk_covers_every_mock_item_once_per_lap(
 
     results = [await _cycle(instance, kind) for _ in range(cycles)]
 
-    assert len(set(order)) == len(order)
+    seeded = getattr(build_state(_MOCK_SEED), itype.value)
+    date_of = {leaf["id"]: leaf[date_field] for leaf in seeded.leaves}
+    dates = [date_of[item_id] for item_id in order]
+    assert sorted(order) == sorted(getattr(seeded, f"{kind}_ids"))
+    assert dates == sorted(dates)
     assert [searched for searched, _ in results] == _chunks(order, 20, cycles)
     pages = -(-len(order) // page_size)
     expected_offsets = [

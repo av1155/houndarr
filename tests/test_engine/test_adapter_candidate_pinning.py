@@ -131,10 +131,7 @@ def _whisparr_v3_movie() -> MissingWhisparrV3Movie:
         status="released",
         minimum_availability="released",
         is_available=True,
-        in_cinemas=_PAST_ISO,
-        physical_release=_PAST_ISO,
         release_date=_PAST_ISO,
-        digital_release=_PAST_ISO,
     )
 
 

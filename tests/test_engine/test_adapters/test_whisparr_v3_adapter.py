@@ -18,7 +18,6 @@ from houndarr.clients.whisparr_v3 import (
 )
 from houndarr.engine.adapters.whisparr_v3 import (
     _movie_label,
-    _whisparr_v3_release_anchor,
     _whisparr_v3_unreleased_reason,
     adapt_cutoff,
     adapt_missing,
@@ -92,10 +91,7 @@ def _make_movie(**overrides: object) -> MissingWhisparrV3Movie:
         "status": "released",
         "minimum_availability": "released",
         "is_available": True,
-        "in_cinemas": _OLD_RELEASE,
-        "physical_release": None,
-        "release_date": None,
-        "digital_release": _OLD_RELEASE,
+        "release_date": _OLD_RELEASE,
     }
     defaults.update(overrides)
     return MissingWhisparrV3Movie(**defaults)  # type: ignore[arg-type]
@@ -109,10 +105,7 @@ def _make_library_movie(**overrides: object) -> LibraryWhisparrV3Movie:
         "monitored": True,
         "has_file": True,
         "cutoff_met": True,
-        "in_cinemas": _OLD_RELEASE,
-        "physical_release": None,
-        "digital_release": _OLD_RELEASE,
-        "release_date": None,
+        "release_date": _OLD_RELEASE,
     }
     defaults.update(overrides)
     return LibraryWhisparrV3Movie(**defaults)  # type: ignore[arg-type]
@@ -135,27 +128,6 @@ class TestMovieLabel:
 
 
 # ---------------------------------------------------------------------------
-# Release anchor
-# ---------------------------------------------------------------------------
-
-
-class TestReleaseAnchor:
-    def test_digital_preferred(self) -> None:
-        m = _make_movie(digital_release="2024-01-01", physical_release="2024-02-01")
-        assert _whisparr_v3_release_anchor(m) == "2024-01-01"
-
-    def test_falls_back_to_in_cinemas(self) -> None:
-        m = _make_movie(digital_release=None, physical_release=None, release_date=None)
-        assert _whisparr_v3_release_anchor(m) == _OLD_RELEASE
-
-    def test_all_none(self) -> None:
-        m = _make_movie(
-            digital_release=None, physical_release=None, release_date=None, in_cinemas=None
-        )
-        assert _whisparr_v3_release_anchor(m) is None
-
-
-# ---------------------------------------------------------------------------
 # Unreleased reason
 # ---------------------------------------------------------------------------
 
@@ -164,13 +136,16 @@ class TestUnreleasedReason:
     def test_released_returns_none(self) -> None:
         assert _whisparr_v3_unreleased_reason(_make_movie(), 6) is None
 
-    def test_future_whisparr_v3_release_anchor(self) -> None:
-        m = _make_movie(digital_release=_FUTURE_RELEASE)
+    def test_available_without_release_date(self) -> None:
+        assert _whisparr_v3_unreleased_reason(_make_movie(release_date=None), 6) is None
+
+    def test_future_release_date(self) -> None:
+        m = _make_movie(release_date=_FUTURE_RELEASE)
         assert _whisparr_v3_unreleased_reason(m, 6) == "not yet released"
 
     def test_post_release_grace(self) -> None:
         recent = (datetime.now(UTC) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        m = _make_movie(digital_release=recent)
+        m = _make_movie(release_date=recent)
         assert _whisparr_v3_unreleased_reason(m, 6) == "post-release grace (6h)"
 
     def test_is_available_false(self) -> None:
@@ -212,7 +187,7 @@ class TestAdaptMissing:
 
     def test_unreleased_sets_reason(self) -> None:
         instance = _make_instance()
-        movie = _make_movie(digital_release=_FUTURE_RELEASE)
+        movie = _make_movie(release_date=_FUTURE_RELEASE)
         candidate = adapt_missing(movie, instance)
         assert candidate.unreleased_reason == "not yet released"
 
@@ -297,8 +272,8 @@ class TestFetchInstanceSnapshot:
     v3 has no ``/wanted`` endpoint, so this adapter walks the cached
     library directly.  ``monitored_total`` counts items that are
     monitored AND (missing OR cutoff-unmet).  ``unreleased_count``
-    counts monitored items whose first parseable release anchor is
-    strictly in the future.  Status-based skips
+    counts monitored items whose release date is strictly in the
+    future.  Status-based skips
     (``isAvailable=false``, ``status in {tba, announced}``) stay at
     the dispatch-time path and intentionally do NOT inflate the
     Unreleased dashboard bucket.
@@ -313,41 +288,41 @@ class TestFetchInstanceSnapshot:
     async def test_counts_monitored_and_unreleased(self) -> None:
         client = AsyncMock(spec=WhisparrV3Client)
         client.get_library.return_value = [
-            # Monitored, missing, past anchor: counted in monitored only.
+            # Monitored, missing, past release: counted in monitored only.
             _make_library_movie(
                 movie_id=1,
                 has_file=False,
                 cutoff_met=False,
-                digital_release=_OLD_RELEASE,
+                release_date=_OLD_RELEASE,
             ),
             # Monitored, has-file but cutoff unmet: counted in monitored.
             _make_library_movie(
                 movie_id=2,
                 has_file=True,
                 cutoff_met=False,
-                digital_release=_OLD_RELEASE,
+                release_date=_OLD_RELEASE,
             ),
-            # Monitored, missing, future anchor: counted in both.
+            # Monitored, missing, future release: counted in both.
             _make_library_movie(
                 movie_id=3,
                 has_file=False,
                 cutoff_met=False,
-                digital_release=_FUTURE_RELEASE,
+                release_date=_FUTURE_RELEASE,
             ),
-            # Unmonitored future anchor: counted nowhere.
+            # Unmonitored future release: counted nowhere.
             _make_library_movie(
                 movie_id=4,
                 monitored=False,
                 has_file=False,
                 cutoff_met=False,
-                digital_release=_FUTURE_RELEASE,
+                release_date=_FUTURE_RELEASE,
             ),
             # Monitored, has-file, cutoff met: not in monitored, not unreleased.
             _make_library_movie(
                 movie_id=5,
                 has_file=True,
                 cutoff_met=True,
-                digital_release=_OLD_RELEASE,
+                release_date=_OLD_RELEASE,
             ),
         ]
 
@@ -357,27 +332,16 @@ class TestFetchInstanceSnapshot:
         assert snap.unreleased_count == 1
 
     @pytest.mark.asyncio()
-    async def test_anchor_priority_falls_through_to_release_date(self) -> None:
-        """The new ``release_date`` field on LibraryWhisparrV3Movie is
-        last in the priority ladder.  When digital / physical / cinemas
-        are all None, a future ``release_date`` still counts."""
+    async def test_undated_item_is_not_unreleased(self) -> None:
         client = AsyncMock(spec=WhisparrV3Client)
         client.get_library.return_value = [
-            _make_library_movie(
-                movie_id=1,
-                has_file=False,
-                cutoff_met=False,
-                digital_release=None,
-                physical_release=None,
-                in_cinemas=None,
-                release_date=_FUTURE_RELEASE,
-            ),
+            _make_library_movie(has_file=False, cutoff_met=False, release_date=None),
         ]
 
         snap = await fetch_instance_snapshot(client, _make_instance())
 
         assert snap.monitored_total == 1
-        assert snap.unreleased_count == 1
+        assert snap.unreleased_count == 0
 
     @pytest.mark.asyncio()
     async def test_empty_library(self) -> None:

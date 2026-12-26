@@ -59,10 +59,7 @@ class MissingWhisparrV3Movie:
     status: str | None
     minimum_availability: str | None
     is_available: bool | None
-    in_cinemas: str | None
-    physical_release: str | None
     release_date: str | None
-    digital_release: str | None
     tags: tuple[int, ...] = ()
 
 
@@ -76,9 +73,6 @@ class LibraryWhisparrV3Movie:
     monitored: bool
     has_file: bool
     cutoff_met: bool
-    in_cinemas: str | None
-    physical_release: str | None
-    digital_release: str | None
     release_date: str | None
     tags: tuple[int, ...] = ()
 
@@ -140,7 +134,7 @@ class WhisparrV3Client(ArrClient):
         movies = await self._get_all_movies()
         missing = sorted(
             [_parse_movie(m) for m in movies if m.monitored and not m.has_file],
-            key=lambda m: m.in_cinemas or "",
+            key=_oldest_first,
         )
         start = (page - 1) * page_size
         return missing[start : start + page_size]
@@ -177,16 +171,10 @@ class WhisparrV3Client(ArrClient):
             List of :class:`MissingWhisparrV3Movie` dataclasses.
         """
         movies = await self._get_all_movies()
-        cutoff: list[MissingWhisparrV3Movie] = []
-        for m in movies:
-            if not m.monitored or not m.has_file:
-                continue
-            cutoff_not_met = True
-            if m.movie_file is not None and m.movie_file.quality_cutoff_not_met is not None:
-                cutoff_not_met = m.movie_file.quality_cutoff_not_met
-            if cutoff_not_met:
-                cutoff.append(_parse_movie(m))
-        cutoff.sort(key=lambda m: m.in_cinemas or "")
+        cutoff = sorted(
+            [_parse_movie(m) for m in movies if m.monitored and m.has_file and _cutoff_not_met(m)],
+            key=_oldest_first,
+        )
         start = (page - 1) * page_size
         return cutoff[start : start + page_size]
 
@@ -229,16 +217,7 @@ class WhisparrV3Client(ArrClient):
 
         if kind == "missing":
             return sum(1 for m in movies if m.monitored and not m.has_file)
-        count = 0
-        for m in movies:
-            if not m.monitored or not m.has_file:
-                continue
-            cutoff_not_met = True
-            if m.movie_file is not None and m.movie_file.quality_cutoff_not_met is not None:
-                cutoff_not_met = m.movie_file.quality_cutoff_not_met
-            if cutoff_not_met:
-                count += 1
-        return count
+        return sum(1 for m in movies if m.monitored and m.has_file and _cutoff_not_met(m))
 
     async def get_library(self) -> list[LibraryWhisparrV3Movie]:
         """Return the full movie/scene library.
@@ -253,26 +232,36 @@ class WhisparrV3Client(ArrClient):
         return [_parse_library_movie(m) for m in movies]
 
 
+def _oldest_first(movie: MissingWhisparrV3Movie) -> tuple[str, int]:
+    """Return the release date, then the ID, as the sort key for the wanted lists.
+
+    Undated items sort first, as SQLite puts them in the other apps' lists.
+    The ID settles equal dates, because ``/api/v3/movie`` promises no order.
+    """
+    return (movie.release_date or "", movie.movie_id)
+
+
 # ---------------------------------------------------------------------------
 # Parsing helpers
 # ---------------------------------------------------------------------------
 
 
+def _cutoff_not_met(wire: WhisparrV3LibraryMovie) -> bool:
+    """Return whether the file is below its cutoff, or True when the app does not say."""
+    if wire.movie_file is None or wire.movie_file.quality_cutoff_not_met is None:
+        return True
+    return wire.movie_file.quality_cutoff_not_met
+
+
 def _parse_library_movie(wire: WhisparrV3LibraryMovie) -> LibraryWhisparrV3Movie:
     has_file = bool(wire.has_file)
-    cutoff_not_met = True
-    if wire.movie_file is not None and wire.movie_file.quality_cutoff_not_met is not None:
-        cutoff_not_met = wire.movie_file.quality_cutoff_not_met
     return LibraryWhisparrV3Movie(
         movie_id=wire.id,
         title=wire.title or "",
         year=wire.year or 0,
         monitored=bool(wire.monitored),
         has_file=has_file,
-        cutoff_met=not cutoff_not_met if has_file else False,
-        in_cinemas=wire.in_cinemas,
-        physical_release=wire.physical_release,
-        digital_release=wire.digital_release,
+        cutoff_met=has_file and not _cutoff_not_met(wire),
         release_date=wire.release_date,
         tags=tuple(wire.tags or ()),
     )
@@ -286,9 +275,6 @@ def _parse_movie(wire: WhisparrV3LibraryMovie) -> MissingWhisparrV3Movie:
         status=wire.status,
         minimum_availability=wire.minimum_availability,
         is_available=wire.is_available,
-        in_cinemas=wire.in_cinemas,
-        physical_release=wire.physical_release,
         release_date=wire.release_date,
-        digital_release=wire.digital_release,
         tags=tuple(wire.tags or ()),
     )

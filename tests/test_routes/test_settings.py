@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 
 from houndarr.clients._wire_models import SystemStatus
 from houndarr.clients.base import ArrClient

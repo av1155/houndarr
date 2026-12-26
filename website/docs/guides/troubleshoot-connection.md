@@ -54,6 +54,8 @@ Checks:
    runtime-provided aliases for the host and use the published
    port on the host side.
 7. Check that the URL does not have a trailing slash.
+8. When the connection test says HTTP 400, see the HTTP 400 entry
+   under [I see errors in the logs](#i-see-errors-in-the-logs).
 
 ## An instance is enabled but nothing is happening
 
@@ -88,6 +90,11 @@ Checks:
 `error` rows include a message field explaining what went wrong.
 Common causes:
 
+- HTTP 400: usually the *arr's `Allowed Hosts` setting, which refuses
+  any hostname it does not list, even with a valid API key. In the
+  *arr, open Settings > General, add the hostname from Houndarr's
+  instance URL (`sonarr` for `http://sonarr:8989`) to `Allowed Hosts`,
+  then restart the *arr.
 - HTTP 401 or 403, such as
   `missing list fetch failed: HTTP 401 from <path>`: the API key is
   wrong, your *arr instance rotated the key, or a reverse proxy in

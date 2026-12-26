@@ -75,14 +75,16 @@ class ConnectionCheck:
     """Result of a connection test against an *arr instance.
 
     ``reachable`` is the only field that is always populated; the
-    others carry the remote's self-reported identity when the probe
-    succeeded and stay ``None`` when it failed.
+    next three carry the remote's self-reported identity when the probe
+    succeeded and stay ``None`` when it failed.  ``http_status`` is the
+    error status of a failed probe that got an answer.
     """
 
     reachable: bool
     app_name: str | None = None
     version: str | None = None
     instance_name: str | None = None
+    http_status: int | None = None
 
 
 _APP_NAME_TO_TYPE: dict[str, InstanceType] = {
@@ -571,7 +573,7 @@ async def run_connection_test(
     if not check.reachable:
         return ConnectionTestOutcome(
             ok=False,
-            message="Connection failed. Check URL/API key and try again.",
+            message=_connection_failed_message(check.http_status),
             status_code=422,
         )
 
@@ -601,6 +603,23 @@ async def run_connection_test(
     return ConnectionTestOutcome(ok=True, message=message, status_code=200)
 
 
+def _connection_failed_message(http_status: int | None) -> str:
+    """Return the connection test's failure message.
+
+    Args:
+        http_status: Status the server answered with, or ``None`` when
+            the probe got no answer or one it could not read.
+    """
+    if http_status is None:
+        return "Connection failed. Check URL/API key and try again."
+    if http_status == 400:
+        return (
+            "Connection failed: HTTP 400. The app may not allow this hostname. Add it to "
+            "Allowed Hosts under Settings > General in the app, restart the app and try again."
+        )
+    return f"Connection failed: HTTP {http_status}. Check URL/API key and try again."
+
+
 async def check_connection(
     instance_type: InstanceType,
     url: str,
@@ -622,17 +641,18 @@ async def check_connection(
     Returns:
         :class:`ConnectionCheck` with ``reachable=True`` plus the
         remote's self-reported ``app_name`` and ``version`` on
-        success, or ``reachable=False`` with both optional fields
-        ``None`` on any probe failure (transport, HTTP error, or
+        success, or ``reachable=False`` with those fields ``None``
+        on any probe failure (transport, HTTP error, or
         client validation error; the client's ``ping()`` wraps all
         three into a single ``None`` return per
         :data:`~houndarr.clients.base.ArrClient._PING_SAFE_ERRORS`).
+        ``http_status`` is set when the failure was an HTTP error.
     """
     client = build_client(instance_type, url, api_key)
     async with client:
         status = await client.ping()
     if status is None:
-        return ConnectionCheck(reachable=False)
+        return ConnectionCheck(reachable=False, http_status=client.ping_http_status)
     return ConnectionCheck(
         reachable=True,
         app_name=status.app_name,

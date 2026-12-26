@@ -20,6 +20,7 @@ has one test:
   on the probe (verified by asserting the bytes passed into the
   monkey-patched check_connection).
 * Reachable=False from the probe -> 422, "Connection failed. ..."
+* HTTP error from the remote -> 422, the status, and a hint for 400.
 * Type mismatch (app_name disagrees) -> 422, mismatch message.
 * Success without instance_id (add flow) -> 200, "add this instance".
 * Success with instance_id (edit flow) -> 200, "save changes".
@@ -31,7 +32,9 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
+import respx
 from cryptography.fernet import Fernet
 
 from houndarr.services.instance_validation import (
@@ -193,6 +196,49 @@ async def test_unreachable_returns_422(monkeypatch: pytest.MonkeyPatch) -> None:
         message="Connection failed. Check URL/API key and try again.",
         status_code=422,
     )
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("status", "hint"),
+    [
+        (400, "Allowed Hosts"),
+        (401, "Check URL/API key"),
+        (403, "Check URL/API key"),
+        (502, "Check URL/API key"),
+    ],
+)
+async def test_http_error_names_the_status(status: int, hint: str) -> None:
+    """An HTTP error from the remote is named; 400 points at Allowed Hosts."""
+    with respx.mock:
+        respx.get("http://sonarr:8989/api/v3/system/status").respond(status)
+        outcome = await run_connection_test(
+            master_key=b"",
+            type_value="sonarr",
+            url="http://sonarr:8989",
+            api_key="key",
+        )
+    assert outcome.ok is False
+    assert outcome.status_code == 422
+    assert f"HTTP {status}." in outcome.message
+    assert hint in outcome.message
+    assert ("Allowed Hosts" in outcome.message) is (status == 400)
+
+
+@pytest.mark.asyncio()
+async def test_no_answer_names_no_status() -> None:
+    """An unreachable host keeps the message without a status."""
+    with respx.mock:
+        respx.get("http://sonarr:8989/api/v3/system/status").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        outcome = await run_connection_test(
+            master_key=b"",
+            type_value="sonarr",
+            url="http://sonarr:8989",
+            api_key="key",
+        )
+    assert outcome.message == "Connection failed. Check URL/API key and try again."
 
 
 @pytest.mark.asyncio()

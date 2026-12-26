@@ -289,6 +289,7 @@ class ArrClient(ABC):
         timeout: httpx.Timeout = _DEFAULT_TIMEOUT,
     ) -> None:
         self._base_url = url.rstrip("/")
+        self.ping_http_status: int | None = None
         # SSRF posture: redirects never followed at the client level; see
         # services/url_validation.py threat model.  ``follow_redirects``
         # is stated explicitly (httpx's own default is False) so a
@@ -377,10 +378,17 @@ class ArrClient(ABC):
         (for example the supervisor's reconnect loop) wrap the ``None``
         return in :class:`~houndarr.errors.ClientUnreachableError`
         themselves; this method intentionally does not raise.
+
+        When the server answered with an error, its status is kept in
+        :attr:`ping_http_status` so the connection test can name it.
         """
+        self.ping_http_status = None
         try:
             result = await self._get(self._SYSTEM_STATUS_PATH)
             return SystemStatus.model_validate(result)
+        except httpx.HTTPStatusError as exc:
+            self.ping_http_status = exc.response.status_code
+            return None
         except _PING_SAFE_ERRORS:
             return None
 

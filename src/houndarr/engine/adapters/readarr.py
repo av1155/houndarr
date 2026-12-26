@@ -24,6 +24,7 @@ from houndarr.engine.candidates import (
     _is_within_post_release_grace,
 )
 from houndarr.enums import SearchKind
+from houndarr.errors import EnginePoolFetchError, failure_reason
 from houndarr.services.instances import Instance, ReadarrSearchMode
 
 logger = logging.getLogger(__name__)
@@ -210,6 +211,10 @@ async def fetch_upgrade_pool(
 
     Returns:
         List of upgrade-eligible :class:`LibraryBook` items.
+
+    Raises:
+        EnginePoolFetchError: The pass filters by tag and the author list,
+            which holds the tags, could not be read.
     """
     cutoff = await walk_wanted(None, "cutoff", client.get_wanted_page)
     if cutoff.capped:
@@ -219,7 +224,16 @@ async def fetch_upgrade_pool(
             instance.core.name,
             len({item.book_id for item in cutoff.items}),
         )
-    return await _library_upgrade_pool(client, cutoff.items)
+    pool = await _library_upgrade_pool(client, cutoff.items)
+    error = client.authors_error
+    # Left to the tag filter, the whole library would be skipped at one log row per book.
+    if (
+        error is not None
+        and instance.tag_filter.applies_to(SearchKind.upgrade)
+        and any(book.tags is None for book in pool)
+    ):
+        raise EnginePoolFetchError(f"author list: {failure_reason(error)}") from error
+    return pool
 
 
 async def _library_upgrade_pool(
@@ -263,11 +277,7 @@ def make_client(instance: Instance) -> ReadarrClient:
     Returns:
         A new (unopened) :class:`ReadarrClient`.
     """
-    return ReadarrClient(
-        url=instance.core.url,
-        api_key=instance.core.api_key,
-        tag_filtered=[kind for kind in SearchKind if instance.tag_filter.applies_to(kind)],
-    )
+    return ReadarrClient(url=instance.core.url, api_key=instance.core.api_key)
 
 
 def _book_leaf_pairs(items: list[MissingBook]) -> frozenset[tuple[str, int]]:

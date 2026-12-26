@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, TypeVar
 
@@ -15,7 +14,6 @@ from houndarr.clients._wire_models import (
     ReadarrWantedBook,
 )
 from houndarr.clients.base import ArrClient, WantedKind, WantedPage
-from houndarr.enums import SearchKind
 
 __all__ = ["LibraryBook", "MissingBook", "ReadarrClient"]
 
@@ -31,7 +29,7 @@ class LibraryBook:
     monitored: bool
     has_file: bool
     release_date: str | None
-    tags: tuple[int, ...] = ()
+    tags: tuple[int, ...] | None = ()  # None: the author's tags are unknown
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +41,7 @@ class MissingBook:
     author_name: str
     title: str
     release_date: str | None  # ISO-8601 nullable string
-    tags: tuple[int, ...] = ()
+    tags: tuple[int, ...] | None = ()  # None: the author's tags are unknown
 
 
 _BookT = TypeVar("_BookT", "MissingBook", "LibraryBook")
@@ -69,25 +67,13 @@ class ReadarrClient(ArrClient):
     # Cutoff returns one row per below-cutoff file, so a multi-part book repeats.
     _WANTED_TOTAL_COUNTS_ROWS: ClassVar[frozenset[WantedKind]] = frozenset({"cutoff"})
 
-    def __init__(
-        self, *args: Any, tag_filtered: Collection[SearchKind] = (), **kwargs: Any
-    ) -> None:
-        """Set up the client.
-
-        Args:
-            *args: Passed to :class:`ArrClient`.
-            tag_filtered: The passes whose books are filtered by tag.  Their
-                reads raise when the author list cannot be read, because a
-                book with unknown tags would pass an exclude filter.
-            **kwargs: Passed to :class:`ArrClient`.
-        """
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._tag_filtered = frozenset(tag_filtered)
         # A /book row never embeds its author, and a /wanted row can say
         # author=null despite includeAuthor=true.  Both are filled from one
         # /author read per client, failed or not: None means not read yet.
         self._authors: dict[int, ArrAuthor] | None = None
-        self._authors_error: Exception | None = None
+        self.authors_error: Exception | None = None
 
     async def _load_authors(self) -> dict[int, ArrAuthor]:
         """Return every author by id, or nothing when the list could not be read."""
@@ -96,7 +82,7 @@ class ReadarrClient(ArrClient):
             try:
                 rows = _AUTHOR_LIST.validate_python(await self._get("/api/v1/author"))
             except Exception as exc:
-                self._authors_error = exc
+                self.authors_error = exc
             self._authors = {row.id: row for row in rows if row.id}
         return self._authors
 
@@ -111,11 +97,6 @@ class ReadarrClient(ArrClient):
             else b
             for b in books
         ]
-
-    def _require_tags(self, kind: SearchKind) -> None:
-        """Raise the failed author read if *kind*'s pass filters by tag."""
-        if self._authors_error is not None and kind in self._tag_filtered:
-            raise self._authors_error
 
     async def get_missing(
         self,
@@ -138,18 +119,12 @@ class ReadarrClient(ArrClient):
         Returns:
             List of :class:`MissingBook` dataclasses.
         """
-        books = await self.get_wanted_page("missing", page=page, page_size=page_size)
-        self._require_tags(SearchKind.missing)
-        return books.items
+        return (await self.get_wanted_page("missing", page=page, page_size=page_size)).items
 
     async def get_wanted_page(
         self, kind: WantedKind, *, page: int, page_size: int
     ) -> WantedPage[MissingBook]:
-        """Return one page of ``/wanted/{kind}`` books with its ids and total.
-
-        An unreadable author list leaves names and tags empty here, whatever
-        the tag filter: the walks that read whole lists need the ids only.
-        """
+        """Return one page of ``/wanted/{kind}`` books with its ids and total."""
         envelope = await self._fetch_wanted_page(kind, page=page, page_size=page_size)
         books = await self._fill_authors([_parse_book(w) for w in envelope.records])
         return self._wanted_page(kind, envelope, books)
@@ -197,9 +172,7 @@ class ReadarrClient(ArrClient):
         Returns:
             List of :class:`MissingBook` dataclasses.
         """
-        books = await self.get_wanted_page("cutoff", page=page, page_size=page_size)
-        self._require_tags(SearchKind.cutoff)
-        return books.items
+        return (await self.get_wanted_page("cutoff", page=page, page_size=page_size)).items
 
     async def get_wanted_total(self, kind: WantedKind) -> int:
         """Return the totalRecords count for ``wanted/{kind}`` via a size-1 probe.
@@ -222,7 +195,9 @@ class ReadarrClient(ArrClient):
         """Return the full book library.
 
         Calls ``GET /api/v1/book``, whose rows name their author by id only;
-        :meth:`_fill_authors` adds the author's name and tags.
+        :meth:`_fill_authors` adds the author's name and tags.  When the
+        author list cannot be read the books come back without them and
+        ``authors_error`` says why.
 
         Args:
             with_authors: Whether to add them.  A caller that needs ids only
@@ -233,10 +208,7 @@ class ReadarrClient(ArrClient):
         """
         records = await self._get("/api/v1/book")
         books = [_parse_library_book(ReadarrLibraryBook.model_validate(r)) for r in records]
-        if with_authors:
-            books = await self._fill_authors(books)
-            self._require_tags(SearchKind.upgrade)
-        return books
+        return await self._fill_authors(books) if with_authors else books
 
 
 # Parsing helpers
@@ -250,7 +222,7 @@ def _parse_library_book(wire: ReadarrLibraryBook) -> LibraryBook:
     )
     author_id = wire.author_id or (wire.author.id if wire.author else None) or 0
     author_name = (wire.author.author_name if wire.author else None) or ""
-    author_tags = tuple(wire.author.tags or ()) if wire.author else ()
+    author_tags = tuple(wire.author.tags or ()) if wire.author else None
     return LibraryBook(
         book_id=wire.id,
         author_id=author_id,
@@ -266,7 +238,7 @@ def _parse_library_book(wire: ReadarrLibraryBook) -> LibraryBook:
 def _parse_book(wire: ReadarrWantedBook) -> MissingBook:
     author_id = wire.author_id or (wire.author.id if wire.author else None) or 0
     author_name = (wire.author.author_name if wire.author else None) or ""
-    author_tags = tuple(wire.author.tags or ()) if wire.author else ()
+    author_tags = tuple(wire.author.tags or ()) if wire.author else None
     return MissingBook(
         book_id=wire.id,
         author_id=author_id,

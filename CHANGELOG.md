@@ -28,8 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `What's new` dialog links each issue in a grouped reference such as `(#918, #956)`, as the GitHub release notes do. (#994)
 - The `Factory reset` dialog keeps the cursor in its password or username field when that is selected as the dialog opens, instead of moving it to the `RESET` field. (#999)
 - The dashboard's `Cutoff` chip no longer gives the missing pass's cooldown as the cutoff one in its tooltip. (#1002)
-- On Readarr's upgrade pass, `Tag Filter · Include` no longer skips every book, and `Tag Filter · Exclude` and `Upgrade Tag Exclude` skip books by tagged authors. (#1026)
-- A Readarr pass with tag labels stops for that cycle when `/api/v1/author` can't be read, instead of searching books whose tags it doesn't know. (#1026)
+- On Readarr's upgrade pass, `Tag Filter · Include` no longer skips every book, and `Tag Filter · Exclude` and `Upgrade Tag Exclude` skip books by authors with an excluded tag. (#1026)
+- With tag labels set, a Readarr book whose author can't be looked up is skipped as `tag filter (tags unknown)` instead of counting as untagged, and the upgrade pass waits a cycle when `/api/v1/author` can't be read. (#1026)
 
 ---
 

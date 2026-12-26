@@ -12,7 +12,6 @@ from pydantic import ValidationError
 
 from houndarr.clients.base import WantedKind
 from houndarr.clients.readarr import MissingBook, ReadarrClient
-from houndarr.enums import SearchKind
 
 BASE = "http://readarr:8787"
 API_KEY = "test-api-key"
@@ -274,9 +273,9 @@ _AUTHORS = [
     {"id": 61, "authorName": "Untagged Author", "tags": []},
 ]
 _READERS = [
-    pytest.param("missing", ReadarrClient.get_missing, id="missing"),
-    pytest.param("cutoff", ReadarrClient.get_cutoff_unmet, id="cutoff"),
-    pytest.param("upgrade", ReadarrClient.get_books, id="upgrade"),
+    pytest.param(ReadarrClient.get_missing, id="missing"),
+    pytest.param(ReadarrClient.get_cutoff_unmet, id="cutoff"),
+    pytest.param(ReadarrClient.get_books, id="library"),
 ]
 _BAD_AUTHOR_LISTS = [
     pytest.param({"return_value": httpx.Response(500)}, httpx.HTTPStatusError, id="500"),
@@ -384,53 +383,46 @@ async def test_no_author_request_when_every_row_embeds_its_author(client: Readar
     assert not author_route.called
 
 
-@pytest.mark.parametrize(("answer", "_error"), _BAD_AUTHOR_LISTS)
-@pytest.mark.parametrize(("kind", "read"), _READERS)
+@pytest.mark.parametrize(("answer", "error"), _BAD_AUTHOR_LISTS)
+@pytest.mark.parametrize("read", _READERS)
 @pytest.mark.asyncio()
 @respx.mock
-async def test_unreadable_author_list_does_not_stop_a_pass_without_tag_filter(
-    kind: str, read: Any, answer: dict[str, Any], _error: type[Exception]
+async def test_unreadable_author_list_leaves_the_tags_unknown(
+    client: ReadarrClient, read: Any, answer: dict[str, Any], error: type[Exception]
 ) -> None:
+    """The books still come back; the failure is kept instead of being asked for again."""
     author_route = _serve_books_without_author()
     author_route.mock(**answer)
-    others = frozenset(SearchKind) - {SearchKind(kind)}
-    client = ReadarrClient(url=BASE, api_key=API_KEY, tag_filtered=others)
 
     [book] = await read(client)
     await read(client)
 
-    assert (book.author_id, book.author_name, book.tags) == (60, "", ())
+    assert (book.author_id, book.author_name, book.tags) == (60, "", None)
+    assert isinstance(client.authors_error, error)
     assert author_route.call_count == 1
 
 
-@pytest.mark.parametrize(("answer", "error"), _BAD_AUTHOR_LISTS)
-@pytest.mark.parametrize(("kind", "read"), _READERS)
 @pytest.mark.asyncio()
 @respx.mock
-async def test_unreadable_author_list_raises_on_a_tag_filtered_pass(
-    kind: str, read: Any, answer: dict[str, Any], error: type[Exception]
-) -> None:
+async def test_author_missing_from_the_list_leaves_the_tags_unknown(client: ReadarrClient) -> None:
+    respx.get(f"{BASE}/api/v1/book").respond(json=[{**_LIBRARY_BOOK, "authorId": 99}])
+    respx.get(f"{BASE}/api/v1/author").respond(json=_AUTHORS)
+
+    [book] = await client.get_books()
+
+    assert (book.author_name, book.tags) == ("", None)
+    assert client.authors_error is None
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_library_without_authors_skips_the_author_list(client: ReadarrClient) -> None:
     author_route = _serve_books_without_author()
-    author_route.mock(**answer)
-    client = ReadarrClient(url=BASE, api_key=API_KEY, tag_filtered={SearchKind(kind)})
 
-    for _ in range(2):
-        with pytest.raises(error):
-            await read(client)
+    [book] = await client.get_books(with_authors=False)
 
-    assert author_route.call_count == 1
-
-
-@pytest.mark.asyncio()
-@respx.mock
-async def test_snapshot_walk_survives_an_unreadable_author_list() -> None:
-    """The dashboard and reconcile walks need book ids only, whatever the tag filter."""
-    _serve_books_without_author().respond(500)
-    client = ReadarrClient(url=BASE, api_key=API_KEY, tag_filtered=frozenset(SearchKind))
-
-    page = await client.get_wanted_page("missing", page=1, page_size=10)
-
-    assert page.ids == (401,)
+    assert (book.book_id, book.author_id, book.tags) == (501, 60, None)
+    assert not author_route.called
 
 
 # ---------------------------------------------------------------------------

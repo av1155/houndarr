@@ -314,7 +314,7 @@ def build_wanted_candidate(
     unreleased_reason: str | None,
     search_payload: dict[str, Any],
     context: ContextOverride | None = None,
-    tags: tuple[int, ...] = (),
+    tags: tuple[int, ...] | None = (),
 ) -> SearchCandidate:
     """Construct a :class:`SearchCandidate` for the missing or cutoff pass.
 

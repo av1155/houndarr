@@ -274,6 +274,7 @@ _SHUFFLE_PAD: object = object()
 
 _TAG_FILTER_INCLUDE_REASON = "tag filter (no included tag)"
 _TAG_FILTER_EXCLUDE_REASON = "tag filter (excluded tag)"
+_TAG_FILTER_UNKNOWN_REASON = "tag filter (tags unknown)"
 
 
 def _tag_filter_skip_reason(
@@ -291,9 +292,14 @@ def _tag_filter_skip_reason(
     candidate may appear in it.  Items with zero tags always pass an
     exclude filter.
 
+    A candidate whose tags are unknown (``None``) fails either filter, so
+    it is never searched as though it were untagged.
+
     Either side is ``None`` when the operator has not configured that
     direction for the pass.
     """
+    if candidate.tags is None:
+        return _TAG_FILTER_UNKNOWN_REASON if include_ids is not None or exclude_ids else None
     if include_ids is not None and (not include_ids or not (set(candidate.tags) & include_ids)):
         return _TAG_FILTER_INCLUDE_REASON
     if exclude_ids and (set(candidate.tags) & exclude_ids):

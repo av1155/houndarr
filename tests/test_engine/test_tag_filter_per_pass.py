@@ -14,12 +14,7 @@ from houndarr.database import get_db
 from houndarr.engine.adapters import readarr as readarr_adapter
 from houndarr.engine.search_loop import run_instance_search
 from houndarr.engine.supervisor import Supervisor
-from houndarr.errors import (
-    ClientHTTPError,
-    ClientTransportError,
-    ClientValidationError,
-    EngineError,
-)
+from houndarr.errors import ClientHTTPError, ClientTransportError, ClientValidationError
 from houndarr.repositories.search_log import fetch_active_error_instance_ids
 from houndarr.services.instances import (
     Instance,
@@ -526,7 +521,6 @@ _AUTHOR_500 = "HTTP 500 from /api/v1/author"
 def _serve_readarr() -> dict[str, respx.Route]:
     """Serve one tagged and one untagged author, each owning one upgrade-eligible book."""
     respx.get(f"{_READARR_API}/tag").respond(json=[{"id": 7, "label": "keep"}])
-    respx.get(f"{_READARR_API}/wanted/cutoff").mock(return_value=_page([]))
     respx.get(f"{_READARR_API}/book").respond(
         json=[
             {
@@ -541,6 +535,7 @@ def _serve_readarr() -> dict[str, respx.Route]:
     )
     return {
         "missing": respx.get(f"{_READARR_API}/wanted/missing").mock(return_value=_page([])),
+        "cutoff": respx.get(f"{_READARR_API}/wanted/cutoff").mock(return_value=_page([])),
         "author": respx.get(f"{_READARR_API}/author").respond(
             json=[
                 {"id": 60, "authorName": "Tagged", "tags": [7]},
@@ -611,7 +606,7 @@ async def test_readarr_upgrade_pass_filters_by_the_author_tags(
 async def test_readarr_unreadable_author_list_defers_only_the_labelled_upgrade_pass(
     seeded_instances: None, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Books whose tags are unknown are not searched; the next good read searches them."""
+    """With every library book's tags unknown the pass waits; the next good read searches."""
     routes = _serve_readarr()
     routes["missing"].mock(return_value=_page([{**_BOOK_RECORD, "author": None}]))
     routes["author"].mock(side_effect=[httpx.Response(500)] * 2 + [routes["author"].return_value])
@@ -620,13 +615,49 @@ async def test_readarr_unreadable_author_list_defers_only_the_labelled_upgrade_p
     with caplog.at_level("WARNING"):
         await run_instance_search(instance, MASTER_KEY)
 
-    assert _commands(routes["command"]) == [{"name": "BookSearch", "bookIds": [401]}]
-    assert f"upgrade pool fetch deferred: {_AUTHOR_500}" in caplog.text
+    assert _searched_ids(routes["command"], "bookIds") == [401]
+    assert f"upgrade pool fetch deferred: author list: {_AUTHOR_500}" in caplog.text
+    assert _rows_for(await get_log_rows(), "upgrade") == []
 
     routes["missing"].mock(return_value=_page([]))
     await run_instance_search(instance, MASTER_KEY)
 
-    assert _commands(routes["command"])[1:] == [{"name": "BookSearch", "bookIds": [502]}]
+    assert _searched_ids(routes["command"], "bookIds") == [401, 502]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_readarr_refused_author_list_fails_the_labelled_upgrade_pass(
+    seeded_instances: None,
+) -> None:
+    routes = _serve_readarr()
+    routes["author"].respond(200, text="<html>Sign in</html>")
+
+    await run_instance_search(_readarr(TagFilterPolicy(include=("keep",))), MASTER_KEY)
+
+    assert not routes["command"].called
+    assert [(r["action"], r["message"]) for r in await get_log_rows()] == [
+        (
+            "error",
+            "upgrade pool fetch failed: author list: answer was not JSON, such as a login page",
+        )
+    ]
+
+
+@pytest.mark.asyncio()
+@respx.mock
+async def test_readarr_library_book_of_an_unlisted_author_is_skipped_on_its_own(
+    seeded_instances: None,
+) -> None:
+    routes = _serve_readarr()
+    routes["author"].respond(json=[{"id": 61, "authorName": "Untagged", "tags": []}])
+
+    await run_instance_search(_readarr(TagFilterPolicy(exclude=("keep",))), MASTER_KEY)
+
+    assert _rows_for(await get_log_rows(), "upgrade") == [
+        ("skipped", 501, "tag filter (tags unknown)"),
+        ("searched", 502, None),
+    ]
 
 
 @pytest.mark.asyncio()
@@ -644,8 +675,8 @@ async def test_readarr_without_labels_searches_when_the_author_list_is_unreadabl
 
 @pytest.mark.asyncio()
 @respx.mock
-async def test_readarr_reconcile_does_not_read_the_author_list() -> None:
-    """Cooldown cleanup needs ids only, so an unreadable author list cannot stop it."""
+async def test_readarr_reconcile_reads_the_library_without_the_author_list() -> None:
+    """Upgrade cooldown cleanup needs ids only, so it doesn't wait on the authors."""
     routes = _serve_readarr()
     routes["author"].respond(500)
     instance = _readarr(TagFilterPolicy(upgrade_exclude=("keep",)))
@@ -672,16 +703,28 @@ async def test_readarr_missing_row_without_author_is_filtered_by_the_author_tags
     ]
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [{"return_value": httpx.Response(500)}, {"side_effect": httpx.ReadTimeout("")}],
+    ids=["500", "timeout"],
+)
+@pytest.mark.parametrize("labelled", ["missing", "cutoff"])
 @pytest.mark.asyncio()
 @respx.mock
-async def test_readarr_labelled_missing_pass_fails_when_the_author_list_is_unreadable(
-    seeded_instances: None,
+async def test_readarr_unreadable_author_list_holds_back_only_the_books_it_would_describe(
+    seeded_instances: None, labelled: str, failure: dict[str, Any]
 ) -> None:
+    """A labelled pass still searches books with an author, and the other passes run as usual."""
     routes = _serve_readarr()
-    routes["missing"].mock(return_value=_page([{**_BOOK_RECORD, "author": None}]))
-    routes["author"].respond(500)
+    books = [{**_BOOK_RECORD, "author": None}, {**_BOOK_RECORD, "id": 402}]
+    routes[labelled].mock(return_value=_page(books))
+    routes["author"].mock(**failure)
+    policy = TagFilterPolicy(**{f"{labelled}_exclude": ("keep",)})
 
-    with pytest.raises(EngineError, match=f"^missing list fetch failed: {_AUTHOR_500}$"):
-        await run_instance_search(_readarr(TagFilterPolicy(missing_exclude=("keep",))), MASTER_KEY)
+    await run_instance_search(_readarr(policy, cutoff_enabled=True), MASTER_KEY)
 
-    assert not routes["command"].called
+    assert _searched_ids(routes["command"], "bookIds") == [402, 501, 502]
+    assert _rows_for(await get_log_rows(), labelled) == [
+        ("skipped", 401, "tag filter (tags unknown)"),
+        ("searched", 402, None),
+    ]

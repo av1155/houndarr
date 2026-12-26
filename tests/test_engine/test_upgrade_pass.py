@@ -1113,11 +1113,11 @@ async def test_readarr_series_offset_not_advanced(
                     "monitored": True,
                     "statistics": {"bookFileCount": 1},
                     "releaseDate": "2023-06-01T00:00:00Z",
-                    "author": {"id": 60, "authorName": "Author"},
                 },
             ],
         ),
     )
+    respx.get(f"{READARR_URL}/api/v1/author").respond(json=[{"id": 60, "authorName": "Author"}])
     respx.post(f"{READARR_URL}/api/v1/command").mock(
         return_value=httpx.Response(201, json=_COMMAND_RESP),
     )

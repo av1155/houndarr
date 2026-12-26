@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, TypeVar
 
+from pydantic import TypeAdapter
+
 from houndarr.clients._wire_models import (
+    ArrAuthor,
     PaginatedResponse,
     ReadarrLibraryBook,
     ReadarrWantedBook,
 )
 from houndarr.clients.base import ArrClient, WantedKind, WantedPage
+from houndarr.enums import SearchKind
 
 __all__ = ["LibraryBook", "MissingBook", "ReadarrClient"]
 
@@ -42,6 +47,7 @@ class MissingBook:
 
 
 _BookT = TypeVar("_BookT", "MissingBook", "LibraryBook")
+_AUTHOR_LIST = TypeAdapter(list[ArrAuthor])
 
 
 class ReadarrClient(ArrClient):
@@ -63,55 +69,53 @@ class ReadarrClient(ArrClient):
     # Cutoff returns one row per below-cutoff file, so a multi-part book repeats.
     _WANTED_TOTAL_COUNTS_ROWS: ClassVar[frozenset[WantedKind]] = frozenset({"cutoff"})
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(
+        self, *args: Any, tag_filtered: Collection[SearchKind] = (), **kwargs: Any
+    ) -> None:
+        """Set up the client.
+
+        Args:
+            *args: Passed to :class:`ArrClient`.
+            tag_filtered: The passes whose books are filtered by tag.  Their
+                reads raise when the author list cannot be read, because a
+                book with unknown tags would pass an exclude filter.
+            **kwargs: Passed to :class:`ArrClient`.
+        """
         super().__init__(*args, **kwargs)
-        # Session-scoped author-name cache.  Readarr's
-        # /wanted/{missing,cutoff}?includeAuthor=true is inconsistent:
-        # some records return the nested author object, others return
-        # author=null even when /author/{id} knows the name.  On the
-        # first book with an empty author_name we fetch /api/v1/author
-        # once, build an id->name map, and use it to hydrate every
-        # affected book for the rest of the session.  None means
-        # not-yet-loaded; {} means loaded-but-empty.
-        self._author_name_cache: dict[int, str] | None = None
+        self._tag_filtered = frozenset(tag_filtered)
+        # A /book row never embeds its author, and a /wanted row can say
+        # author=null despite includeAuthor=true.  Both are filled from one
+        # /author read per client, failed or not: None means not read yet.
+        self._authors: dict[int, ArrAuthor] | None = None
+        self._authors_error: Exception | None = None
 
-    async def _load_author_cache(self) -> dict[int, str]:
-        """Fetch the full author list once per session and build id->name."""
-        if self._author_name_cache is not None:
-            return self._author_name_cache
-        try:
-            records = await self._get("/api/v1/author")
-        except Exception:
-            # Transport failure fall-through: leave books with empty
-            # author_name rather than bubbling a secondary failure that
-            # would mask the primary wanted-page success.
-            self._author_name_cache = {}
-            return self._author_name_cache
-        cache: dict[int, str] = {}
-        if isinstance(records, list):
-            for r in records:
-                if not isinstance(r, dict):
-                    continue
-                aid = r.get("id")
-                name = r.get("authorName")
-                if isinstance(aid, int) and isinstance(name, str) and name:
-                    cache[aid] = name
-        self._author_name_cache = cache
-        return cache
+    async def _load_authors(self) -> dict[int, ArrAuthor]:
+        """Return every author by id, or nothing when the list could not be read."""
+        if self._authors is None:
+            rows: list[ArrAuthor] = []
+            try:
+                rows = _AUTHOR_LIST.validate_python(await self._get("/api/v1/author"))
+            except Exception as exc:
+                self._authors_error = exc
+            self._authors = {row.id: row for row in rows if row.id}
+        return self._authors
 
-    async def _hydrate_author_names(self, books: list[_BookT]) -> list[_BookT]:
-        """Fill empty ``author_name`` on books whose wanted-page author was null."""
+    async def _fill_authors(self, books: list[_BookT]) -> list[_BookT]:
+        """Give each book that came without its author that author's name and tags."""
         if not any(b.author_id and not b.author_name for b in books):
             return books
-        cache = await self._load_author_cache()
-        if not cache:
-            return books
+        authors = await self._load_authors()
         return [
-            replace(b, author_name=cache[b.author_id])
-            if (not b.author_name and b.author_id in cache)
+            replace(b, author_name=author.author_name or "", tags=tuple(author.tags or ()))
+            if not b.author_name and (author := authors.get(b.author_id))
             else b
             for b in books
         ]
+
+    def _require_tags(self, kind: SearchKind) -> None:
+        """Raise the failed author read if *kind*'s pass filters by tag."""
+        if self._authors_error is not None and kind in self._tag_filtered:
+            raise self._authors_error
 
     async def get_missing(
         self,
@@ -124,7 +128,7 @@ class ReadarrClient(ArrClient):
         Calls ``GET /api/v1/wanted/missing`` with ``includeAuthor=true``
         so that author metadata is embedded in each record.  Readarr
         sometimes returns ``author: null`` even with the include flag;
-        :meth:`_hydrate_author_names` fills those in from the bulk
+        :meth:`_fill_authors` fills those in from the bulk
         ``/api/v1/author`` list on first miss.
 
         Args:
@@ -134,14 +138,20 @@ class ReadarrClient(ArrClient):
         Returns:
             List of :class:`MissingBook` dataclasses.
         """
-        return (await self.get_wanted_page("missing", page=page, page_size=page_size)).items
+        books = await self.get_wanted_page("missing", page=page, page_size=page_size)
+        self._require_tags(SearchKind.missing)
+        return books.items
 
     async def get_wanted_page(
         self, kind: WantedKind, *, page: int, page_size: int
     ) -> WantedPage[MissingBook]:
-        """Return one page of ``/wanted/{kind}`` books with its ids and total."""
+        """Return one page of ``/wanted/{kind}`` books with its ids and total.
+
+        An unreadable author list leaves names and tags empty here, whatever
+        the tag filter: the walks that read whole lists need the ids only.
+        """
         envelope = await self._fetch_wanted_page(kind, page=page, page_size=page_size)
-        books = await self._hydrate_author_names([_parse_book(w) for w in envelope.records])
+        books = await self._fill_authors([_parse_book(w) for w in envelope.records])
         return self._wanted_page(kind, envelope, books)
 
     async def search(self, item_id: int) -> None:
@@ -187,7 +197,9 @@ class ReadarrClient(ArrClient):
         Returns:
             List of :class:`MissingBook` dataclasses.
         """
-        return (await self.get_wanted_page("cutoff", page=page, page_size=page_size)).items
+        books = await self.get_wanted_page("cutoff", page=page, page_size=page_size)
+        self._require_tags(SearchKind.cutoff)
+        return books.items
 
     async def get_wanted_total(self, kind: WantedKind) -> int:
         """Return the totalRecords count for ``wanted/{kind}`` via a size-1 probe.
@@ -206,20 +218,25 @@ class ReadarrClient(ArrClient):
         """
         return await self._fetch_wanted_total(kind)
 
-    async def get_books(self) -> list[LibraryBook]:
+    async def get_books(self, *, with_authors: bool = True) -> list[LibraryBook]:
         """Return the full book library.
 
-        Calls ``GET /api/v1/book`` with ``includeAuthor=true``.
+        Calls ``GET /api/v1/book``, whose rows name their author by id only;
+        :meth:`_fill_authors` adds the author's name and tags.
+
+        Args:
+            with_authors: Whether to add them.  A caller that needs ids only
+                saves the request for the author list.
 
         Returns:
             List of :class:`LibraryBook` dataclasses.
         """
-        records = await self._get(
-            "/api/v1/book",
-            includeAuthor="true",
-        )
+        records = await self._get("/api/v1/book")
         books = [_parse_library_book(ReadarrLibraryBook.model_validate(r)) for r in records]
-        return await self._hydrate_author_names(books)
+        if with_authors:
+            books = await self._fill_authors(books)
+            self._require_tags(SearchKind.upgrade)
+        return books
 
 
 # Parsing helpers

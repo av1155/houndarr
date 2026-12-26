@@ -219,6 +219,11 @@ Item-to-tag mapping by app:
 | Lidarr | The artist row that owns the album |
 | Readarr | The author row that owns the book |
 
+Readarr sends its library, and some missing or cutoff books, without the
+author's details, so those tags come from its author list. If that list
+can't be read, a pass with labels to apply stops for that cycle instead
+of searching books whose tags it doesn't know.
+
 For the skip-row format see
 [Skip Reasons](/docs/reference/skip-reasons#tag-filter).
 

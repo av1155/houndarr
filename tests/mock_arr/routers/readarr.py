@@ -1,8 +1,9 @@
 """Readarr mock router.
 
 Parent aggregate is the author; leaves are books. Mirrors Lidarr's contract
-(paginated wanted + flat library walk for upgrades) but uses the v1 API
-path with ``includeAuthor`` instead of ``includeArtist``.
+(paginated wanted + flat library walk for upgrades) with two differences:
+the wanted lists take ``includeAuthor`` instead of ``includeArtist``, and a
+library book names its author by id only.
 """
 
 from __future__ import annotations
@@ -109,7 +110,7 @@ def _library_shape(record: dict[str, Any], data: AppData) -> dict[str, Any]:
     has_file = leaf_id not in data.missing_ids
     book_file_count = 1 if has_file else 0
     return {
-        **record,
+        **{key: value for key, value in record.items() if key != "author"},
         "statistics": {
             "bookFileCount": book_file_count,
             "bookCount": 1,
@@ -165,7 +166,6 @@ def make_readarr_router(data: AppData) -> APIRouter:
 
     @router.get("/book")
     async def get_books(
-        include_author: bool = Query(False, alias="includeAuthor"),
         author_id: int | None = Query(None, alias="authorId"),
     ) -> list[dict[str, Any]]:
         records = data.leaves

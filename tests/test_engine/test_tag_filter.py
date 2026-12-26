@@ -179,6 +179,23 @@ class TestTagFilterPolicyPerPass:
         assert policy.exclude_for(SearchKind.cutoff) == ("all", "c")
         assert policy.exclude_for(SearchKind.upgrade) == ("all", "u")
 
+    @pytest.mark.parametrize(
+        ("policy", "passes"),
+        [
+            (TagFilterPolicy(), []),
+            (TagFilterPolicy(include=("a",)), list(SearchKind)),
+            (TagFilterPolicy(exclude=("a",)), list(SearchKind)),
+            (TagFilterPolicy(missing_exclude=("a",)), [SearchKind.missing]),
+            (TagFilterPolicy(cutoff_exclude=("a",)), [SearchKind.cutoff]),
+            (TagFilterPolicy(upgrade_exclude=("a",)), [SearchKind.upgrade]),
+        ],
+        ids=["none", "include", "exclude", "missing-own", "cutoff-own", "upgrade-own"],
+    )
+    def test_applies_to_the_passes_with_a_label(
+        self, policy: TagFilterPolicy, passes: list[SearchKind]
+    ) -> None:
+        assert [kind for kind in SearchKind if policy.applies_to(kind)] == passes
+
 
 class TestResolveTagFilterIds:
     """``_resolve_tag_filter_ids`` runs once per cycle.

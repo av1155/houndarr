@@ -384,7 +384,7 @@ async def _resolve_tag_filter_ids(
     policy = instance.tag_filter
     resolved = dict.fromkeys(SearchKind, _NO_TAG_FILTER)
     enabled = _enabled_kinds(instance)
-    labelled = [kind for kind in enabled if policy.include or policy.exclude_for(kind)]
+    labelled = [kind for kind in enabled if policy.applies_to(kind)]
     if not labelled:
         return resolved, None
 

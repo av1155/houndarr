@@ -16,6 +16,7 @@ from houndarr.engine.adapters._common import (
     build_wanted_candidate,
     compute_default_snapshot,
     walk_wanted,
+    wanted_parents,
 )
 from houndarr.engine.candidates import (
     SearchCandidate,
@@ -327,7 +328,16 @@ async def fetch_reconcile_sets(
             for item in await _library_upgrade_pool(client, cutoff.items)
         ]
         upgrade_set = frozenset((str(c.item_type), c.item_id) for c in upgrade_candidates)
-    return ReconcileSets(missing=missing_set, cutoff=cutoff_set, upgrade=upgrade_set)
+    return ReconcileSets(
+        missing=missing_set,
+        cutoff=cutoff_set,
+        upgrade=upgrade_set,
+        wanted_parents=wanted_parents(
+            LidarrSearchMode.album,
+            (instance.missing.lidarr_search_mode, missing_set),
+            (instance.cutoff.cutoff_lidarr_search_mode, cutoff_set),
+        ),
+    )
 
 
 async def fetch_instance_snapshot(

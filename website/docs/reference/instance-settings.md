@@ -290,7 +290,9 @@ Maximum successful cutoff searches per hour.
 
 Cutoff searches use separate cap and cooldown from missing
 searches, so the two passes do not draw from the same budget. The
-missing-pass release-aware retry does not apply to cutoff searches.
+exception is a cooldown on a season, artist, or author
+([Cutoff Search Mode](#cutoff-search-mode)). The missing-pass
+release-aware retry does not apply to cutoff searches.
 
 ### Cutoff Tag Exclude
 
@@ -310,18 +312,19 @@ and upgrade search modes.
 
 The advanced mode sends at most one `SeasonSearch`, `ArtistSearch`, or
 `AuthorSearch` per pass for each season, artist, or author with an item
-below cutoff, and tracks the cooldown on that parent. Season 0 specials
-are still searched per episode.
+below cutoff, and tracks the cooldown on that parent. When the missing
+or upgrade pass also searches by season, artist, or author, the passes
+share that cooldown: a search from one holds back the others.
 
 Each of these searches covers every monitored item under the parent,
 missing ones included. One search can start several downloads, and it
 counts once against `Cutoff Cap`.
 
-- Sonarr v4 takes a full-season pack only when no file in the season
-  already meets cutoff. The upgrade pass never searches a season like
-  that, because it only takes episodes that meet cutoff.
-- Lidarr can accept a discography release in this mode, but usually
-  prefers single albums when it finds them.
+The upgrade pass only takes items that already meet cutoff, so it never
+searches a season, artist, or author whose files are all below it. This
+mode does.
+
+- Lidarr can accept a discography release in this mode.
 - A Readarr author search can miss a release that a book search finds,
   mostly for books with a subtitle. Houndarr does not follow it with a
   book search.

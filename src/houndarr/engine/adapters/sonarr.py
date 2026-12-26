@@ -22,6 +22,7 @@ from houndarr.engine.adapters._common import (
     build_wanted_candidate,
     compute_default_snapshot,
     walk_wanted,
+    wanted_parents,
 )
 from houndarr.engine.candidates import (
     SearchCandidate,
@@ -446,7 +447,16 @@ async def fetch_reconcile_sets(
         if complete:
             upgrade_candidates = [adapt_upgrade(item, instance) for item in episodes]
             upgrade_set = frozenset((str(c.item_type), c.item_id) for c in upgrade_candidates)
-    return ReconcileSets(missing=missing_set, cutoff=cutoff_set, upgrade=upgrade_set)
+    return ReconcileSets(
+        missing=missing_set,
+        cutoff=cutoff_set,
+        upgrade=upgrade_set,
+        wanted_parents=wanted_parents(
+            SonarrSearchMode.episode,
+            (instance.missing.sonarr_search_mode, missing_set),
+            (instance.cutoff.cutoff_sonarr_search_mode, cutoff_set),
+        ),
+    )
 
 
 async def fetch_instance_snapshot(

@@ -238,6 +238,79 @@ async def test_a_parent_on_both_lists_is_searched_once_when_both_passes_group(
     assert sorted(searched) == sorted(missing | cutoff)
 
 
+@pytest.mark.asyncio()
+@_each_app
+@respx.mock
+async def test_a_parent_that_leaves_the_missing_list_stays_on_cutoff_cooldown(
+    seeded_instances: None, app: _App
+) -> None:
+    """The missing pass stamps the shared row, so the cutoff list has to keep it too."""
+    data = app.serve()
+    missing = app.parents(data, data.missing_ids)
+    cutoff = app.parents(data, data.cutoff_ids)
+    assert missing & cutoff, "a parent must be on both lists"
+    instance = app.instance(missing_enabled=True, **app.missing_grouped, **app.cutoff_grouped)
+    assert await run_instance_search(instance, MASTER_KEY) == len(missing | cutoff)
+
+    data.missing_ids.clear()
+    await reconcile_cooldowns(app.instance_id, await app.reconcile_sets(instance))
+
+    assert await run_instance_search(instance, MASTER_KEY) == 0
+    assert len(data.command_log.entries) == len(missing | cutoff)
+
+    done = min(cutoff)
+    data.cutoff_ids -= {leaf["id"] for leaf in data.leaves if app.parent_id(leaf) == done}
+    removed = await reconcile_cooldowns(app.instance_id, await app.reconcile_sets(instance))
+    assert removed == 1, "a cooldown ends once neither list holds the parent"
+
+
+@pytest.mark.asyncio()
+@_each_app
+@respx.mock
+async def test_a_cutoff_cooldown_outlives_the_grouped_mode_while_the_missing_pass_groups(
+    seeded_instances: None, app: _App
+) -> None:
+    data = app.serve()
+    missing = app.parents(data, data.missing_ids)
+    cutoff = app.parents(data, data.cutoff_ids)
+    assert missing & cutoff, "a parent must be on both lists"
+    await run_instance_search(app.instance(**app.cutoff_grouped), MASTER_KEY)
+    first = await get_log_rows()
+
+    switched = app.instance(missing_enabled=True, cutoff_enabled=False, **app.missing_grouped)
+    await reconcile_cooldowns(app.instance_id, await app.reconcile_sets(switched))
+    await run_instance_search(switched, MASTER_KEY)
+
+    second = (await get_log_rows())[len(first) :]
+    assert {r["item_id"] for r in second if r["action"] == "searched"} == missing - cutoff
+
+
+@pytest.mark.asyncio()
+@_each_app
+@pytest.mark.parametrize(
+    ("missing_groups", "cutoff_groups", "known"),
+    [(True, False, True), (False, True, False), (True, True, False), (False, False, True)],
+)
+@respx.mock
+async def test_an_unread_cutoff_list_hides_parents_only_when_the_cutoff_pass_groups(
+    app: _App, missing_groups: bool, cutoff_groups: bool, known: bool
+) -> None:
+    """Otherwise an instance that never groups its cutoff pass would keep parent rows for good."""
+    data = app.serve()
+    modes = {
+        **(app.missing_grouped if missing_groups else {}),
+        **(app.cutoff_grouped if cutoff_groups else {}),
+    }
+    instance = app.instance(**modes)
+    async with app.module.make_client(instance) as client:
+        walks: WantedWalks = {"cutoff": WantedWalk([], complete=False, capped=True)}
+        sets = await app.module.fetch_reconcile_sets(client, instance, walks=walks)
+
+    parents = {(app.item_type, i) for i in app.parents(data, data.missing_ids)}
+    expected = (parents if missing_groups else set()) if known else None
+    assert sets.wanted_parents == expected
+
+
 @pytest.mark.parametrize(
     ("app", "item", "item_id"),
     [

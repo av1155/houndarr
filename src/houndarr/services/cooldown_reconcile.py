@@ -19,6 +19,8 @@ not appear in the matching ``search_kind`` set.  An empty
 :class:`ReconcileSets` (e.g. a mid-fetch failure) is a hard skip: never
 drive the DB to an empty state from an unreliable source.  A ``None``
 pass (its list could not be read in full) keeps every row of that pass.
+A parent's missing or cutoff row also stays while the other wanted pass
+lists the parent (see ``ReconcileSets.wanted_parents``).
 """
 
 from __future__ import annotations
@@ -89,8 +91,12 @@ async def reconcile_cooldowns(instance_id: int, sets: ReconcileSets) -> int:
             if valid is None:
                 continue
             key = (str(row["item_type"]), int(row["item_id"]))
-            if key not in valid:
-                stale.append(int(row["id"]))
+            if key in valid:
+                continue
+            is_wanted_parent = key[1] < 0 and kind != "upgrade"
+            if is_wanted_parent and (sets.wanted_parents is None or key in sets.wanted_parents):
+                continue
+            stale.append(int(row["id"]))
 
         if not stale:
             return 0

@@ -58,8 +58,9 @@ class ReconcileSets:
     album / book / scene searches, or the negative synthetic ids
     (e.g. ``-(series_id * 1000 + season_number)``) that context-mode
     adapters stamp when the search was dispatched at the parent
-    level.  A cooldown row is considered live iff its ``(item_type,
-    item_id)`` appears in the matching ``search_kind`` set.
+    level.  A cooldown row is live while its ``(item_type, item_id)``
+    appears in the matching ``search_kind`` set, or under the
+    ``wanted_parents`` rule below.
 
     The adapter populates both leaves AND synthetics in one pass:
     synthetics are derived from the leaf wanted list by grouping on
@@ -72,11 +73,18 @@ class ReconcileSets:
     not add up, a series that failed to load); the reconciler leaves
     that pass's rows alone rather than delete cooldowns for items it
     never saw.
+
+    ``wanted_parents`` holds the synthetic ids on the list of any wanted
+    pass that searches by parent.  A parent can be on both lists while
+    its one row names only the pass that searched it last, so a missing
+    or cutoff row of a parent also lives while it appears here.  ``None``
+    means one of those lists was not read in full.
     """
 
     missing: frozenset[tuple[str, int]] | None
     cutoff: frozenset[tuple[str, int]] | None
     upgrade: frozenset[tuple[str, int]] | None
+    wanted_parents: frozenset[tuple[str, int]] | None = frozenset()
 
     @classmethod
     def empty(cls) -> ReconcileSets:

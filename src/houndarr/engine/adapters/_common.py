@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
+from enum import StrEnum
 from functools import partial
 from typing import Any, Protocol
 
@@ -258,6 +259,25 @@ async def walk_wanted[T](
     if walks is not None:
         walks[kind] = walk
     return walk
+
+
+def wanted_parents(
+    item_mode: StrEnum, *passes: tuple[StrEnum, frozenset[tuple[str, int]] | None]
+) -> frozenset[tuple[str, int]] | None:
+    """Return :attr:`ReconcileSets.wanted_parents` for the missing and cutoff *passes*.
+
+    Each pass is its search mode and its reconcile set.  A pass in
+    *item_mode* searches no parent, so it is left out: its list failing
+    to read must not keep the other pass's parent rows.
+    """
+    parents: set[tuple[str, int]] = set()
+    for mode, pairs in passes:
+        if mode == item_mode:
+            continue
+        if pairs is None:
+            return None
+        parents.update(pair for pair in pairs if pair[1] < 0)
+    return frozenset(parents)
 
 
 @dataclass(frozen=True, slots=True)

@@ -11,7 +11,8 @@ shaping).
 Contents:
 
 - :class:`ConnectionCheck` captures the result of the live
-  connection probe (reachable flag + app name + version).
+  connection probe (reachable flag plus the remote's identity, or
+  the error that stopped the probe).
 - :class:`SearchModes` captures the four resolved per-app enum
   values :func:`resolve_search_modes` returns.
 - :data:`API_KEY_UNCHANGED` is the form-layer sentinel the
@@ -43,6 +44,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import httpx
+
 from houndarr.clients.base import ArrClient
 from houndarr.clients.lidarr import LidarrClient
 from houndarr.clients.radarr import RadarrClient
@@ -50,6 +53,7 @@ from houndarr.clients.readarr import ReadarrClient
 from houndarr.clients.sonarr import SonarrClient
 from houndarr.clients.whisparr_v2 import WhisparrV2Client
 from houndarr.clients.whisparr_v3 import WhisparrV3Client
+from houndarr.errors import ClientError
 from houndarr.services.instances import (
     InstanceType,
     LidarrSearchMode,
@@ -74,15 +78,17 @@ API_KEY_MISSING_MESSAGE = "Provide an API key."
 class ConnectionCheck:
     """Result of a connection test against an *arr instance.
 
-    ``reachable`` is the only field that is always populated; the
-    others carry the remote's self-reported identity when the probe
-    succeeded and stay ``None`` when it failed.
+    ``reachable`` is the only field that is always populated.
+    ``app_name``, ``version`` and ``instance_name`` carry the remote's
+    self-reported identity when the probe succeeded; ``error`` is what
+    stopped it when it failed.
     """
 
     reachable: bool
     app_name: str | None = None
     version: str | None = None
     instance_name: str | None = None
+    error: Exception | None = None
 
 
 _APP_NAME_TO_TYPE: dict[str, InstanceType] = {
@@ -94,6 +100,11 @@ _APP_NAME_TO_TYPE: dict[str, InstanceType] = {
     # disambiguation is handled in type_mismatch_message.
     "whisparr": InstanceType.whisparr_v2,
 }
+
+
+def _app_label(instance_type: InstanceType) -> str:
+    """Return the app's name as the form's type list shows it, such as ``Whisparr v3``."""
+    return instance_type.value.replace("_", " ").capitalize()
 
 
 def _whisparr_version_major(version: str | None) -> int | None:
@@ -158,8 +169,40 @@ def type_mismatch_message(check: ConnectionCheck, selected: InstanceType) -> str
     if detected is None:
         return None
     if detected != selected:
-        return f"Type mismatch: this URL is running {check.app_name}, not {selected.value.title()}."
+        return f"Type mismatch: this URL is running {check.app_name}, not {_app_label(selected)}."
     return None
+
+
+def _connection_failure_message(error: Exception | None, selected: InstanceType) -> str:
+    """Return the user-facing reason a connection test failed.
+
+    Args:
+        error: What :func:`check_connection` caught.  Only an HTTP status
+            changes the text; the body and the URL's login never reach it.
+        selected: The :class:`InstanceType` the user picked in the form.
+    """
+    if not isinstance(error, httpx.HTTPStatusError):
+        return "Connection failed. Check URL/API key and try again."
+
+    app = _app_label(selected)
+    status = error.response.status_code
+    # ASP.NET Core's host filter writes this body; Readarr has no Allowed Hosts setting.
+    if (
+        status == 400
+        and selected != InstanceType.readarr
+        and "Invalid Hostname" in error.response.text
+    ):
+        advice = (
+            f'{app} refused the hostname "{error.request.url.host}". '
+            f"In {app}, add it to Allowed Hosts under Settings > General, then restart {app}."
+        )
+    elif status == 400:
+        advice = f"Check the URL, including http or https, and any reverse proxy in front of {app}."
+    elif status >= 500:
+        advice = f"{app}, or a proxy in front of it, cannot answer right now. Try again shortly."
+    else:
+        advice = "Check URL/API key and try again."
+    return f"Connection failed: HTTP {status}. {advice}"
 
 
 # Upper limits for the instance number fields.  The batch and series-window
@@ -571,7 +614,7 @@ async def run_connection_test(
     if not check.reachable:
         return ConnectionTestOutcome(
             ok=False,
-            message="Connection failed. Check URL/API key and try again.",
+            message=_connection_failure_message(check.error, instance_type),
             status_code=422,
         )
 
@@ -621,18 +664,17 @@ async def check_connection(
 
     Returns:
         :class:`ConnectionCheck` with ``reachable=True`` plus the
-        remote's self-reported ``app_name`` and ``version`` on
-        success, or ``reachable=False`` with both optional fields
-        ``None`` on any probe failure (transport, HTTP error, or
-        client validation error; the client's ``ping()`` wraps all
-        three into a single ``None`` return per
-        :data:`~houndarr.clients.base.ArrClient._PING_SAFE_ERRORS`).
+        remote's self-reported identity on success, or
+        ``reachable=False`` plus the ``error`` on any probe failure
+        (transport, HTTP status, or an answer that is not a system
+        status).
     """
-    client = build_client(instance_type, url, api_key)
-    async with client:
-        status = await client.ping()
-    if status is None:
-        return ConnectionCheck(reachable=False)
+    try:
+        # httpx refuses a malformed URL or a non-ASCII key while the client is built.
+        async with build_client(instance_type, url, api_key) as client:
+            status = await client.ping()
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, ClientError) as exc:
+        return ConnectionCheck(reachable=False, error=exc)
     return ConnectionCheck(
         reachable=True,
         app_name=status.app_name,

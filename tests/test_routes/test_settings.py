@@ -6,6 +6,7 @@ import inspect
 import re
 from collections.abc import Awaitable, Callable
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
@@ -934,6 +935,31 @@ def test_connection_check_appname_unknown(app: TestClient, monkeypatch: pytest.M
     assert b"Connected to Bookshelf" in resp.content
 
 
+def test_connection_check_shows_the_refused_hostname(
+    app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dialog gets the Allowed Hosts advice, escaped for HTML (#1028)."""
+    request = httpx.Request("GET", "http://sonarr:8989/api/v3/system/status")
+    refusal = httpx.Response(400, text="Bad Request - Invalid Hostname", request=request)
+
+    async def _refused(self: ArrClient) -> SystemStatus:
+        raise httpx.HTTPStatusError("400", request=request, response=refusal)
+
+    monkeypatch.setattr(ArrClient, "ping", _refused)
+    _login(app)
+    resp = app.post(
+        "/settings/instances/test-connection",
+        data={"type": "sonarr", "url": "http://sonarr:8989", "api_key": "abc"},
+        headers=csrf_headers(app),
+    )
+    assert resp.status_code == 422
+    assert resp.headers["HX-Trigger"] == "houndarr-connection-test-failure"
+    assert (
+        "Sonarr refused the hostname &quot;sonarr&quot;. "
+        "In Sonarr, add it to Allowed Hosts under Settings &gt; General"
+    ) in resp.text
+
+
 def test_create_rejects_type_mismatch(app: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """Instance creation should be blocked if the remote app type mismatches."""
 
@@ -1165,14 +1191,14 @@ def test_refused_connection_asks_for_a_new_test(
 @pytest.mark.parametrize(
     ("status", "message"),
     [
-        (None, "Connection test failed. Re-test before"),
+        (httpx.ConnectError("refused"), "Connection test failed. Re-test before"),
         (SystemStatus(app_name="Radarr", version="6.0.0"), "Type mismatch"),
     ],
 )
 def test_remote_refusal_asks_for_a_new_test(
     app: TestClient,
     monkeypatch: pytest.MonkeyPatch,
-    status: SystemStatus | None,
+    status: SystemStatus | httpx.ConnectError,
     message: str,
 ) -> None:
     _login(app)
@@ -1181,7 +1207,9 @@ def test_remote_refusal_asks_for_a_new_test(
     )
     assert created.status_code == 200
 
-    async def _ping(self: ArrClient) -> SystemStatus | None:
+    async def _ping(self: ArrClient) -> SystemStatus:
+        if isinstance(status, httpx.ConnectError):
+            raise status
         return status
 
     monkeypatch.setattr(ArrClient, "ping", _ping)

@@ -19,7 +19,9 @@ has one test:
 * Sentinel with an existing instance_id -> uses the stored api_key
   on the probe (verified by asserting the bytes passed into the
   monkey-patched check_connection).
-* Reachable=False from the probe -> 422, "Connection failed. ..."
+* Reachable=False from the probe -> 422, "Connection failed. ...", or
+  "Connection failed: HTTP <status>. ..." with advice that fits the
+  status when the *arr answered with an error.
 * Type mismatch (app_name disagrees) -> 422, mismatch message.
 * Success without instance_id (add flow) -> 200, "add this instance".
 * Success with instance_id (edit flow) -> 200, "save changes".
@@ -31,7 +33,9 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
+import respx
 from cryptography.fernet import Fernet
 
 from houndarr.services.instance_validation import (
@@ -389,6 +393,172 @@ async def test_success_with_instance_name_but_no_version(
     assert outcome.message == (
         'Connected to Sonarr (instance "Sonarr Anime"). You can now add this instance.'
     )
+
+
+# Failure messages, through each app's real client
+
+_APPS = [
+    ("radarr", "/api/v3", "Radarr"),
+    ("sonarr", "/api/v3", "Sonarr"),
+    ("lidarr", "/api/v1", "Lidarr"),
+    ("readarr", "/api/v1", "Readarr"),
+    ("whisparr_v2", "/api/v3", "Whisparr v2"),
+    ("whisparr_v3", "/api/v3", "Whisparr v3"),
+]
+_APPS_WITH_ALLOWED_HOSTS = [app for app in _APPS if app[0] != "readarr"]
+
+# ASP.NET Core's answer to a hostname its host filter does not list.
+_INVALID_HOSTNAME = httpx.Response(
+    400,
+    html=(
+        "<HTML><HEAD><TITLE>Bad Request</TITLE></HEAD>"
+        "<BODY><h2>Bad Request - Invalid Hostname</h2>"
+        "<hr><p>HTTP Error 400. The request hostname is invalid.</p></BODY></HTML>"
+    ),
+)
+_PLAIN_HTTP_TO_HTTPS_PORT = httpx.Response(
+    400, html="<center>The plain HTTP request was sent to HTTPS port</center>"
+)
+_NO_STATUS_MESSAGE = "Connection failed. Check URL/API key and try again."
+
+
+async def _failed_test_message(
+    type_value: str,
+    api: str,
+    *,
+    answer: httpx.Response | None = None,
+    error: Exception | None = None,
+    url: str = "http://arr.example:8989",
+) -> str:
+    """Run a connection test against a mocked *arr and return the refusal's text."""
+    with respx.mock:
+        route = respx.get(path=f"{api}/system/status")
+        route.mock(return_value=answer, side_effect=error)
+        outcome = await run_connection_test(
+            master_key=b"", type_value=type_value, url=url, api_key="secret-key"
+        )
+        assert route.call_count == 1
+    assert outcome.ok is False
+    assert outcome.status_code == 422
+    return outcome.message
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(("type_value", "api", "app"), _APPS_WITH_ALLOWED_HOSTS)
+async def test_refused_hostname_points_at_allowed_hosts(
+    type_value: str, api: str, app: str
+) -> None:
+    """The host filter's 400 names the hostname to list and the restart it needs (#1028)."""
+    message = await _failed_test_message(type_value, api, answer=_INVALID_HOSTNAME)
+    assert message == (
+        f'Connection failed: HTTP 400. {app} refused the hostname "arr.example". '
+        f"In {app}, add it to Allowed Hosts under Settings > General, then restart {app}."
+    )
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(("type_value", "api", "app"), _APPS)
+async def test_other_http_400_points_at_the_url(type_value: str, api: str, app: str) -> None:
+    """A 400 that is not the host filter's never mentions Allowed Hosts."""
+    message = await _failed_test_message(type_value, api, answer=_PLAIN_HTTP_TO_HTTPS_PORT)
+    assert message == (
+        "Connection failed: HTTP 400. Check the URL, including http or https, "
+        f"and any reverse proxy in front of {app}."
+    )
+
+
+@pytest.mark.asyncio()
+async def test_readarr_is_not_sent_to_a_setting_it_lacks() -> None:
+    """Readarr has no Allowed Hosts, so another server refused the hostname."""
+    message = await _failed_test_message("readarr", "/api/v1", answer=_INVALID_HOSTNAME)
+    assert message == (
+        "Connection failed: HTTP 400. Check the URL, including http or https, "
+        "and any reverse proxy in front of Readarr."
+    )
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("status", [500, 502, 503, 504, 522])
+async def test_server_error_says_to_try_again(status: int) -> None:
+    """A starting *arr answers 503, so the API key is not what to check."""
+    message = await _failed_test_message("sonarr", "/api/v3", answer=httpx.Response(status))
+    assert message == (
+        f"Connection failed: HTTP {status}. Sonarr, or a proxy in front of it, "
+        "cannot answer right now. Try again shortly."
+    )
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("status", [302, 307, 401, 403, 404, 407, 429])
+async def test_other_statuses_are_named(status: int) -> None:
+    """Every other refusal keeps the URL and API key advice and names its status."""
+    message = await _failed_test_message("sonarr", "/api/v3", answer=httpx.Response(status))
+    assert message == f"Connection failed: HTTP {status}. Check URL/API key and try again."
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectError("refused"),
+        httpx.ReadTimeout(""),
+        httpx.DecodingError("bad gzip"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+async def test_no_answer_names_no_status(error: Exception) -> None:
+    """Without an answer there is no status to name."""
+    assert await _failed_test_message("sonarr", "/api/v3", error=error) == _NO_STATUS_MESSAGE
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(200, html="<title>Log in</title>"),
+        httpx.Response(200, json=["not", "a", "status"]),
+        httpx.Response(302, headers={"Location": "http://127.0.0.1/login"}),
+    ],
+    ids=["login-page", "wrong-shape", "redirect-to-loopback"],
+)
+async def test_unusable_answer_names_no_status(answer: httpx.Response) -> None:
+    """An answer Houndarr cannot use keeps the plain message."""
+    assert await _failed_test_message("sonarr", "/api/v3", answer=answer) == _NO_STATUS_MESSAGE
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("url", "api_key"),
+    [("http://sonarr:abc", "key"), ("http://sonarr:8989", "kéy")],
+    ids=["port-not-a-number", "key-not-ascii"],
+)
+async def test_input_the_client_refuses_fails_the_test(url: str, api_key: str) -> None:
+    """httpx raises on these while the client is built, before any request."""
+    outcome = await run_connection_test(
+        master_key=b"", type_value="sonarr", url=url, api_key=api_key
+    )
+    assert outcome == ConnectionTestOutcome(ok=False, message=_NO_STATUS_MESSAGE, status_code=422)
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("url", "hostname"),
+    [
+        ("http://bob:hunter2@sonarr.lan:8989/sonarr", "sonarr.lan"),
+        ("http://bob:hunter2@Sonarr.LAN:8989/", "sonarr.lan"),
+        ("http://[fd00::10]:8989", "fd00::10"),
+        ("http://192.168.0.100:8989", "192.168.0.100"),
+    ],
+)
+async def test_refused_hostname_is_the_only_part_of_the_url_shown(url: str, hostname: str) -> None:
+    """The message never carries the URL's login, port or path, nor the API key."""
+    path = httpx.URL(url).path.rstrip("/")
+    message = await _failed_test_message(
+        "sonarr", f"{path}/api/v3", answer=_INVALID_HOSTNAME, url=url
+    )
+    assert f'refused the hostname "{hostname}".' in message
+    for secret in ("bob", "hunter2", "8989", "secret-key"):
+        assert secret not in message
 
 
 def test_connection_test_outcome_is_frozen_slotted() -> None:

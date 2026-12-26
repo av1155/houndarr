@@ -641,8 +641,8 @@ def test_logout_allows_legacy_session_without_csrf(app: TestClient) -> None:
 
     serializer = asyncio.run(_get_serializer())
     legacy_token = serializer.dumps({"ts": int(time.time())})
+    app.cookies.clear()
     app.cookies.set(SESSION_COOKIE_NAME, legacy_token)
-    app.cookies.pop("houndarr_csrf", None)
 
     response = app.post("/logout", follow_redirects=False)
     assert response.status_code == 303

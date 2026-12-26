@@ -242,7 +242,7 @@ class ArrClient(ABC):
     Override :attr:`_SYSTEM_STATUS_PATH` for apps whose API version differs
     from the v3 default (e.g. Lidarr and Readarr use ``/api/v1/``).
 
-    Subclasses with ``/wanted`` endpoints (every paginated client today
+    Subclasses that read the ``/wanted`` endpoints (every client today
     apart from Whisparr v3) override the four ``_WANTED_*`` class-level
     hooks and let :meth:`_fetch_wanted_page` and :meth:`_fetch_wanted_total`
     do the request shaping, validation, and typed-error wrap.
@@ -264,8 +264,8 @@ class ArrClient(ABC):
     _QUEUE_DETAILS_EMBED_PARAM: ClassVar[str | None] = None
     _TAG_PATH: ClassVar[str] = "/api/v3/tag"
 
-    # Class-level hooks for the /wanted template.  Subclasses with a /wanted
-    # endpoint override these; Whisparr v3 leaves them unset because it
+    # Class-level hooks for the /wanted template.  Subclasses that read
+    # /wanted override these; Whisparr v3 leaves them unset because it
     # computes totals from /api/v3/movie instead.  See _fetch_wanted_page
     # for the per-hook contract.
     _WANTED_BASE_PATH: ClassVar[str] = "/api/v3/wanted"
@@ -531,7 +531,7 @@ class ArrClient(ABC):
         omitting the embed keeps that probe as cheap as the *arr APIs
         allow.
 
-        Subclasses without ``/wanted`` endpoints (Whisparr v3) leave the
+        Subclasses that do not read ``/wanted`` (Whisparr v3) leave the
         hooks unset and never call this method; calling it on a client
         whose :attr:`_WANTED_ENVELOPE` is unset raises
         :class:`NotImplementedError` so the misconfiguration surfaces
@@ -603,12 +603,12 @@ class ArrClient(ABC):
     ) -> WantedPage[Any]:
         """Return one page of ``/wanted/{kind}`` for a walk that must account for every item.
 
-        Every client with ``/wanted`` endpoints overrides this; Whisparr v3
-        has none.  ``get_missing`` and ``get_cutoff_unmet`` return the same
+        Every client that reads ``/wanted`` overrides this; Whisparr v3's
+        does not.  ``get_missing`` and ``get_cutoff_unmet`` return the same
         page's items alone.
 
         Raises:
-            NotImplementedError: The client has no paginated ``/wanted`` list.
+            NotImplementedError: The client does not read ``/wanted``.
             httpx.HTTPError: Non-2xx response or transport failure.
             pydantic.ValidationError: Response payload did not match the
                 declared envelope schema.
@@ -652,11 +652,10 @@ class ArrClient(ABC):
     async def _fetch_wanted_total(self, kind: WantedKind) -> int:
         """Default size-1 probe for ``/wanted/{kind}`` totals with typed wraps.
 
-        Subclasses with ``/wanted`` endpoints rely on this default and let
+        Subclasses that read ``/wanted`` rely on this default and let
         :meth:`get_wanted_total` collapse to a one-liner.  Whisparr v3
-        overrides :meth:`get_wanted_total` directly because it has no
-        ``/wanted`` path and computes the total from a cached
-        ``/api/v3/movie`` response.
+        overrides :meth:`get_wanted_total` directly and computes the total
+        from a cached ``/api/v3/movie`` response.
 
         Wraps raw ``httpx`` and ``pydantic`` failures into typed
         :class:`~houndarr.errors.ClientError` subclasses so callers get

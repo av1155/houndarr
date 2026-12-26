@@ -198,9 +198,9 @@ async def fetch_reconcile_sets(
 ) -> ReconcileSets:
     """Return the authoritative wanted / upgrade-pool sets for Whisparr v3.
 
-    Whisparr v3 has no ``/wanted`` endpoint; the client already caches
-    the full ``/api/v3/movie`` response for the whole lifetime of one
-    client context.  Read that cache three ways to build the sets
+    The client does not read ``/wanted``; it already caches the full
+    ``/api/v3/movie`` response for the whole lifetime of one client
+    context.  Read that cache three ways to build the sets
     without additional network calls: missing = monitored without
     file; cutoff = monitored with file but cutoff-unmet; upgrade =
     monitored with file and cutoff-met.  There is no context-mode
@@ -235,7 +235,7 @@ async def fetch_instance_snapshot(
 ) -> InstanceSnapshot:
     """Compose the dashboard snapshot for a Whisparr v3 instance.
 
-    Whisparr v3 has no ``/wanted`` endpoint, so the snapshot does not
+    The client does not read ``/wanted``, so the snapshot does not
     follow the shared :func:`compute_default_snapshot` path.  Instead
     it walks the cached ``/api/v3/movie`` response (also consumed by
     :func:`fetch_reconcile_sets` in the same client context, so the

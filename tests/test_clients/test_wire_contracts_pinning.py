@@ -2,7 +2,7 @@
 
 Sonarr, Radarr, Lidarr, Readarr, and Whisparr v2 all route through
 the shared ``_fetch_wanted_page`` template method on ``ArrClient``;
-Whisparr v3 stays a documented outlier (no ``/wanted`` endpoint).
+Whisparr v3 stays a documented outlier (it does not read ``/wanted``).
 
 Every client has a ``get_missing`` and a ``get_cutoff_unmet`` case
 pinning the sort key and direction, because a cutoff page sent without

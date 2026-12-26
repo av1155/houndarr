@@ -271,6 +271,22 @@ async def test_get_library_returns_all(client: WhisparrV3Client) -> None:
     assert cutoff_met_movie.cutoff_met is True
     cutoff_unmet_movie = next(m for m in results if m.movie_id == 102)
     assert cutoff_unmet_movie.cutoff_met is False
+    assert cutoff_unmet_movie.release_date == "2023-01-10T00:00:00Z"
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("movie_file", [None, {}])
+@respx.mock
+async def test_unreported_cutoff_counts_as_not_met(
+    client: WhisparrV3Client, movie_file: dict[str, object] | None
+) -> None:
+    """The cutoff list, its total and the library agree on a file with no cutoff state."""
+    movie = {**_MOVIE_RECORD_WITH_FILE, "movieFile": movie_file}
+    respx.get(f"{BASE}/api/v3/movie").mock(return_value=httpx.Response(200, json=[movie]))
+
+    assert [m.movie_id for m in await client.get_cutoff_unmet()] == [102]
+    assert await client.get_wanted_total("cutoff") == 1
+    assert [m.cutoff_met for m in await client.get_library()] == [False]
 
 
 # ---------------------------------------------------------------------------

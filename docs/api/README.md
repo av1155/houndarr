@@ -36,7 +36,7 @@ a running instance serves its own. `whisparr_v3_openapi.json` is from 3.6.5.1886
 a newer one, update `WHISPARR_V3_SNAPSHOT_SHA256` in `tests/test_docs_api.py`:
 
 ```bash
-curl --fail -H "X-Api-Key: <key>" http://localhost:6969/docs/v3/openapi.json \
+curl --fail http://localhost:6969/docs/v3/openapi.json \
   --output docs/api/whisparr_v3_openapi.json
 ```
 

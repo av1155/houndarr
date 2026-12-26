@@ -379,7 +379,7 @@ from upstream Readarr.
 - Use the request bodies in this file for search dispatch.
 - Keep payloads minimal.
 - Re-check runtime behavior when bumping supported \*arr versions.
-- Do not use "Bookshelf" in UI and documentation, use "Readarr"
+- The instance type is "Readarr" in the UI and documentation, never "Bookshelf".
 
 ## Upstream source URLs
 

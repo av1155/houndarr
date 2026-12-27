@@ -74,10 +74,32 @@ def test_a_switch_saves_what_was_sent_with_the_token_as_a_field(
 def test_the_password_changes_with_the_token_as_a_field(signed_in: TestClient) -> None:
     form = {**_PASSWORD_CHANGE, "csrf_token": get_csrf_token(signed_in)}
 
-    resp = signed_in.post("/settings/account/password", data=form)
+    resp = signed_in.post("/settings/account/password", data=form, follow_redirects=False)
 
-    assert resp.status_code == 200
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/settings"
+    assert "houndarr_flash" in resp.cookies
+    # The change issues a new token, and the next page has to carry that one.
+    token = get_csrf_token(signed_in)
+    assert token != form["csrf_token"]
+    assert f'name="csrf_token" value="{token}"' in signed_in.get("/settings").text
     assert _login(signed_in, _NEW_PASSWORD).status_code == 303
+
+
+def test_a_refused_change_without_htmx_opens_the_panel_with_the_message(
+    signed_in: TestClient,
+) -> None:
+    """The message sits in the Admin panel, which starts closed on every other page."""
+    assert 'data-open="false"' in signed_in.get("/settings").text
+    form = {**_PASSWORD_CHANGE, "new_password_confirm": "OtherValidPass1!"}
+
+    page = signed_in.post(
+        "/settings/account/password", data={**form, "csrf_token": get_csrf_token(signed_in)}
+    ).text
+
+    assert "New passwords do not match." in page
+    assert 'data-open="true"' in page
+    assert "data-start-open" in page
 
 
 def test_the_password_form_works_without_htmx(signed_in: TestClient) -> None:

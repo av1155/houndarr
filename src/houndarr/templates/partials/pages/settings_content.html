@@ -493,13 +493,14 @@
   <section
     id="admin-grouped"
     class="admin-panel mt-10 rounded-container border border-border-subtle bg-surface-1 overflow-hidden"
-    data-open="false"
+    data-open="{{ 'true' if account_error else 'false' }}"
+    {% if account_error %}data-start-open{% endif %}
   >
     <button
       type="button"
       id="admin-toggle"
       class="admin-panel__header w-full text-left flex items-center justify-between gap-4 px-5 sm:px-6 py-4 sm:py-5"
-      aria-expanded="false"
+      aria-expanded="{{ 'true' if account_error else 'false' }}"
       aria-controls="admin-body"
     >
       <div class="flex items-center gap-3 min-w-0">

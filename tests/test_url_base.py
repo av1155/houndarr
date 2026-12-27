@@ -520,7 +520,7 @@ def test_password_change_flash_cookie_stays_at_root_path(base_app: TestClient) -
             "new_password": "NewValidPass2!",
             "new_password_confirm": "NewValidPass2!",
         },
-        headers=csrf_headers(base_app),
+        headers={**csrf_headers(base_app), "HX-Request": "true"},
     )
     assert resp.status_code == 200
     flash = [c for c in resp.headers.get_list("set-cookie") if c.startswith("houndarr_flash=")]

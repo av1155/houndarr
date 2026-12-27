@@ -1048,8 +1048,9 @@ def test_password_form_works_without_htmx(
 ) -> None:
     """When htmx does not load, the browser submits the form itself (#1055).
 
-    The passwords have to stay out of the address, and the route has to get
-    them.  New passwords that differ change nothing and use up no sign-in.
+    The passwords have to stay out of the address, the route has to get
+    them, and the answer has to be visible.  New passwords that differ
+    change nothing and use up no sign-in.
     """
     from tests.e2e_browser.conftest import ADMIN_PASS
 
@@ -1065,11 +1066,17 @@ def test_password_form_works_without_htmx(
     form.locator('input[name="new_password"]').fill("NewValidPass1!")
     form.locator('input[name="new_password_confirm"]').fill("OtherValidPass1!")
     with page.expect_navigation() as navigation:
-        form.evaluate("f => f.submit()")
+        form.evaluate("f => f.requestSubmit()")
 
     assert page.url == f"{houndarr_url}/settings/account/password"
     assert navigation.value.status == 422
-    assert "New passwords do not match." in page.content()
+    message = page.locator("#admin-security").get_by_text("New passwords do not match.")
+    expect(message).to_be_in_viewport()
+    expect(page.locator("#admin-toggle")).to_have_attribute("aria-expanded", "true")
+
+    # Only that page opens the panel by itself.
+    page.goto(f"{houndarr_url}/settings")
+    expect(page.locator("#admin-toggle")).to_have_attribute("aria-expanded", "false")
 
 
 # ---------------------------------------------------------------------------

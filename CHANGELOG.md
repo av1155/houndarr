@@ -15,7 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The missing pass logs its own `starting missing pass (batch_size=N)` and `missing pass complete: N searched` lines, and `starting search cycle` no longer carries the batch size. (#993)
-- A hand-made `houndarr.masterkey` that contains `+` or `/` now stops Houndarr from starting; put `-` for `+` and `_` for `/` to keep the same key. A key Houndarr generated never contains them. (#1024)
 
 ### Fixed
 

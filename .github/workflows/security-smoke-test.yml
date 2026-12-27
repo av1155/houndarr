@@ -86,7 +86,7 @@ jobs:
       - name: Wait for health
         run: |
           for i in $(seq 1 30); do
-            if curl -sf http://localhost:8877/api/health | grep -q '"status":"ok"'; then
+            if grep -q '"status":"ok"' < <(curl -sf http://localhost:8877/api/health); then
               echo "Houndarr is healthy (attempt $i)"
               exit 0
             fi

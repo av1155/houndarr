@@ -129,8 +129,8 @@ def _keep_each_pool_to_one_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
 
     ``TestClient`` runs the app in one event loop; ``asyncio.run`` and async
     tests use the database from another.  A pool's lock works in one loop
-    only, so sharing it raised ``bound to a different event loop`` whenever
-    both sides used the database at the same moment (issue #1047).
+    only, so sharing it could raise ``bound to a different event loop`` or
+    hang when one side had to wait for the other (issue #1047).
     """
     get_pool = database._get_or_create_pool
     owners: dict[SQLiteConnectionPool, asyncio.AbstractEventLoop] = {}

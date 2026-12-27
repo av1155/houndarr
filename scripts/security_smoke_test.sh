@@ -22,6 +22,7 @@
 set -euo pipefail
 
 HOST="${1:-http://localhost:8877}"
+[[ "$HOST" == *://* ]] || HOST="http://$HOST"
 PASSWORD="${2:-}"
 USERNAME="admin"
 CONTAINER="${HOUNDARR_CONTAINER-houndarr-dev}"
@@ -53,8 +54,8 @@ INSTANCE_ID=""
 
 # Usage: _test_instance add API_KEY (prints the new id) | _test_instance remove ID
 _test_instance() {
-    docker exec -i "$CONTAINER" python3 - "$@" 2>/dev/null <<'PY'
-import asyncio, sys
+    docker exec -i "$CONTAINER" python3 - "$@" <<'PY'
+import asyncio, os, sys
 from houndarr.crypto import ensure_master_key
 from houndarr.database import close_all_pools, set_db_path
 from houndarr.services.instances import InstanceType, create_instance, delete_instance
@@ -66,6 +67,9 @@ async def main(action, value):
         if action == "remove":
             await delete_instance(int(value))
             return
+        # ensure_master_key would create a missing key file, and section 7
+        # would then find it.
+        os.stat("/data/houndarr.masterkey")
         # 192.0.2.1 is a documentation address, so nothing answers there.
         instance = await create_instance(
             master_key=ensure_master_key("/data"),
@@ -84,15 +88,20 @@ asyncio.run(main(*sys.argv[1:]))
 PY
 }
 
-_cleanup() {
+_remove_instance() {
     if [ -n "$INSTANCE_ID" ] && ! _test_instance remove "$INSTANCE_ID"; then
-        echo "Could not remove instance $INSTANCE_ID (security-smoke-test)"
+        _fail "Could not remove instance $INSTANCE_ID (security-smoke-test)"
     fi
-    rm -rf "$TMP"
+    INSTANCE_ID=""
 }
-trap _cleanup EXIT
 
-# Both print the status and leave the body in $BODY; redirects are not followed.
+# An interrupted run still removes the instance and the session cookie.  Bash
+# 5.3 skips the EXIT trap after a closed pipe or a hangup, hence the second one.
+trap '_remove_instance; rm -rf "$TMP"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
+
+# Both print the status and leave the body in $BODY; redirects are not
+# followed.  Without an answer curl fails, and || true keeps its 000.
 _signed_out() { curl -s -o "$BODY" -w "%{http_code}" "$@" || true; }
 _signed_in() { _signed_out -c "$JAR" -b "$JAR" "$@"; }
 
@@ -295,10 +304,12 @@ fi
 
 _section "6. Admin endpoints and the failed sign-in limit"
 
-# Usage: _factory_reset PHRASE PASSWORD
+# Usage: _factory_reset PHRASE
+# Always sends a wrong password: with the right one, a broken check would wipe
+# the data.
 _factory_reset() {
     _signed_in -H "X-CSRF-Token: $(awk '$6 == "houndarr_csrf" { print $7 }' "$JAR")" \
-        --data-urlencode "confirm_phrase=$1" --data-urlencode "current_password=$2" \
+        -d "confirm_phrase=$1&current_password=definitely-not-the-password" \
         "$HOST/settings/admin/factory-reset"
 }
 
@@ -313,11 +324,12 @@ if [[ "$AUTHENTICATED" == "1" ]]; then
         fi
     done
 
-    SC=$(_factory_reset nope "$PASSWORD")
-    if [[ "$SC" == "422" ]]; then
+    # The message shows that the phrase was refused, not the password.
+    SC=$(_factory_reset nope)
+    if [[ "$SC" == "422" ]] && grep -q "Type RESET" "$BODY"; then
         _pass "Factory reset with the wrong phrase -> 422"
     else
-        _fail "Factory reset with the wrong phrase -> $SC (expected 422)"
+        _fail "Factory reset with the wrong phrase -> $SC (expected 422 and the phrase message)"
     fi
 
     # /settings/changelog/full was retired in favour of the GitHub link
@@ -332,16 +344,15 @@ if [[ "$AUTHENTICATED" == "1" ]]; then
 
     # Factory reset and login share one limit of five failures a minute per
     # address, and the login above cleared it.  Three failures on one and two
-    # on the other reach it only if both routes count.  Then login must refuse
-    # even the right password; the factory reset only ever gets a wrong one,
-    # because the right one would wipe the data if the limit were broken.
+    # on the other reach it only if both routes count.  Then both must refuse,
+    # login even with the right password.
     CODES=""
-    for _ in 1 2 3; do CODES="$CODES $(_factory_reset RESET definitely-not-the-password)"; done
+    for _ in 1 2 3; do CODES="$CODES $(_factory_reset RESET)"; done
     for PW in wrong_password_smoke_test wrong_password_smoke_test "$PASSWORD"; do
         CODES="$CODES $(_signed_out --data-urlencode "username=${USERNAME}" \
             --data-urlencode "password=$PW" "$HOST/login")"
     done
-    CODES="$CODES $(_factory_reset RESET definitely-not-the-password)"
+    CODES="$CODES $(_factory_reset RESET)"
     if [[ "$CODES" == " 422 422 422 401 401 429 429" ]]; then
         _pass "Failed factory resets and logins share one limit:$CODES"
     else
@@ -357,6 +368,8 @@ fi
 
 _section "7. Container security"
 
+# A docker call that fails leaves its value empty, which every check below
+# reports as a failure.
 if [[ "$HAVE_CONTAINER" == "1" ]]; then
     # masterkey file permissions must be 600
     KEY_PERMS=$(docker exec "$CONTAINER" stat -c '%a' /data/houndarr.masterkey 2>/dev/null || true)
@@ -416,6 +429,8 @@ fi
 # -----------------------------------------------------------------------
 # Summary
 # -----------------------------------------------------------------------
+
+_remove_instance
 
 echo
 echo "================================================="

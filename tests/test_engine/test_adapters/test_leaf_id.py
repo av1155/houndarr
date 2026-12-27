@@ -163,6 +163,38 @@ def test_context_mode_candidates_carry_the_wanted_record_id(
     assert upgrade_candidate.leaf_id == library_id
 
 
+@pytest.mark.parametrize(
+    ("adapter", "itype", "mode"),
+    [
+        (
+            sonarr,
+            InstanceType.sonarr,
+            {"cutoff_sonarr_search_mode": SonarrSearchMode.season_context},
+        ),
+        (
+            lidarr,
+            InstanceType.lidarr,
+            {"cutoff_lidarr_search_mode": LidarrSearchMode.artist_context},
+        ),
+        (
+            readarr,
+            InstanceType.readarr,
+            {"cutoff_readarr_search_mode": ReadarrSearchMode.author_context},
+        ),
+    ],
+)
+def test_grouped_cutoff_candidates_carry_the_wanted_record_id(
+    adapter: Any, itype: InstanceType, mode: dict[str, Any]
+) -> None:
+    wanted, wanted_id, _, _ = _ITEMS[adapter]
+
+    candidate = adapter.adapt_cutoff(wanted, make_instance(itype=itype, **mode))
+
+    assert candidate.group_key is not None
+    assert candidate.item_id < 0
+    assert candidate.leaf_id == wanted_id
+
+
 @pytest.mark.parametrize(("adapter", "itype", "item_mode", "context_mode"), _CONTEXT_ADAPTERS)
 def test_item_mode_and_cutoff_candidates_leave_leaf_id_unset(
     adapter: Any,
@@ -178,7 +210,7 @@ def test_item_mode_and_cutoff_candidates_leave_leaf_id_unset(
     assert adapter.adapt_missing(missing, item_instance).item_id == missing_id
     assert adapter.adapt_upgrade(library, item_instance).leaf_id is None
     assert adapter.adapt_upgrade(library, item_instance).item_id == library_id
-    # Cutoff always dispatches per item, even when missing runs in context mode.
+    # The missing pass's context mode does not reach the cutoff pass.
     assert adapter.adapt_cutoff(missing, context_instance).leaf_id is None
     assert adapter.adapt_cutoff(missing, context_instance).item_id == missing_id
 

@@ -174,7 +174,7 @@ skill (loads on `src/houndarr/engine/**`).
 
 ### Non-obvious patterns to know up front
 
-- **Database**: SQLite via aiosqlite, schema version 23. `get_db()`
+- **Database**: SQLite via aiosqlite, schema version 24. `get_db()`
   borrows a connection from a per-path pool; `_connection_factory`
   sets WAL, FKs and the other PRAGMAs once per pool member.
 - **Config**: `AppSettings` is a plain dataclass, **not Pydantic**.

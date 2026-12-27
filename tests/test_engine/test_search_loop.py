@@ -2380,7 +2380,7 @@ async def test_cutoff_pass_runs_when_enabled(seeded_instances: None) -> None:
 async def test_cutoff_stays_episode_level_when_sonarr_season_context_enabled(
     seeded_instances: None,
 ) -> None:
-    """Cutoff pass remains EpisodeSearch even when season-context mode is enabled."""
+    """Cutoff keeps EpisodeSearch when only the missing pass is in season-context mode."""
     respx.get(f"{SONARR_URL}/api/v3/wanted/missing").mock(
         return_value=httpx.Response(200, json={"records": []})
     )

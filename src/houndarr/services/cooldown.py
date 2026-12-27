@@ -11,7 +11,8 @@ belong in a repository.
 Public surface:
 
 * :func:`is_on_cooldown_ref`, :func:`active_cooldown_searched_at_ref`,
-  and :func:`record_search_ref` are thin delegators over the repository.
+  :func:`last_searches` and :func:`record_search_ref` are thin delegators
+  over the repository.
   They are the canonical API; new engine code should build an
   :class:`~houndarr.value_objects.ItemRef` and call them.
 * :func:`is_on_cooldown` and :func:`record_search` are positional
@@ -43,6 +44,7 @@ __all__ = [
     "clear_cooldowns",
     "is_on_cooldown",
     "is_on_cooldown_ref",
+    "last_searches",
     "record_search",
     "record_search_ref",
     "should_log_info",
@@ -85,10 +87,11 @@ async def is_on_cooldown_ref(ref: ItemRef, cooldown_days: int) -> bool:
 
 
 async def active_cooldown_searched_at_ref(ref: ItemRef, cooldown_days: int) -> str | None:
-    """Return active cooldown ``searched_at`` for *ref*, if present.
+    """Return ``searched_at`` of the cooldown the missing and cutoff passes wait on.
 
     Thin delegator over
-    :func:`houndarr.repositories.cooldowns.fetch_active_cooldown_searched_at`.
+    :func:`houndarr.repositories.cooldowns.fetch_active_cooldown_searched_at`,
+    which passes over a cooldown moved to the upgrade pass.
 
     Args:
         ref: The item to check.
@@ -102,6 +105,17 @@ async def active_cooldown_searched_at_ref(ref: ItemRef, cooldown_days: int) -> s
     from houndarr.repositories.cooldowns import fetch_active_cooldown_searched_at
 
     return await fetch_active_cooldown_searched_at(ref, cooldown_days)
+
+
+async def last_searches(instance_id: int) -> dict[tuple[str, int], str]:
+    """Return ``{(item_type, item_id): searched_at}`` for *instance_id*.
+
+    Thin delegator over
+    :func:`houndarr.repositories.cooldowns.fetch_last_searches`.
+    """
+    from houndarr.repositories.cooldowns import fetch_last_searches
+
+    return await fetch_last_searches(instance_id)
 
 
 async def record_search_ref(ref: ItemRef, search_kind: str) -> None:

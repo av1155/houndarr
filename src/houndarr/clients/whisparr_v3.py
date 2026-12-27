@@ -1,28 +1,28 @@
 """Whisparr v3 API client: missing movies/scenes and automatic search.
 
 Whisparr v3 is a Radarr-based application focused on scenes and movies.
-Its API mirrors Radarr's ``/api/v3/movie`` structure, but unlike Radarr it
-does not expose ``/api/v3/wanted/missing`` or ``/api/v3/wanted/cutoff``
-endpoints.  Missing and cutoff-unmet items are identified by fetching the
-full library via ``GET /api/v3/movie`` and filtering client-side.
+Its API mirrors Radarr's ``/api/v3/movie`` structure.
 
 Outlier status.  Sonarr, Radarr, Lidarr, Readarr, and Whisparr v2
 share the
 :meth:`~houndarr.clients.base.ArrClient._fetch_wanted_page` /
 :meth:`~houndarr.clients.base.ArrClient._fetch_wanted_total`
-template on the base ABC; this module deliberately does not.  No
-paginated ``/wanted`` endpoint exists upstream, so the four
-``_WANTED_*`` hooks on the base ABC stay at their defaults
+template on the base ABC; this module deliberately does not.  v3 has
+served ``/api/v3/wanted/missing`` and ``/api/v3/wanted/cutoff`` since
+its first stable release (3.2.0), but nothing here reads them, so the
+four ``_WANTED_*`` hooks on the base ABC stay at their defaults
 (``_WANTED_ENVELOPE`` is ``None``); calling
 :meth:`~ArrClient._fetch_wanted_page` here would raise
 :class:`NotImplementedError` by design.
 
-Instead, this client fetches the entire library once per client
-lifetime and filters in memory: missing = ``monitored and not
-hasFile``; cutoff = ``monitored and hasFile and qualityCutoffNotMet``.
-Pagination at the API surface (``page`` / ``page_size`` on
-:meth:`get_missing` / :meth:`get_cutoff_unmet`) slices the filtered
-list rather than triggering further network calls.
+Instead, this client fetches the entire library from
+``GET /api/v3/movie`` once per client lifetime and filters in memory:
+missing = ``monitored and not hasFile and year > 0``; cutoff =
+``monitored and hasFile and qualityCutoffNotMet``.  The year belongs
+to v3's own missing list, which leaves out items without one; its
+cutoff list keeps them.  Pagination at the API surface (``page`` /
+``page_size`` on :meth:`get_missing` / :meth:`get_cutoff_unmet`)
+slices the filtered list rather than triggering further network calls.
 
 The cache lives on ``self._movie_cache`` and survives for the
 context manager's lifetime (one search pass).  This keeps the
@@ -59,11 +59,9 @@ class MissingWhisparrV3Movie:
     status: str | None
     minimum_availability: str | None
     is_available: bool | None
-    in_cinemas: str | None
-    physical_release: str | None
     release_date: str | None
-    digital_release: str | None
     tags: tuple[int, ...] = ()
+    is_scene: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,21 +74,19 @@ class LibraryWhisparrV3Movie:
     monitored: bool
     has_file: bool
     cutoff_met: bool
-    in_cinemas: str | None
-    physical_release: str | None
-    digital_release: str | None
     release_date: str | None
     tags: tuple[int, ...] = ()
+    is_scene: bool = False
 
 
 class WhisparrV3Client(ArrClient):
     """Async client for the Whisparr v3 REST API.
 
-    Whisparr v3 has no ``wanted/missing`` or ``wanted/cutoff`` endpoints,
-    so it does not use the shared ``/wanted`` template the other five
-    clients adopted in C.1 - C.5.  All four ``_WANTED_*`` class-level
-    hooks stay at the base defaults; ``_WANTED_ENVELOPE`` remains
-    ``None`` so an accidental call to
+    This client does not read v3's ``wanted/missing`` and ``wanted/cutoff``
+    endpoints, so it does not use the shared ``/wanted`` template the other
+    five clients use.  All four ``_WANTED_*`` class-level hooks stay at the
+    base defaults; ``_WANTED_ENVELOPE`` remains ``None`` so an accidental
+    call to
     :meth:`~houndarr.clients.base.ArrClient._fetch_wanted_page` raises
     :class:`NotImplementedError` rather than silently producing an
     empty page.
@@ -127,8 +123,8 @@ class WhisparrV3Client(ArrClient):
     ) -> list[MissingWhisparrV3Movie]:
         """Return a page of monitored missing movies/scenes.
 
-        Since Whisparr v3 has no ``wanted/missing`` endpoint, this fetches
-        the full library and filters for ``monitored=True, hasFile=False``.
+        Fetches the full library and filters for ``monitored=True,
+        hasFile=False`` and a year.
 
         Args:
             page: 1-based page number.
@@ -139,8 +135,8 @@ class WhisparrV3Client(ArrClient):
         """
         movies = await self._get_all_movies()
         missing = sorted(
-            [_parse_movie(m) for m in movies if m.monitored and not m.has_file],
-            key=lambda m: m.in_cinemas or "",
+            [_parse_movie(m) for m in movies if _is_missing(m)],
+            key=_oldest_first,
         )
         start = (page - 1) * page_size
         return missing[start : start + page_size]
@@ -177,16 +173,10 @@ class WhisparrV3Client(ArrClient):
             List of :class:`MissingWhisparrV3Movie` dataclasses.
         """
         movies = await self._get_all_movies()
-        cutoff: list[MissingWhisparrV3Movie] = []
-        for m in movies:
-            if not m.monitored or not m.has_file:
-                continue
-            cutoff_not_met = True
-            if m.movie_file is not None and m.movie_file.quality_cutoff_not_met is not None:
-                cutoff_not_met = m.movie_file.quality_cutoff_not_met
-            if cutoff_not_met:
-                cutoff.append(_parse_movie(m))
-        cutoff.sort(key=lambda m: m.in_cinemas or "")
+        cutoff = sorted(
+            [_parse_movie(m) for m in movies if m.monitored and m.has_file and _cutoff_not_met(m)],
+            key=_oldest_first,
+        )
         start = (page - 1) * page_size
         return cutoff[start : start + page_size]
 
@@ -195,8 +185,8 @@ class WhisparrV3Client(ArrClient):
 
         Overrides the base default
         (:meth:`~houndarr.clients.base.ArrClient._fetch_wanted_total`)
-        because there is no ``/wanted`` endpoint to probe here; the
-        total is derived from the cached ``/api/v3/movie`` payload.
+        because this client does not read ``/wanted``; the total is
+        derived from the cached ``/api/v3/movie`` payload.
 
         Reuses :meth:`_get_all_movies` (one fetch per client lifetime) so
         the probe does not trigger an extra network call during a pass.
@@ -228,17 +218,8 @@ class WhisparrV3Client(ArrClient):
             raise ClientValidationError(f"wanted total: malformed payload from {path}") from exc
 
         if kind == "missing":
-            return sum(1 for m in movies if m.monitored and not m.has_file)
-        count = 0
-        for m in movies:
-            if not m.monitored or not m.has_file:
-                continue
-            cutoff_not_met = True
-            if m.movie_file is not None and m.movie_file.quality_cutoff_not_met is not None:
-                cutoff_not_met = m.movie_file.quality_cutoff_not_met
-            if cutoff_not_met:
-                count += 1
-        return count
+            return sum(1 for m in movies if _is_missing(m))
+        return sum(1 for m in movies if m.monitored and m.has_file and _cutoff_not_met(m))
 
     async def get_library(self) -> list[LibraryWhisparrV3Movie]:
         """Return the full movie/scene library.
@@ -253,28 +234,44 @@ class WhisparrV3Client(ArrClient):
         return [_parse_library_movie(m) for m in movies]
 
 
+def _oldest_first(movie: MissingWhisparrV3Movie) -> tuple[str, int]:
+    """Return the release date, then the ID, as the sort key for the wanted lists.
+
+    Undated items sort first, as SQLite puts them in the other apps' lists.
+    The ID settles equal dates, because ``/api/v3/movie`` promises no order.
+    """
+    return (movie.release_date or "", movie.movie_id)
+
+
 # ---------------------------------------------------------------------------
 # Parsing helpers
 # ---------------------------------------------------------------------------
 
 
+def _is_missing(wire: WhisparrV3LibraryMovie) -> bool:
+    """Return whether v3's own missing list would hold the item."""
+    return bool(wire.monitored and not wire.has_file and (wire.year or 0) > 0)
+
+
+def _cutoff_not_met(wire: WhisparrV3LibraryMovie) -> bool:
+    """Return whether the file is below its cutoff, or True when the app does not say."""
+    if wire.movie_file is None or wire.movie_file.quality_cutoff_not_met is None:
+        return True
+    return wire.movie_file.quality_cutoff_not_met
+
+
 def _parse_library_movie(wire: WhisparrV3LibraryMovie) -> LibraryWhisparrV3Movie:
     has_file = bool(wire.has_file)
-    cutoff_not_met = True
-    if wire.movie_file is not None and wire.movie_file.quality_cutoff_not_met is not None:
-        cutoff_not_met = wire.movie_file.quality_cutoff_not_met
     return LibraryWhisparrV3Movie(
         movie_id=wire.id,
         title=wire.title or "",
         year=wire.year or 0,
         monitored=bool(wire.monitored),
         has_file=has_file,
-        cutoff_met=not cutoff_not_met if has_file else False,
-        in_cinemas=wire.in_cinemas,
-        physical_release=wire.physical_release,
-        digital_release=wire.digital_release,
+        cutoff_met=has_file and not _cutoff_not_met(wire),
         release_date=wire.release_date,
         tags=tuple(wire.tags or ()),
+        is_scene=wire.item_type == "scene",
     )
 
 
@@ -286,9 +283,7 @@ def _parse_movie(wire: WhisparrV3LibraryMovie) -> MissingWhisparrV3Movie:
         status=wire.status,
         minimum_availability=wire.minimum_availability,
         is_available=wire.is_available,
-        in_cinemas=wire.in_cinemas,
-        physical_release=wire.physical_release,
         release_date=wire.release_date,
-        digital_release=wire.digital_release,
         tags=tuple(wire.tags or ()),
+        is_scene=wire.item_type == "scene",
     )

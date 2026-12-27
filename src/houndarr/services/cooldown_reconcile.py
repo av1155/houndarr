@@ -19,6 +19,13 @@ not appear in the matching ``search_kind`` set.  An empty
 :class:`ReconcileSets` (e.g. a mid-fetch failure) is a hard skip: never
 drive the DB to an empty state from an unreliable source.  A ``None``
 pass (its list could not be read in full) keeps every row of that pass.
+A parent's missing or cutoff row also stays while the other wanted pass
+lists the parent (see ``ReconcileSets.wanted_parents``).
+
+An item often leaves its wanted list because the search worked, and the
+upgrade pass may pick it up at once.  Its row then moves to the upgrade
+pass instead, with the date it had, so that pass does not repeat the
+search (issue #1040).
 """
 
 from __future__ import annotations
@@ -31,13 +38,15 @@ from houndarr.database import get_db
 logger = logging.getLogger(__name__)
 
 
-async def reconcile_cooldowns(instance_id: int, sets: ReconcileSets) -> int:
-    """Delete cooldown rows for *instance_id* not present in *sets*.
+async def reconcile_cooldowns(
+    instance_id: int, sets: ReconcileSets, *, upgrade_enabled: bool = True
+) -> int:
+    """Delete or move cooldown rows for *instance_id* not present in *sets*.
 
     Reads every cooldown row for the instance in one SELECT, filters
     in Python (cooldown tables are typically <5K rows per instance, so
-    the set intersection is trivially fast), and DELETEs the
-    non-matching rows in one batch.  Returns the count of rows removed
+    the set intersection is trivially fast), and updates or DELETEs the
+    non-matching rows in batches.  Returns the count of rows removed
     for the supervisor to log.
 
     Args:
@@ -49,10 +58,13 @@ async def reconcile_cooldowns(instance_id: int, sets: ReconcileSets) -> int:
             (every bucket empty) is treated as an explicit skip so a
             mid-fetch failure never wipes the table, and a ``None``
             bucket keeps all of that pass's rows.
+        upgrade_enabled: Whether the instance runs an upgrade pass.  Off,
+            no row moves to it, even for Whisparr v3, whose upgrade set
+            is filled either way.
 
     Returns:
-        Number of cooldown rows deleted.  Zero is the expected steady
-        state on a healthy install.
+        Number of cooldown rows deleted, without the moved ones.  Zero is
+        the expected steady state on a healthy install.
     """
     if sets.is_empty():
         logger.debug(
@@ -67,6 +79,7 @@ async def reconcile_cooldowns(instance_id: int, sets: ReconcileSets) -> int:
     # (list not read in full) are skipped, as are rows with an
     # unrecognised search_kind (should never exist; defensive only).
     stale: list[int] = []
+    moved: list[int] = []
     async with get_db() as db:
         async with db.execute(
             """
@@ -89,30 +102,45 @@ async def reconcile_cooldowns(instance_id: int, sets: ReconcileSets) -> int:
             if valid is None:
                 continue
             key = (str(row["item_type"]), int(row["item_id"]))
-            if key not in valid:
+            if key in valid:
+                continue
+            is_wanted_parent = key[1] < 0 and kind != "upgrade"
+            if is_wanted_parent and (sets.wanted_parents is None or key in sets.wanted_parents):
+                continue
+            # An unread upgrade pool may hold the item.  Moving the row is
+            # safe then: the next full read deletes it if it does not.
+            may_upgrade = sets.upgrade is None or key in sets.upgrade
+            if upgrade_enabled and may_upgrade:
+                moved.append(int(row["id"]))
+            else:
                 stale.append(int(row["id"]))
 
-        if not stale:
+        if not stale and not moved:
             return 0
 
-        # Delete stale rows in a single parameter-safe batch.  The
-        # placeholder list is sized to the stale list so SQLite's
+        # The placeholder list is sized to each chunk so SQLite's
         # per-statement parameter limit (999 by default) is respected;
         # chunks of 500 stay well inside that bound.
         batch_size = 500
-        for chunk_start in range(0, len(stale), batch_size):
-            chunk = stale[chunk_start : chunk_start + batch_size]
-            placeholders = ",".join("?" for _ in chunk)
-            await db.execute(  # nosem
-                f"DELETE FROM cooldowns WHERE id IN ({placeholders})",  # noqa: S608  # nosec
-                chunk,
-            )
+        for statement, ids in (
+            ("UPDATE cooldowns SET search_kind = 'upgrade'", moved),
+            ("DELETE FROM cooldowns", stale),
+        ):
+            for chunk_start in range(0, len(ids), batch_size):
+                chunk = ids[chunk_start : chunk_start + batch_size]
+                placeholders = ",".join("?" for _ in chunk)
+                await db.execute(  # nosem
+                    f"{statement} WHERE id IN ({placeholders})",  # nosec
+                    chunk,
+                )
         await db.commit()
 
     logger.info(
-        "reconciled cooldowns for instance %d: removed %d stale row(s) out of %d total",
+        "reconciled cooldowns for instance %d: removed %d stale row(s) and moved %d to the "
+        "upgrade cooldown out of %d total",
         instance_id,
         len(stale),
+        len(moved),
         len(rows),
     )
     return len(stale)

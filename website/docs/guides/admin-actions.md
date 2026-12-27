@@ -144,6 +144,10 @@ cleared by admin (N rows removed)") so the wipe is itself visible.
 Cooldowns, settings, and instances are not touched. If the clear
 fails, every row stays and the panel shows an error.
 
+The log also tells Houndarr which pass searched a season, artist, or
+author last. After a clear, one that the upgrade pass searched no
+longer holds back the missing and cutoff passes.
+
 ## Danger zone
 
 ### Factory reset Houndarr

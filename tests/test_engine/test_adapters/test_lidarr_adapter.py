@@ -265,7 +265,7 @@ class TestAdaptMissingArtistContext:
 
 
 class TestAdaptCutoff:
-    """Verify adapt_cutoff always uses album mode."""
+    """Verify adapt_cutoff searches per album unless its own mode says otherwise."""
 
     def test_album_mode(self):
         instance = _make_instance()
@@ -279,7 +279,7 @@ class TestAdaptCutoff:
         assert candidate.search_payload == {"command": "AlbumSearch", "album_id": 301}
 
     def test_ignores_artist_context_mode(self):
-        """Even with artist_context mode, cutoff uses album-mode."""
+        """The missing pass's artist_context mode does not reach the cutoff pass."""
         instance = _make_instance(lidarr_search_mode=LidarrSearchMode.artist_context)
         item = _make_album(artist_id=50)
         candidate = adapt_cutoff(item, instance)

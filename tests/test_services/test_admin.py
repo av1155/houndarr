@@ -95,6 +95,7 @@ async def seeded_instances(db: None) -> AsyncGenerator[list[int]]:
         cutoff_batch_size=7,
         cutoff_cooldown_days=90,
         cutoff_hourly_cap=5,
+        cutoff_sonarr_search_mode=SonarrSearchMode.season_context,
         sonarr_search_mode=SonarrSearchMode.season_context,
         upgrade_enabled=True,
         upgrade_batch_size=3,

@@ -22,6 +22,7 @@ import pytest
 import respx
 
 from houndarr.clients.base import ArrClient, WantedKind
+from houndarr.errors import ClientRedirectError
 
 pytestmark = pytest.mark.pinning
 
@@ -171,11 +172,11 @@ class TestGetPost:
                 await client._post("/cmd", json={})
 
 
-# ping: swallow-all contract
+# ping: raises what stopped it
 
 
 class TestPing:
-    """Pin that ping collapses every failure mode to None and parses success."""
+    """Pin that ping parses success and lets every failure reach the caller."""
 
     @pytest.mark.asyncio()
     @respx.mock
@@ -186,70 +187,70 @@ class TestPing:
         )
         async with _StubClient(url="http://sonarr:8989", api_key="k") as client:
             status = await client.ping()
-        assert status is not None
         assert status.app_name == "Sonarr"
         assert status.version == "4.0.0"
 
     @pytest.mark.asyncio()
     @respx.mock
-    async def test_ping_returns_none_on_http_500(self) -> None:
-        """A 5xx collapses to None (httpx.HTTPError swallowed)."""
+    async def test_ping_raises_on_http_500(self) -> None:
+        """A refusal keeps its response, so the caller can read the status."""
         respx.get("http://sonarr:8989/api/v3/system/status").mock(
             return_value=httpx.Response(500),
         )
         async with _StubClient(url="http://sonarr:8989", api_key="k") as client:
-            assert await client.ping() is None
+            with pytest.raises(httpx.HTTPStatusError) as caught:
+                await client.ping()
+        assert caught.value.response.status_code == 500
 
     @pytest.mark.asyncio()
     @respx.mock
-    async def test_ping_returns_none_on_connect_error(self) -> None:
-        """A transport error collapses to None."""
+    async def test_ping_raises_on_connect_error(self) -> None:
+        """A transport error reaches the caller."""
         respx.get("http://sonarr:8989/api/v3/system/status").mock(
             side_effect=httpx.ConnectError("connection refused"),
         )
         async with _StubClient(url="http://sonarr:8989", api_key="k") as client:
-            assert await client.ping() is None
+            with pytest.raises(httpx.ConnectError):
+                await client.ping()
 
     @pytest.mark.asyncio()
     @respx.mock
-    async def test_ping_returns_none_on_invalid_json(self) -> None:
-        """A 2xx with unparseable body collapses to None (ValueError swallowed)."""
+    @pytest.mark.parametrize("body", [b"not-json", b'["not", "a", "status"]'])
+    async def test_ping_raises_on_a_body_that_is_not_a_status(self, body: bytes) -> None:
+        """A 2xx that is not JSON or not a status raises ValueError."""
         respx.get("http://sonarr:8989/api/v3/system/status").mock(
             return_value=httpx.Response(
                 200,
-                content=b"not-json",
+                content=body,
                 headers={"content-type": "application/json"},
             ),
         )
         async with _StubClient(url="http://sonarr:8989", api_key="k") as client:
-            assert await client.ping() is None
+            with pytest.raises(ValueError):
+                await client.ping()
 
     @pytest.mark.asyncio()
-    async def test_ping_returns_none_on_invalid_url(self) -> None:
-        """An unreachable scheme collapses to None (httpx.InvalidURL swallowed)."""
-        client = _StubClient(url="not-a-url", api_key="k")
-        try:
-            assert await client.ping() is None
-        finally:
-            await client.aclose()
+    async def test_ping_raises_on_url_without_scheme(self) -> None:
+        """A URL httpx cannot send to raises instead of reading as an answer."""
+        async with _StubClient(url="not-a-url", api_key="k") as client:
+            with pytest.raises(httpx.UnsupportedProtocol):
+                await client.ping()
 
     @pytest.mark.asyncio()
     @respx.mock
-    async def test_ping_returns_none_on_redirect_to_blocked_target(self) -> None:
-        """A 3xx with a blocked Location still collapses to None.
+    async def test_ping_raises_on_redirect_to_blocked_target(self) -> None:
+        """A 3xx to a blocked address raises before its status is read.
 
         The response event_hook re-validates the Location header on
-        every 3xx; targets that resolve to a blocked range raise
-        ``ClientRedirectError``.  ``ping`` promises never to raise, so
-        the error type is explicitly covered by ``_PING_SAFE_ERRORS``
-        (via the common ``ClientError`` parent) and collapses to
-        ``None`` alongside every other ping failure mode.
+        every 3xx and raises ``ClientRedirectError`` for a target in a
+        blocked range.
         """
         respx.get("http://sonarr:8989/api/v3/system/status").mock(
             return_value=httpx.Response(302, headers={"Location": "http://127.0.0.1/"}),
         )
         async with _StubClient(url="http://sonarr:8989", api_key="k") as client:
-            assert await client.ping() is None
+            with pytest.raises(ClientRedirectError):
+                await client.ping()
 
 
 # Context-manager lifecycle

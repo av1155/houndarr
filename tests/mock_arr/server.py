@@ -213,6 +213,8 @@ def create_app(config: SeedConfig | None = None) -> FastAPI:
         tags, also on the embedded series, artist or author that Houndarr
         reads them from.  That parent is a per-leaf copy, so a whole series,
         artist or author is tagged only when every one of its leaves is listed.
+        The parent's own row, where Houndarr reads the tags of a Readarr library
+        book, carries every tag any of its leaves has.
         ``status`` is the HTTP code ``/tag`` answers with and ``html`` serves
         a login page instead of JSON; both reset to healthy when omitted.
         """
@@ -304,8 +306,12 @@ def create_app(config: SeedConfig | None = None) -> FastAPI:
 
 
 def _set_leaf_tags(store: AppData, items: dict[int, list[int]]) -> None:
+    parent_tags: dict[int, set[int]] = {parent["id"]: set() for parent in store.parents}
     for leaf in store.leaves:
         tags = items.get(leaf["id"])
+        for key in ("seriesId", "artistId", "authorId"):
+            if tags and key in leaf:
+                parent_tags[leaf[key]].update(tags)
         for target in (leaf, leaf.get("series"), leaf.get("artist"), leaf.get("author")):
             if not isinstance(target, dict):
                 continue
@@ -313,6 +319,8 @@ def _set_leaf_tags(store: AppData, items: dict[int, list[int]]) -> None:
                 target.pop("tags", None)
             else:
                 target["tags"] = list(tags)
+    for parent in store.parents:
+        parent["tags"] = sorted(parent_tags[parent["id"]])
 
 
 def _tag_state(store: AppData) -> dict[str, Any]:

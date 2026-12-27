@@ -47,7 +47,7 @@ async def test_schema_created(db: None) -> None:
 async def test_schema_version_set(db: None) -> None:
     """Schema version should be set after init."""
     version = await get_setting("schema_version")
-    assert version == "23"
+    assert version == "24"
 
 
 @pytest.mark.asyncio()
@@ -168,7 +168,7 @@ async def test_init_db_migrates_v21_to_v22_per_pass_tag_excludes(tmp_path: Path)
 
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
     _assert_v22_column_shape(await _instance_columns())
     async with get_db() as conn:
         async with conn.execute(
@@ -196,7 +196,7 @@ async def test_init_db_self_heals_v22_per_pass_tag_exclude_columns(
 
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
     _assert_v22_column_shape(await _instance_columns())
 
 
@@ -207,25 +207,40 @@ async def test_init_db_self_heals_v22_per_pass_tag_exclude_columns(
 _V23_TOKENS = ("CHECK(upgrade_series_window_size>=1", "CHECK(search_orderIN")
 
 
-async def _skip_v23(_db: aiosqlite.Connection) -> None:
+async def _skip_migration(_db: aiosqlite.Connection) -> None:
     return None
 
 
-async def _upgrade_seed_to_v22(
-    path: Path, seed: str, monkeypatch: pytest.MonkeyPatch, *, stamp: str = "22"
+async def _upgrade_seed_without(
+    path: Path,
+    seed: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    skipped: tuple[str, ...],
+    stamp: str,
 ) -> None:
-    """Run the real pre-v23 ladder on *seed* and leave the file as schema 22 did."""
+    """Run the real ladder on *seed* without the *skipped* migrations, then stamp the file."""
     async with aiosqlite.connect(str(path)) as conn:
         await conn.executescript(seed)
         await conn.commit()
     set_db_path(str(path))
     with monkeypatch.context() as patch:
-        patch.setattr(database, "_migrate_to_v23", _skip_v23)
+        for name in skipped:
+            patch.setattr(database, name, _skip_migration)
         await init_db()
     await close_all_pools()
     async with aiosqlite.connect(str(path)) as conn:
         await conn.execute("UPDATE settings SET value = ? WHERE key = 'schema_version'", (stamp,))
         await conn.commit()
+
+
+async def _upgrade_seed_to_v22(
+    path: Path, seed: str, monkeypatch: pytest.MonkeyPatch, *, stamp: str = "22"
+) -> None:
+    """Leave *seed* as schema 22 did."""
+    await _upgrade_seed_without(
+        path, seed, monkeypatch, skipped=("_migrate_to_v23", "_migrate_to_v24"), stamp=stamp
+    )
 
 
 async def _instances_ddl(conn: aiosqlite.Connection) -> str:
@@ -285,7 +300,7 @@ async def test_v23_rebuild_resets_out_of_range_window_and_unknown_search_order(
     caplog.set_level(logging.WARNING, logger="houndarr.database")
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert (
         "Schema v23: reset upgrade_series_window_size to 5 on 5 instance(s) whose stored value"
@@ -421,11 +436,12 @@ async def test_v23_leaves_a_fresh_database_untouched(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio()
-async def test_v23_self_heals_a_database_stamped_23_without_the_checks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("stamp", ["23", "24"])
+async def test_v23_self_heals_a_database_stamped_ahead_of_the_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stamp: str
 ) -> None:
-    db_path = tmp_path / "stamped-23.db"
-    await _upgrade_seed_to_v22(db_path, _seed_v12_shaped_db(), monkeypatch, stamp="23")
+    db_path = tmp_path / "stamped-ahead.db"
+    await _upgrade_seed_to_v22(db_path, _seed_v12_shaped_db(), monkeypatch, stamp=stamp)
     async with aiosqlite.connect(str(db_path)) as conn:
         await conn.execute(
             "INSERT INTO instances (id, name, type, url, upgrade_series_window_size)"
@@ -458,7 +474,7 @@ async def test_v23_heals_a_database_stamped_ahead_of_its_columns(tmp_path: Path)
     set_db_path(str(db_path))
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
     async with get_db() as conn:
         async with conn.execute("PRAGMA table_info(instances)") as cur:
             assert [r[1] async for r in cur] == fresh_columns
@@ -548,7 +564,7 @@ async def test_v23_rebuild_copies_every_column(
         async with conn.execute("SELECT * FROM instances") as cur:
             rows = [dict(r) async for r in cur]
         assert _has_v23_checks(await _instances_ddl(conn))
-    assert rows == [values]
+    assert rows == [values | _V24_DEFAULTS]
 
 
 # Fields the v23 one-time reset covers: (column, lowest kept, highest kept, default).
@@ -752,6 +768,108 @@ async def test_failed_v23_rebuild_rolls_back_and_keeps_foreign_keys_on(
             assert [tuple(r) async for r in cur] == [(1, 5), (2, 0)]
 
 
+# ---------------------------------------------------------------------------
+# v24: cutoff search modes (#1002)
+# ---------------------------------------------------------------------------
+
+_V24_DEFAULTS = {
+    "cutoff_sonarr_search_mode": "episode",
+    "cutoff_lidarr_search_mode": "album",
+    "cutoff_readarr_search_mode": "book",
+}
+
+
+async def _cutoff_modes() -> dict[str, Any]:
+    async with (
+        get_db() as conn,
+        conn.execute(f"SELECT {', '.join(_V24_DEFAULTS)} FROM instances") as cur,
+    ):
+        row = await cur.fetchone()
+    assert row is not None
+    return dict(row)
+
+
+@pytest.mark.asyncio()
+async def test_v24_gives_a_v23_instance_the_item_level_cutoff_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "v23.db"
+    await _upgrade_seed_without(
+        db_path, _seed_v12_shaped_db(), monkeypatch, skipped=("_migrate_to_v24",), stamp="23"
+    )
+    async with aiosqlite.connect(str(db_path)) as conn:
+        ddl = await _instances_ddl(conn)
+        assert not [column for column in _V24_DEFAULTS if column in ddl]
+        await conn.execute(
+            "INSERT INTO instances (id, name, type, url, sonarr_search_mode,"
+            " upgrade_sonarr_search_mode, cutoff_enabled)"
+            " VALUES (7, 's', 'sonarr', 'http://s', 'season_context', 'season_context', 1)"
+        )
+        await conn.commit()
+
+    await init_db()
+
+    assert await get_setting("schema_version") == "24"
+    assert await _cutoff_modes() == _V24_DEFAULTS
+    async with (
+        get_db() as conn,
+        conn.execute(
+            "SELECT id, sonarr_search_mode, upgrade_sonarr_search_mode, cutoff_enabled"
+            " FROM instances"
+        ) as cur,
+    ):
+        assert [tuple(r) async for r in cur] == [(7, "season_context", "season_context", 1)]
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("dropped", [*[(c,) for c in _V24_DEFAULTS], tuple(_V24_DEFAULTS)])
+async def test_v24_restores_a_dropped_cutoff_mode_and_keeps_the_others(
+    tmp_path: Path, dropped: tuple[str, ...]
+) -> None:
+    grouped = {
+        "cutoff_sonarr_search_mode": "season_context",
+        "cutoff_lidarr_search_mode": "artist_context",
+        "cutoff_readarr_search_mode": "author_context",
+    }
+    set_db_path(str(tmp_path / "healed.db"))
+    await init_db()
+    async with get_db() as conn:
+        await conn.execute(
+            f"INSERT INTO instances (name, type, url, {', '.join(grouped)})"
+            " VALUES ('s', 'sonarr', 'http://s', ?, ?, ?)",
+            tuple(grouped.values()),
+        )
+        for column in dropped:
+            await conn.execute(f"ALTER TABLE instances DROP COLUMN {column}")
+        await conn.commit()
+
+    await init_db()
+
+    assert await _cutoff_modes() == grouped | {c: _V24_DEFAULTS[c] for c in dropped}
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("migrated", [False, True])
+@pytest.mark.parametrize("column", _V24_DEFAULTS)
+async def test_v24_refuses_an_unknown_cutoff_mode(
+    tmp_path: Path, column: str, migrated: bool
+) -> None:
+    db_path = tmp_path / "checks.db"
+    if migrated:
+        async with aiosqlite.connect(str(db_path)) as conn:
+            await conn.executescript(_seed_v12_shaped_db())
+            await conn.commit()
+    set_db_path(str(db_path))
+    await init_db()
+
+    async with get_db() as conn:
+        with pytest.raises(aiosqlite.IntegrityError):
+            await conn.execute(
+                f"INSERT INTO instances (name, type, url, {column})"
+                " VALUES ('c', 'sonarr', 'u', 'sideways')"
+            )
+
+
 @pytest.mark.asyncio()
 async def test_v20_tag_filter_columns_default_to_empty_string(db: None) -> None:
     """Issue #637.  Inserting an instance without setting the v20 columns
@@ -824,7 +942,7 @@ async def test_init_db_migrates_v20_to_v21_hot_retry_columns(tmp_path: Path) -> 
 
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
     async with get_db() as conn:
         async with conn.execute("PRAGMA table_info(instances)") as cur:
             columns = {row[1]: row async for row in cur}
@@ -891,7 +1009,7 @@ async def test_init_db_migrates_v1_schema_to_v3(tmp_path: Path) -> None:
         instance_columns = {row[1] async for row in instances_cur}
         widget_table = await widget_cur.fetchone()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
     assert widget_table is not None
     assert "item_label" in search_log_columns
     assert "search_kind" in search_log_columns
@@ -961,7 +1079,7 @@ async def test_init_db_migrates_v2_schema_to_v4(tmp_path: Path) -> None:
         async with conn.execute("PRAGMA table_info(search_log)") as cur:
             search_log_columns = {row[1] async for row in cur}
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
     assert "cycle_id" in search_log_columns
     assert "cycle_trigger" in search_log_columns
 
@@ -1028,7 +1146,7 @@ async def test_init_db_migrates_v3_schema_to_v4(tmp_path: Path) -> None:
     set_db_path(str(db_path))
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
     async with get_db() as conn:
         async with conn.execute("PRAGMA table_info(instances)") as cur:
             instance_columns = {row[1] async for row in cur}
@@ -1111,7 +1229,7 @@ async def test_init_db_migrates_v4_schema_to_v6(tmp_path: Path) -> None:
     set_db_path(str(db_path))
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
 
     async with get_db() as conn:
         # Verify new columns exist
@@ -1245,7 +1363,7 @@ async def test_init_db_migrates_v5_schema_to_v6(tmp_path: Path) -> None:
     set_db_path(str(db_path))
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
 
     async with get_db() as conn:
         async with conn.execute("PRAGMA table_info(instances)") as cur:
@@ -1342,7 +1460,7 @@ async def test_init_db_migrates_v6_schema_to_v7(tmp_path: Path) -> None:
     set_db_path(str(db_path))
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
 
     async with get_db() as conn:
         async with conn.execute("PRAGMA table_info(instances)") as cur:
@@ -1455,7 +1573,7 @@ async def test_init_db_self_heals_v9_and_v10_when_version_already_current(
     set_db_path(str(db_path))
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
 
     async with get_db() as conn:
         async with conn.execute("PRAGMA table_info(instances)") as cur:
@@ -1598,7 +1716,7 @@ async def test_init_db_is_idempotent_on_healthy_v12(tmp_path: Path) -> None:
 
     # Second call: should be a no-op through the self-heal branch.
     await init_db()
-    assert await get_setting("schema_version") == first_version == "23"
+    assert await get_setting("schema_version") == first_version == "24"
 
     async with get_db() as conn:
         async with conn.execute("PRAGMA table_info(instances)") as cur:
@@ -1693,7 +1811,7 @@ async def test_migrate_to_v12_adds_search_order_column(tmp_path: Path) -> None:
     set_db_path(str(db_path))
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
 
     async with get_db() as conn:
         async with conn.execute("PRAGMA table_info(instances)") as cur:
@@ -1836,7 +1954,7 @@ async def test_migrate_to_v15_coerces_invalid_search_kind(tmp_path: Path) -> Non
     set_db_path(str(db_path))
     await init_db()
 
-    assert await get_setting("schema_version") == "23"
+    assert await get_setting("schema_version") == "24"
 
     async with get_db() as conn:
         await conn.execute("PRAGMA foreign_keys=ON")
@@ -2352,7 +2470,7 @@ async def test_init_db_migrates_whisparr_episode_rows_through_to_current(
         async with conn.execute("SELECT value FROM settings WHERE key = 'schema_version'") as cur:
             row = await cur.fetchone()
         assert row is not None
-        assert row[0] == "23"
+        assert row[0] == "24"
 
         # 2. The Whisparr v2 cooldown rows survived and were renamed.
         async with conn.execute(
@@ -2470,7 +2588,7 @@ async def test_init_db_migrates_v4_preserves_cooldowns_through_v10_rebuild(
         async with conn.execute("SELECT value FROM settings WHERE key = 'schema_version'") as cur:
             row = await cur.fetchone()
         assert row is not None
-        assert row[0] == "23"
+        assert row[0] == "24"
 
         # All four cooldown rows must survive the v10 instances rebuild.
         async with conn.execute(
@@ -2635,7 +2753,7 @@ async def test_migrated_instances_table_matches_a_fresh_one(
 ) -> None:
     """Columns, order, types, defaults and every CHECK equal the fresh table's."""
     fresh = await _instances_shape(tmp_path / "fresh.db")
-    assert len(fresh[1]) == 11
+    assert len(fresh[1]) == 14
 
     db_path = tmp_path / "migrated.db"
     async with aiosqlite.connect(str(db_path)) as conn:

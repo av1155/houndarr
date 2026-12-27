@@ -1042,6 +1042,36 @@ def test_password_change_4xx_renders_error(
     expect(page.locator("#current-password")).to_be_focused(timeout=5_000)
 
 
+@pytest.mark.integration
+def test_password_form_works_without_htmx(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """When htmx does not load, the browser submits the form itself (#1055).
+
+    The passwords have to stay out of the address, and the route has to get
+    them.  New passwords that differ change nothing and use up no sign-in.
+    """
+    from tests.e2e_browser.conftest import ADMIN_PASS
+
+    for p in (r"Failed to load resource", r"htmx"):
+        console_guard.allow(p)
+    page = logged_in_page
+    page.route("**/static/js/htmx.min.js*", lambda route: route.abort())
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+
+    form = page.locator("#admin-security form")
+    form.locator('input[name="current_password"]').fill(ADMIN_PASS)
+    form.locator('input[name="new_password"]').fill("NewValidPass1!")
+    form.locator('input[name="new_password_confirm"]').fill("OtherValidPass1!")
+    with page.expect_navigation() as navigation:
+        form.evaluate("f => f.submit()")
+
+    assert page.url == f"{houndarr_url}/settings/account/password"
+    assert navigation.value.status == 422
+    assert "New passwords do not match." in page.content()
+
+
 # ---------------------------------------------------------------------------
 # Admin dropdown coverage (Security / Updates / Maintenance / Danger zone)
 # ---------------------------------------------------------------------------

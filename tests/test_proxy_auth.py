@@ -13,7 +13,9 @@ Tests verify the security invariants defined in the proxy auth plan:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Generator
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -26,6 +28,7 @@ from houndarr.auth import (
     _validate_proxy_auth,
 )
 from houndarr.config import AppSettings, bootstrap_settings
+from houndarr.repositories.settings import get_setting, set_setting
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -281,25 +284,43 @@ def test_proxy_csrf_required_for_post(
     assert resp.status_code == 403
 
 
-def test_proxy_csrf_valid_token_allows_post(
+def test_proxy_csrf_token_field_leaves_the_form_to_the_route(
     proxy_app: TestClient,
 ) -> None:
-    """POST with valid CSRF token succeeds (doesn't return 403)."""
+    """POST with the token as a form field saves what the other fields say (#1055)."""
     # First GET to get CSRF cookie
     proxy_app.get("/", headers={_AUTH_HEADER: _AUTH_USER})
-    csrf_token = proxy_app.cookies.get(CSRF_COOKIE_NAME, "")
-    assert csrf_token
+    asyncio.run(set_setting("changelog_popups_disabled", "1"))
 
-    # POST with valid CSRF token - will get validation error (422) from
-    # the route handler, not a 403 from CSRF check
     resp = proxy_app.post(
-        "/settings/instances",
-        data={"name": "test", "csrf_token": csrf_token},
+        "/settings/changelog/preferences",
+        data={"enabled": "on", "csrf_token": proxy_app.cookies[CSRF_COOKIE_NAME]},
         headers={_AUTH_HEADER: _AUTH_USER},
-        follow_redirects=False,
     )
-    # Not 403 (CSRF passed); the route handler may return 422 for bad form data
-    assert resp.status_code != 403
+
+    assert resp.status_code == 204
+    assert asyncio.run(get_setting("changelog_popups_disabled")) == "0"
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        {"headers": {"X-CSRF-Token": "é".encode()}},
+        {"data": {"csrf_token": "é"}},
+        {"files": {"csrf_token": ("é.txt", b"x")}},
+        {"headers": {"X-CSRF-Token": "x", "Cookie": f"{CSRF_COOKIE_NAME}=é".encode()}},
+    ],
+    ids=["header", "field", "file", "cookie"],
+)
+def test_proxy_csrf_token_that_cannot_match_is_refused(
+    proxy_app: TestClient, sent: dict[str, Any]
+) -> None:
+    proxy_app.get("/", headers={_AUTH_HEADER: _AUTH_USER})
+
+    headers = {_AUTH_HEADER: _AUTH_USER, **sent.get("headers", {})}
+    resp = proxy_app.post("/settings/changelog/dismiss", **{**sent, "headers": headers})
+
+    assert resp.status_code == 403
 
 
 def test_proxy_csrf_wrong_token_rejected(

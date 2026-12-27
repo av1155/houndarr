@@ -621,12 +621,8 @@ def test_csrf_protection_via_form_field(app: TestClient) -> None:
     )
     app.post("/login", data={"username": "admin", "password": "ValidPass1!"})
     token = get_csrf_token(app)
-    response = app.post(
-        "/logout",
-        data={"csrf_token": token},
-        follow_redirects=False,
-    )
-    assert response.status_code == 303
+    response = app.post("/settings/changelog/dismiss", data={"csrf_token": token})
+    assert response.status_code == 204
 
 
 def test_logout_allows_legacy_session_without_csrf(app: TestClient) -> None:
@@ -1187,12 +1183,8 @@ def test_extract_proxy_username_returns_none_on_missing_or_blank(
 
 
 @pytest.mark.pinning()
-def test_validate_csrf_reads_form_body_csrf_token_field(app: TestClient) -> None:
-    """The form-body fallback at `auth.py:208` must accept csrf_token inputs.
-
-    Covered transitively elsewhere, but pinned in isolation here so the
-    header-first / body-fallback order survives the csrf seam split.
-    """
+def test_the_csrf_header_wins_over_the_form_field(app: TestClient) -> None:
+    """A wrong header is refused although the form carries the right token."""
     from tests.conftest import get_csrf_token
 
     app.post(
@@ -1200,12 +1192,13 @@ def test_validate_csrf_reads_form_body_csrf_token_field(app: TestClient) -> None
         data={"username": "admin", "password": "ValidPass1!", "password_confirm": "ValidPass1!"},
     )
     app.post("/login", data={"username": "admin", "password": "ValidPass1!"})
-    token = get_csrf_token(app)
-    assert token
 
-    # Post without the X-CSRF-Token header; the form body must supply it.
-    resp = app.post("/logout", data={"csrf_token": token}, follow_redirects=False)
-    assert resp.status_code == 303
+    resp = app.post(
+        "/settings/changelog/dismiss",
+        data={"csrf_token": get_csrf_token(app)},
+        headers={"X-CSRF-Token": "wrong"},
+    )
+    assert resp.status_code == 403
 
 
 # Middleware seam (ordering invariant)

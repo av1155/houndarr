@@ -43,6 +43,8 @@
     {% else %}
     <form
       data-auth-form
+      method="post"
+      action="{{ base_path }}/settings/account/password"
       hx-post="{{ base_path }}/settings/account/password"
       hx-target="#admin-security"
       hx-select="#admin-security"
@@ -50,6 +52,7 @@
       class="grid grid-cols-1 min-[971px]:grid-cols-3 gap-3 items-start"
       autocomplete="off"
     >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <div class="field">
         {{ forms.password_input(
             id="current-password",

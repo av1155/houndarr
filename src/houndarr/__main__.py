@@ -282,6 +282,9 @@ def cli(
         # Every worker runs the lifespan, so a second one would search each
         # instance twice.  Naming the count stops uvicorn reading WEB_CONCURRENCY.
         workers=1,
+        # Without a limit one open request holds the stop until docker kills the
+        # container after 10 s.  The rest of the shutdown can take 5 s of those.
+        timeout_graceful_shutdown=3,
         reload=dev,
         reload_dirs=reload_dirs,
         log_config=uvicorn_log_config(log_level),

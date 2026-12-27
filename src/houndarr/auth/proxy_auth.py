@@ -22,10 +22,10 @@ cookie to embed the token in; :func:`_validate_proxy_csrf` and
 from __future__ import annotations
 
 import secrets
-from hmac import compare_digest
 
 from fastapi import Request, Response
 
+from houndarr.auth.csrf import submits_csrf_token
 from houndarr.auth.session import CSRF_COOKIE_NAME, SESSION_MAX_AGE_SECONDS
 from houndarr.config import get_settings
 
@@ -99,20 +99,7 @@ async def _validate_proxy_csrf(request: Request) -> bool:
     cookie_token = request.cookies.get(CSRF_COOKIE_NAME)
     if not cookie_token:
         return False
-
-    # Try header first (HTMX), then form body
-    submitted = request.headers.get("X-CSRF-Token")
-    if not submitted:
-        try:
-            form = await request.form()
-            submitted = form.get("csrf_token")  # type: ignore[assignment]
-        except Exception:
-            return False
-
-    if not submitted:
-        return False
-
-    return compare_digest(str(submitted), cookie_token)
+    return await submits_csrf_token(request, cookie_token)
 
 
 def _ensure_proxy_csrf_cookie(request: Request, response: Response) -> None:

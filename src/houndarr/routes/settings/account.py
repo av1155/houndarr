@@ -15,11 +15,13 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
 from houndarr.auth import (
+    PASSWORD_MAX_BYTES,
     _client_ip,
     check_login_rate_limit,
     check_password,
     clear_login_attempts,
     create_session,
+    is_password_too_long,
     record_failed_login,
     rotate_session_secret,
     set_password,
@@ -68,6 +70,16 @@ async def account_password_update(
             request,
             status_code=422,
             account_error="New password must be at least 8 characters.",
+        )
+
+    if is_password_too_long(new_password):
+        return await render_settings_page(
+            request,
+            status_code=422,
+            account_error=(
+                f"New password must be at most {PASSWORD_MAX_BYTES} characters. "
+                "Accented letters and emoji count as more than one."
+            ),
         )
 
     if new_password != new_password_confirm:

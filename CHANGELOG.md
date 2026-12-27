@@ -41,6 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In `Chronological` order, the upgrade pass no longer goes many cycles without a search when a tag filter skips most of the library. (#1042)
 - On Sonarr and Whisparr v2, a cycle stopped by `Upgrade Hourly Cap` no longer makes the upgrade pass miss a group of series; at the defaults that was every second cycle. (#1043)
 - On Sonarr and Whisparr v2 in `Chronological` order, the upgrade pass takes never-searched episodes first, then the ones searched longest ago; it could leave some out for good. (#1043)
+- A password over 72 bytes, the most that can be stored, gets a message at setup and at a password change instead of HTTP 500. (#1053)
+- A file in place of a text field, a CSRF token with a character such as `é` or an instance number past 64 bits is refused as any other bad value instead of with HTTP 500. (#1053)
+- Stopping Houndarr gives open requests 3 seconds; a connection test to an \*arr that never answers held the stop for about 30 seconds, and Docker kills a container after 10. (#1054)
+- A form post that sends its CSRF token as the `csrf_token` field keeps its other fields; the `What's new` and update check switches were saved as off when the post said on. (#1055)
+- The password form no longer puts the passwords in the page address when htmx does not load. (#1055)
 
 ### Security
 

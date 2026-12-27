@@ -254,6 +254,11 @@ def _row_to_instance(row: aiosqlite.Row, master_key: bytes) -> Instance:
     )
 
 
+def is_possible_id(instance_id: int) -> bool:
+    """Return True when SQLite can hold *instance_id*; binding a larger number raises."""
+    return -(2**63) <= instance_id < 2**63
+
+
 async def get_instance(instance_id: int, *, master_key: bytes) -> Instance | None:
     """Fetch one instance row by primary key.
 
@@ -265,6 +270,8 @@ async def get_instance(instance_id: int, *, master_key: bytes) -> Instance | Non
         Decrypted :class:`Instance`, or ``None`` when no row exists
         for *instance_id*.
     """
+    if not is_possible_id(instance_id):
+        return None
     async with get_db() as db:
         async with db.execute("SELECT * FROM instances WHERE id = ?", (instance_id,)) as cur:
             row = await cur.fetchone()
@@ -647,6 +654,8 @@ async def delete_instance(instance_id: int) -> bool:
         ``True`` when a row was removed, ``False`` when no row
         matched the id.
     """
+    if not is_possible_id(instance_id):
+        return False
     async with get_db() as db:
         cur = await db.execute("DELETE FROM instances WHERE id = ?", (instance_id,))
         await db.commit()

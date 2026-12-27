@@ -269,7 +269,7 @@ class TestAdaptMissingAuthorContext:
 
 
 class TestAdaptCutoff:
-    """Verify adapt_cutoff always uses book mode."""
+    """Verify adapt_cutoff searches per book unless its own mode says otherwise."""
 
     def test_book_mode(self):
         instance = _make_instance()
@@ -283,7 +283,7 @@ class TestAdaptCutoff:
         assert candidate.search_payload == {"command": "BookSearch", "book_id": 401}
 
     def test_ignores_author_context_mode(self):
-        """Even with author_context mode, cutoff uses book-mode."""
+        """The missing pass's author_context mode does not reach the cutoff pass."""
         instance = _make_instance(readarr_search_mode=ReadarrSearchMode.author_context)
         item = _make_book(author_id=60)
         candidate = adapt_cutoff(item, instance)

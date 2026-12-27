@@ -150,4 +150,5 @@ Full upstream OpenAPI specs vendored under `docs/api/` (one per app:
 sonarr, radarr, whisparr_v2, whisparr_v3, lidarr, readarr).
 **Source of truth** when touching `clients/` code; see
 `docs/api/README.md`. Refreshed weekly (Mon 10:00 UTC) by
-`api-snapshot-refresh.yml`, so specs are never more than a week stale.
+`api-snapshot-refresh.yml`, except `whisparr_v3`, which is saved by hand
+from a running instance.

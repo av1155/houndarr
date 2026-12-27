@@ -6,9 +6,10 @@ import inspect
 import re
 from collections.abc import Awaitable, Callable
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 
 from houndarr.clients._wire_models import SystemStatus
 from houndarr.clients.base import ArrClient
@@ -797,6 +798,80 @@ def test_create_radarr_forces_episode_search_mode(app: TestClient) -> None:
     assert b'value="episode"' in edit_resp.content
 
 
+def _selected(html: str, name: str) -> str:
+    """Return the option the form shows as chosen in the *name* select."""
+    select = re.search(rf'<select[^>]*name="{name}".*?</select>', html, re.S)
+    assert select is not None, name
+    chosen = re.findall(r'<option value="([^"]*)"\s+selected', select.group(0))
+    assert len(chosen) == 1, f"{name}: {chosen}"
+    return chosen[0]
+
+
+_CUTOFF_MODES = {
+    "sonarr": ("episode", "season_context"),
+    "lidarr": ("album", "artist_context"),
+    "readarr": ("book", "author_context"),
+}
+
+
+@pytest.mark.parametrize("app_type", _CUTOFF_MODES)
+def test_cutoff_search_mode_saves_apart_from_the_other_passes(
+    app: TestClient, app_type: str
+) -> None:
+    """Create and update store the mode, and the Edit form shows it (#1002)."""
+    _login(app)
+    per_item, grouped = _CUTOFF_MODES[app_type]
+    cutoff_field = f"cutoff_{app_type}_search_mode"
+    form = {**_VALID_FORM, "type": app_type}
+
+    created = app.post(
+        "/settings/instances", data={**form, cutoff_field: grouped}, headers=csrf_headers(app)
+    )
+    assert created.status_code == 200
+    html = app.get("/settings/instances/1/edit").text
+    assert _selected(html, cutoff_field) == grouped
+    assert _selected(html, f"{app_type}_search_mode") == per_item
+    assert _selected(html, f"upgrade_{app_type}_search_mode") == per_item
+
+    updated = app.post(
+        "/settings/instances/1",
+        data={
+            **form,
+            "api_key": "__UNCHANGED__",
+            cutoff_field: per_item,
+            f"{app_type}_search_mode": grouped,
+        },
+        headers=csrf_headers(app),
+    )
+    assert updated.status_code == 200
+    html = app.get("/settings/instances/1/edit").text
+    assert _selected(html, cutoff_field) == per_item
+    assert _selected(html, f"{app_type}_search_mode") == grouped
+
+
+@pytest.mark.parametrize("app_type", ["radarr", "whisparr_v2", "whisparr_v3", "lidarr"])
+def test_cutoff_search_mode_of_another_app_is_not_stored(app: TestClient, app_type: str) -> None:
+    """The form posts every app's select, so only the chosen type's value counts."""
+    _login(app)
+    others = {
+        f"cutoff_{name}_search_mode": grouped
+        for name, (_, grouped) in _CUTOFF_MODES.items()
+        if name != app_type
+    }
+
+    created = app.post(
+        "/settings/instances",
+        data={**_VALID_FORM, "type": app_type, **others},
+        headers=csrf_headers(app),
+    )
+
+    assert created.status_code == 200, created.text
+    html = app.get("/settings/instances/1/edit").text
+    for name, (per_item, _) in _CUTOFF_MODES.items():
+        assert _selected(html, f"cutoff_{name}_search_mode") == per_item
+    assert "cutoff_whisparr_v2_search_mode" not in html
+
+
 def test_connection_check_endpoint_success(app: TestClient) -> None:
     _login(app)
     resp = app.post(
@@ -858,6 +933,31 @@ def test_connection_check_appname_unknown(app: TestClient, monkeypatch: pytest.M
     )
     assert resp.status_code == 200
     assert b"Connected to Bookshelf" in resp.content
+
+
+def test_connection_check_shows_the_refused_hostname(
+    app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dialog gets the Allowed Hosts advice, escaped for HTML (#1028)."""
+    request = httpx.Request("GET", "http://sonarr:8989/api/v3/system/status")
+    refusal = httpx.Response(400, text="Bad Request - Invalid Hostname", request=request)
+
+    async def _refused(self: ArrClient) -> SystemStatus:
+        raise httpx.HTTPStatusError("400", request=request, response=refusal)
+
+    monkeypatch.setattr(ArrClient, "ping", _refused)
+    _login(app)
+    resp = app.post(
+        "/settings/instances/test-connection",
+        data={"type": "sonarr", "url": "http://sonarr:8989", "api_key": "abc"},
+        headers=csrf_headers(app),
+    )
+    assert resp.status_code == 422
+    assert resp.headers["HX-Trigger"] == "houndarr-connection-test-failure"
+    assert (
+        "Sonarr refused the hostname &quot;sonarr&quot;. "
+        "In Sonarr, add it to Allowed Hosts under Settings &gt; General"
+    ) in resp.text
 
 
 def test_create_rejects_type_mismatch(app: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1045,6 +1145,7 @@ _SAVE_ROUTES = (
         ("allowed_time_window", "nonsense", "Invalid time range format."),
         ("search_order", "sideways", "Invalid search order."),
         ("sonarr_search_mode", "sideways", "Invalid Sonarr search mode."),
+        ("cutoff_sonarr_search_mode", "sideways", "Invalid Sonarr search mode."),
         ("upgrade_sonarr_search_mode", "sideways", "Invalid Sonarr search mode."),
         ("tag_filter_include", "x" * 65, "Tag Filter · Include: each label must be"),
         ("tag_filter_upgrade_exclude", "x" * 65, "Upgrade Tag Exclude: each label must be"),
@@ -1090,14 +1191,14 @@ def test_refused_connection_asks_for_a_new_test(
 @pytest.mark.parametrize(
     ("status", "message"),
     [
-        (None, "Connection test failed. Re-test before"),
+        (httpx.ConnectError("refused"), "Connection test failed. Re-test before"),
         (SystemStatus(app_name="Radarr", version="6.0.0"), "Type mismatch"),
     ],
 )
 def test_remote_refusal_asks_for_a_new_test(
     app: TestClient,
     monkeypatch: pytest.MonkeyPatch,
-    status: SystemStatus | None,
+    status: SystemStatus | httpx.ConnectError,
     message: str,
 ) -> None:
     _login(app)
@@ -1106,7 +1207,9 @@ def test_remote_refusal_asks_for_a_new_test(
     )
     assert created.status_code == 200
 
-    async def _ping(self: ArrClient) -> SystemStatus | None:
+    async def _ping(self: ArrClient) -> SystemStatus:
+        if isinstance(status, httpx.ConnectError):
+            raise status
         return status
 
     monkeypatch.setattr(ArrClient, "ping", _ping)

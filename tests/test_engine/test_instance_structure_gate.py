@@ -353,8 +353,13 @@ _PRE_REFACTOR_FLAT_FIELDS = {
 }
 
 
-# Fields added after the refactor; none of them is a column.
-_POST_REFACTOR_FIELDS = {"api_key_unreadable"}
+# Fields added after the refactor; ``api_key_unreadable`` is not a column.
+_POST_REFACTOR_FIELDS = {
+    "api_key_unreadable",
+    "cutoff_sonarr_search_mode",
+    "cutoff_lidarr_search_mode",
+    "cutoff_readarr_search_mode",
+}
 
 
 def test_sub_struct_field_union_covers_pre_refactor_surface() -> None:

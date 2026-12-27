@@ -36,15 +36,12 @@ jobs:
           curl --fail --silent --show-error --location \
             "https://raw.githubusercontent.com/Radarr/Radarr/develop/src/Radarr.Api.V3/openapi.json" \
             --output docs/api/radarr_openapi.json.new
-          # Pinned to a release tag: upstream stopped checking this file into
-          # v2-develop and now ships it as a release asset, but only on the
-          # develop prereleases, so there is no stable moving ref to follow.
+          # Whisparr v2 ships its spec with each release, not in the repository.
+          # Whisparr v3 publishes none; docs/api/README.md says how to save one
+          # from a running instance.
           curl --fail --silent --show-error --location \
-            "https://raw.githubusercontent.com/Whisparr/Whisparr/v2.2.0-release.231/src/Whisparr.Api.V3/openapi.json" \
+            "https://github.com/Whisparr/Whisparr/releases/latest/download/openapi.json" \
             --output docs/api/whisparr_v2_openapi.json.new
-          curl --fail --silent --show-error --location \
-            "https://raw.githubusercontent.com/Whisparr/Whisparr/movies/src/Whisparr.Api.V3/openapi.json" \
-            --output docs/api/whisparr_v3_openapi.json.new
           curl --fail --silent --show-error --location \
             "https://raw.githubusercontent.com/lidarr/Lidarr/develop/src/Lidarr.Api.V1/openapi.json" \
             --output docs/api/lidarr_openapi.json.new
@@ -65,7 +62,7 @@ jobs:
           api_dir = repo / "docs" / "api"
           tests_file = repo / "tests" / "test_docs_api.py"
 
-          SPECS = ["radarr", "sonarr", "lidarr", "readarr", "whisparr_v2", "whisparr_v3"]
+          SPECS = ["radarr", "sonarr", "lidarr", "readarr", "whisparr_v2"]
 
           changed = False
 
@@ -125,7 +122,6 @@ jobs:
             - Refresh `docs/api/sonarr_openapi.json` from Sonarr upstream OpenAPI source.
             - Refresh `docs/api/radarr_openapi.json` from Radarr upstream OpenAPI source.
             - Refresh `docs/api/whisparr_v2_openapi.json` from Whisparr v2 upstream OpenAPI source.
-            - Refresh `docs/api/whisparr_v3_openapi.json` from Whisparr v3 upstream OpenAPI source.
             - Refresh `docs/api/lidarr_openapi.json` from Lidarr upstream OpenAPI source.
             - Refresh `docs/api/readarr_openapi.json` from Readarr upstream OpenAPI source.
             - Sync snapshot SHA constants in `tests/test_docs_api.py` so required CI checks run and snapshot integrity stays explicit.

@@ -427,18 +427,16 @@ async def test_refresh_all_snapshots_skips_disabled(
     """Disabled instances are not probed and retain prior snapshot values."""
     from houndarr.services.instances import get_instance
 
-    inst = _make_instance(enabled=False)
-    fake_client_call = AsyncMock()
+    async with get_db() as conn:
+        await conn.execute("UPDATE instances SET enabled = 0")
+        await conn.commit()
 
-    with (
-        patch("houndarr.engine.supervisor.list_instances", AsyncMock(return_value=[inst])),
-        patch("houndarr.engine.supervisor.get_adapter", side_effect=fake_client_call),
-    ):
+    with patch("houndarr.engine.supervisor.get_adapter") as get_adapter:
         supervisor = Supervisor(master_key=MASTER_KEY)
         await supervisor._refresh_all_snapshots_once()
 
-    assert fake_client_call.await_count == 0
-    refreshed = await get_instance(inst.core.id, master_key=MASTER_KEY)
+    get_adapter.assert_not_called()
+    refreshed = await get_instance(1, master_key=MASTER_KEY)
     assert refreshed is not None
     assert refreshed.snapshot.monitored_total == 0  # unchanged from default
 

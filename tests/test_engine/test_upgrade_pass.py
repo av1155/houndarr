@@ -1002,7 +1002,7 @@ async def test_a_small_series_window_reaches_every_series(
             upgrade_series_window_size=2,
             upgrade_series_offset=stored["upgrade_series_offset"],
             upgrade_item_offset=stored["upgrade_item_offset"],
-            upgrade_hourly_cap=5,
+            upgrade_hourly_cap=0,
         )
         await sync_instance_row(inst)
         await run_instance_search(inst, MASTER_KEY)
@@ -1113,11 +1113,11 @@ async def test_readarr_series_offset_not_advanced(
                     "monitored": True,
                     "statistics": {"bookFileCount": 1},
                     "releaseDate": "2023-06-01T00:00:00Z",
-                    "author": {"id": 60, "authorName": "Author"},
                 },
             ],
         ),
     )
+    respx.get(f"{READARR_URL}/api/v1/author").respond(json=[{"id": 60, "authorName": "Author"}])
     respx.post(f"{READARR_URL}/api/v1/command").mock(
         return_value=httpx.Response(201, json=_COMMAND_RESP),
     )

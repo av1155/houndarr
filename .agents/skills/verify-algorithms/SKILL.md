@@ -118,11 +118,18 @@ operating point changes or a user reports a concrete regression.
   pass visits `upgrade_series_window_size` series per cycle (default
   5, capped at the monitored series count) and moves the series offset
   on by that window, so every series is sampled within
-  `ceil(series / window)` cycles (#936). Episode-level coverage takes
-  approximately `ceil(eligible_episodes * H / batch)` cycles where H
-  is the harmonic-coverage factor. Measured 91% theoretical and
-  85-89% empirical coverage at 60 cycles with batch=5 on 50 series at
-  the default window (127 and 133 of 150 for Chronological and Random
-  on 2026-11-28). This is the intentional trade-off versus hammering
-  one series with a single huge *arr fetch. Probe:
-  `tests/mock_arr/probe_upgrade_coverage.py`.
+  `ceil(series / window)` cycles (#936). A cycle that starts with the
+  hourly cap used up keeps its window and does not count here (#1043).
+  In Random order, episode-level coverage takes approximately
+  `ceil(eligible_episodes * H / batch)` cycles where H is the
+  harmonic-coverage factor: 91% theoretical and 85-93% empirical
+  coverage at 60 cycles with batch=5 on 50 series at the default
+  window. Chronological order takes the never-searched episodes of a
+  window first and covers all 150 in those 60 cycles (2026-12-26; 127
+  before #1043). A window whose episodes are all on cooldown still
+  costs an idle cycle. This is the intentional trade-off versus
+  hammering one series with a single huge *arr fetch. Probe:
+  `tests/mock_arr/probe_upgrade_coverage.py`. Its library is even
+  (every series has 10 episodes), so use an uneven one to look for a
+  loop: the old stored position never finished on series of 9, 2, 2
+  and 1 episodes with a window of 2.

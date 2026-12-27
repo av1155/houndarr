@@ -32,7 +32,6 @@ from houndarr.errors import (
     ClientHTTPError,
     ClientRedirectError,
     ClientTransportError,
-    ClientUnreachableError,
     ClientValidationError,
     CooldownStateError,
     CsrfValidationError,
@@ -64,7 +63,6 @@ _HIERARCHY: tuple[HierarchyEntry, ...] = (
     HierarchyEntry(ClientRedirectError, ClientHTTPError),
     HierarchyEntry(ClientTransportError, ClientError),
     HierarchyEntry(ClientValidationError, ClientError),
-    HierarchyEntry(ClientUnreachableError, ClientError),
     # Engine layer
     HierarchyEntry(EngineDispatchError, EngineError),
     HierarchyEntry(EnginePoolFetchError, EngineError),
@@ -130,7 +128,6 @@ class TestErrorHierarchyShape:
             "ClientHTTPError",
             "ClientRedirectError",
             "ClientTransportError",
-            "ClientUnreachableError",
             "ClientValidationError",
             "CooldownStateError",
             "CsrfValidationError",

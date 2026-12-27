@@ -11,8 +11,8 @@ Locked invariants:
   to :class:`AppAdapterProto`.
 * The five paginated clients (Sonarr / Radarr / Lidarr / Readarr /
   Whisparr v2) each declare the four ``_WANTED_*`` template hooks;
-  Whisparr v3 leaves ``_WANTED_ENVELOPE`` as ``None`` because it
-  has no upstream ``/wanted`` endpoint.
+  Whisparr v3 leaves ``_WANTED_ENVELOPE`` as ``None`` because its
+  client does not read ``/wanted``.
 * Each per-app adapter module exposes a class whose name follows the
   ``XAdapter`` convention and structurally satisfies
   :class:`AppAdapterProto`.
@@ -149,7 +149,7 @@ class TestWhisparrV3Outlier:
     """Pin the documented outlier shape on Whisparr v3."""
 
     def test_wanted_envelope_unset(self) -> None:
-        """Whisparr v3 leaves _WANTED_ENVELOPE as None (no /wanted endpoint)."""
+        """Whisparr v3 leaves _WANTED_ENVELOPE as None (it does not read /wanted)."""
         assert WhisparrV3Client._WANTED_ENVELOPE is None
 
     def test_other_hooks_inherit_base_defaults(self) -> None:

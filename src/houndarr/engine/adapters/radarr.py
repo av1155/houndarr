@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from houndarr.clients.base import InstanceSnapshot, ReconcileSets, WantedWalks
 from houndarr.clients.radarr import LibraryMovie, MissingMovie, RadarrClient
 from houndarr.engine.adapters._common import (
-    build_missing_candidate,
+    build_wanted_candidate,
     compute_default_snapshot,
     fetch_movie_upgrade_pool,
     walk_wanted,
@@ -85,7 +85,7 @@ def adapt_missing(item: MissingMovie, instance: Instance) -> SearchCandidate:
     Returns:
         A fully populated :class:`SearchCandidate`.
     """
-    return build_missing_candidate(
+    return build_wanted_candidate(
         item_type="movie",
         item_id=item.movie_id,
         label=_movie_label(item),

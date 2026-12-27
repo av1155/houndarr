@@ -173,6 +173,9 @@ _TYPE_GATED_CONTROLS: tuple[tuple[str, frozenset[str]], ...] = (
     ('[name="lidarr_search_mode"]', frozenset({"lidarr"})),
     ('[name="readarr_search_mode"]', frozenset({"readarr"})),
     ('[name="whisparr_v2_search_mode"]', frozenset({"whisparr_v2"})),
+    ('[name="cutoff_sonarr_search_mode"]', frozenset({"sonarr"})),
+    ('[name="cutoff_lidarr_search_mode"]', frozenset({"lidarr"})),
+    ('[name="cutoff_readarr_search_mode"]', frozenset({"readarr"})),
     ('[name="upgrade_series_window_size"]', frozenset({"sonarr", "whisparr_v2"})),
     ('[name="upgrade_sonarr_search_mode"]', frozenset({"sonarr"})),
     ('[name="upgrade_lidarr_search_mode"]', frozenset({"lidarr"})),
@@ -263,6 +266,7 @@ def test_full_instance_lifecycle(
     # Flip to Chronological.  The edit form always starts with
     # connection_verified=false, so re-run the connection test first.
     edit_form.locator('select[name="search_order"]').select_option("chronological")
+    edit_form.locator('select[name="cutoff_sonarr_search_mode"]').select_option("season_context")
     # Not the default 5, so the hide check below can tell the stored value from the default.
     edit_form.locator('[name="upgrade_series_window_size"]').fill("37")
     _expect_blocked_url_error_to_stay(page, edit_form)
@@ -278,6 +282,8 @@ def test_full_instance_lifecycle(
     reopened = page.locator('form[data-form-mode="edit"]')
     _expect_dialog_ready(page, reopened)
     expect(reopened.locator('select[name="search_order"]')).to_have_value("chronological")
+    cutoff_mode = reopened.locator('select[name="cutoff_sonarr_search_mode"]')
+    expect(cutoff_mode).to_have_value("season_context")
     expect(reopened.locator('[name="upgrade_series_window_size"]')).to_have_value("37")
 
     # The Edit form's Type select stays editable, so its gated controls follow it too.
@@ -286,6 +292,9 @@ def test_full_instance_lifecycle(
     _assert_type_gated_controls(reopened, "radarr")
     reopened.locator('select[name="type"]').select_option("whisparr_v2")
     _assert_type_gated_controls(reopened, "whisparr_v2")
+
+    reopened.locator("[data-reset-instance-form]").click()
+    expect(cutoff_mode).to_have_value("episode")
 
 
 @pytest.mark.integration

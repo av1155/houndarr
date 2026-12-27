@@ -169,6 +169,131 @@ async def test_context_synth_id_kept(seeded_instance: None) -> None:
 
 
 @pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("item_id", "search_kind", "wanted_parents", "kept"),
+    [
+        pytest.param(-1001, "missing", {("episode", -1001)}, True, id="missing-row"),
+        pytest.param(-1001, "cutoff", {("episode", -1001)}, True, id="cutoff-row"),
+        pytest.param(-1001, "missing", {("episode", -1002)}, False, id="another-parent"),
+        pytest.param(-1001, "missing", {("album", -1001)}, False, id="another-type"),
+        pytest.param(-1001, "upgrade", {("episode", -1001)}, False, id="upgrade-row"),
+        pytest.param(-1001, "missing", None, True, id="parents-not-known"),
+        pytest.param(100, "missing", None, False, id="an-item-is-never-shared"),
+        pytest.param(-1001, "upgrade", None, False, id="upgrade-row-parents-not-known"),
+    ],
+)
+async def test_a_wanted_pass_keeps_the_row_of_a_parent_the_other_one_still_lists(
+    seeded_instance: None,
+    item_id: int,
+    search_kind: str,
+    wanted_parents: set[tuple[str, int]] | None,
+    kept: bool,
+) -> None:
+    """Passes that group share one row per parent; items and the upgrade pass do not."""
+    await _seed_cooldown(1, item_id, "episode", search_kind)
+    sets = ReconcileSets(
+        missing=frozenset({("episode", 1)}),
+        cutoff=frozenset({("episode", 2)}),
+        upgrade=frozenset({("episode", 3)}),
+        wanted_parents=None if wanted_parents is None else frozenset(wanted_parents),
+    )
+    assert await reconcile_cooldowns(1, sets) == (0 if kept else 1)
+    assert await _count_cooldowns(1) == (1 if kept else 0)
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("search_kind", ["missing", "cutoff"])
+@pytest.mark.parametrize(
+    ("item_id", "upgrade", "upgrade_enabled", "kind_after"),
+    [
+        pytest.param(100, {("episode", 100)}, True, "upgrade", id="item-in-the-pool"),
+        pytest.param(-1001, {("episode", -1001)}, True, "upgrade", id="parent-in-the-pool"),
+        pytest.param(100, None, True, "upgrade", id="pool-not-read-in-full"),
+        pytest.param(100, {("episode", 101)}, True, None, id="another-item"),
+        pytest.param(100, {("movie", 100)}, True, None, id="another-type"),
+        pytest.param(100, {("episode", 100)}, False, None, id="upgrade-search-off"),
+    ],
+)
+async def test_a_finished_item_moves_to_the_upgrade_cooldown_with_its_date(
+    seeded_instance: None,
+    search_kind: str,
+    item_id: int,
+    upgrade: set[tuple[str, int]] | None,
+    upgrade_enabled: bool,
+    kind_after: str | None,
+) -> None:
+    await _seed_cooldown(1, item_id, "episode", search_kind)
+    query = "SELECT search_kind, searched_at FROM cooldowns"
+    async with get_db() as conn, conn.execute(query) as cur:
+        before = await cur.fetchone()
+    sets = ReconcileSets(
+        missing=frozenset({("episode", 1)}),
+        cutoff=frozenset({("episode", 2)}),
+        upgrade=None if upgrade is None else frozenset(upgrade),
+    )
+
+    removed = await reconcile_cooldowns(1, sets, upgrade_enabled=upgrade_enabled)
+
+    assert removed == (0 if kind_after else 1)
+    async with get_db() as conn, conn.execute(query) as cur:
+        after = await cur.fetchone()
+    assert before is not None
+    expected = (kind_after, before["searched_at"]) if kind_after else None
+    assert (tuple(after) if after else None) == expected
+
+
+@pytest.mark.asyncio()
+async def test_an_item_still_on_its_list_keeps_its_kind_while_in_the_upgrade_pool(
+    seeded_instance: None,
+) -> None:
+    """A season can hold missing episodes and finished ones at once."""
+    await _seed_cooldown(1, -1001, "episode", "missing")
+    await _seed_cooldown(1, -1002, "episode", "missing")
+    season_1, season_2 = ("episode", -1001), ("episode", -1002)
+    sets = ReconcileSets(
+        missing=frozenset({season_1}),
+        cutoff=frozenset(),
+        upgrade=frozenset({season_1, season_2}),
+        wanted_parents=frozenset({season_1, season_2}),
+    )
+    assert await reconcile_cooldowns(1, sets) == 0
+    async with get_db() as conn, conn.execute("SELECT search_kind FROM cooldowns") as cur:
+        assert {row["search_kind"] for row in await cur.fetchall()} == {"missing"}
+
+
+@pytest.mark.asyncio()
+async def test_batched_move_and_delete_log_one_line(
+    seeded_instance: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with get_db() as conn:
+        await conn.executemany(
+            "INSERT INTO cooldowns (instance_id, item_id, item_type, search_kind, searched_at)"
+            " VALUES (1, ?, 'episode', 'missing', '2026-01-01T00:00:00.000000Z')",
+            [(i,) for i in range(1, 1202)],
+        )
+        await conn.commit()
+    sets = ReconcileSets(
+        missing=frozenset(),
+        cutoff=frozenset(),
+        upgrade=frozenset(("episode", i) for i in range(1, 601)),
+    )
+
+    with caplog.at_level("INFO", logger="houndarr.services.cooldown_reconcile"):
+        assert await reconcile_cooldowns(1, sets) == 601
+
+    async with get_db() as conn:
+        async with conn.execute(
+            "SELECT search_kind, COUNT(*), MIN(item_id), MAX(item_id) FROM cooldowns"
+            " GROUP BY search_kind"
+        ) as cur:
+            assert [tuple(row) for row in await cur.fetchall()] == [("upgrade", 600, 1, 600)]
+    assert [record.getMessage() for record in caplog.records] == [
+        "reconciled cooldowns for instance 1: removed 601 stale row(s) and moved 600 to the"
+        " upgrade cooldown out of 1201 total"
+    ]
+
+
+@pytest.mark.asyncio()
 async def test_batched_delete_many_rows(seeded_instance: None) -> None:
     """Deleting more than the batch size (500) still succeeds."""
     # Seed 600 orphan rows.

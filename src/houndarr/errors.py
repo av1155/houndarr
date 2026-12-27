@@ -114,17 +114,6 @@ class ClientValidationError(ClientError):
     """
 
 
-class ClientUnreachableError(ClientError):
-    """Catch-all for ``ArrClient.ping`` swallow-all failures.
-
-    Currently ``ping()`` collapses four distinct errors
-    (``httpx.HTTPError``, ``httpx.InvalidURL``, ``ValueError``,
-    ``ValidationError``) to ``None``.  This class gives callers a
-    typed way to re-raise the unreachable-state, for example from
-    the supervisor's reconnect loop.
-    """
-
-
 # Engine-layer errors (engine/*.py)
 
 

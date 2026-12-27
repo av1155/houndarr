@@ -155,8 +155,13 @@ FLAT_TO_SUB: dict[str, str] = {
     "updated_at": "timestamps",
 }
 
-# Fields added after the flat surface was retired; none of them is a column.
-POST_REFACTOR_TO_SUB: dict[str, str] = {"api_key_unreadable": "core"}
+# Fields added after the flat surface was retired; ``api_key_unreadable`` is not a column.
+POST_REFACTOR_TO_SUB: dict[str, str] = {
+    "api_key_unreadable": "core",
+    "cutoff_sonarr_search_mode": "cutoff",
+    "cutoff_lidarr_search_mode": "cutoff",
+    "cutoff_readarr_search_mode": "cutoff",
+}
 
 
 def _field_names(cls: type) -> list[str]:
@@ -305,12 +310,15 @@ def test_missing_policy_defaults_match_config() -> None:
 
 
 def test_cutoff_policy_fields_in_declaration_order() -> None:
-    """CutoffPolicy exposes the four cutoff tunables in order."""
+    """CutoffPolicy exposes the cutoff tunables, then the per-app search modes, in order."""
     assert _field_names(CutoffPolicy) == [
         "cutoff_enabled",
         "cutoff_batch_size",
         "cutoff_cooldown_days",
         "cutoff_hourly_cap",
+        "cutoff_sonarr_search_mode",
+        "cutoff_lidarr_search_mode",
+        "cutoff_readarr_search_mode",
     ]
 
 
@@ -321,6 +329,9 @@ def test_cutoff_policy_defaults_match_config() -> None:
     assert policy.cutoff_batch_size == DEFAULT_CUTOFF_BATCH_SIZE
     assert policy.cutoff_cooldown_days == DEFAULT_CUTOFF_COOLDOWN_DAYS
     assert policy.cutoff_hourly_cap == DEFAULT_CUTOFF_HOURLY_CAP
+    assert policy.cutoff_sonarr_search_mode is SonarrSearchMode.episode
+    assert policy.cutoff_lidarr_search_mode is LidarrSearchMode.album
+    assert policy.cutoff_readarr_search_mode is ReadarrSearchMode.book
 
 
 # UpgradePolicy.

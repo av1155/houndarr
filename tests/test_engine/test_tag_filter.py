@@ -38,7 +38,7 @@ def _with_policy(instance: Instance, policy: TagFilterPolicy) -> Instance:
     return dataclasses.replace(instance, tag_filter=policy)
 
 
-def _make_candidate(tags: tuple[int, ...] = ()) -> SearchCandidate:
+def _make_candidate(tags: tuple[int, ...] | None = ()) -> SearchCandidate:
     """Build a minimal :class:`SearchCandidate` for filter assertions."""
     return SearchCandidate(
         item_id=1,
@@ -112,6 +112,26 @@ class TestTagFilterSkipReason:
         result = _tag_filter_skip_reason(_make_candidate(tags=()), None, frozenset({1, 2}))
         assert result is None
 
+    @pytest.mark.parametrize(
+        ("include", "exclude", "reason"),
+        [
+            (None, None, None),
+            (None, frozenset(), None),
+            (None, frozenset({1}), "tag filter (tags unknown)"),
+            (frozenset({1}), None, "tag filter (tags unknown)"),
+            (frozenset(), None, "tag filter (tags unknown)"),
+        ],
+        ids=["no-filter", "unknown-exclude-label", "exclude", "include", "unknown-include-label"],
+    )
+    def test_unknown_tags_fail_any_active_filter(
+        self,
+        include: frozenset[int] | None,
+        exclude: frozenset[int] | None,
+        reason: str | None,
+    ) -> None:
+        """``None`` is not "untagged": neither direction can clear such an item."""
+        assert _tag_filter_skip_reason(_make_candidate(tags=None), include, exclude) == reason
+
     def test_include_evaluated_before_exclude(self) -> None:
         """When both filters apply, include is checked first.
 
@@ -178,6 +198,23 @@ class TestTagFilterPolicyPerPass:
         assert policy.exclude_for(SearchKind.missing) == ("all", "m")
         assert policy.exclude_for(SearchKind.cutoff) == ("all", "c")
         assert policy.exclude_for(SearchKind.upgrade) == ("all", "u")
+
+    @pytest.mark.parametrize(
+        ("policy", "passes"),
+        [
+            (TagFilterPolicy(), []),
+            (TagFilterPolicy(include=("a",)), list(SearchKind)),
+            (TagFilterPolicy(exclude=("a",)), list(SearchKind)),
+            (TagFilterPolicy(missing_exclude=("a",)), [SearchKind.missing]),
+            (TagFilterPolicy(cutoff_exclude=("a",)), [SearchKind.cutoff]),
+            (TagFilterPolicy(upgrade_exclude=("a",)), [SearchKind.upgrade]),
+        ],
+        ids=["none", "include", "exclude", "missing-own", "cutoff-own", "upgrade-own"],
+    )
+    def test_applies_to_the_passes_with_a_label(
+        self, policy: TagFilterPolicy, passes: list[SearchKind]
+    ) -> None:
+        assert [kind for kind in SearchKind if policy.applies_to(kind)] == passes
 
 
 class TestResolveTagFilterIds:

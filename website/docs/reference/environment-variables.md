@@ -17,7 +17,6 @@ manifests, or the Unraid CA template.
 | `HOUNDARR_DATA_DIR` | `/data` | Directory for persistent data (SQLite DB and master key) |
 | `HOUNDARR_HOST` | `0.0.0.0` | Host address to bind the web server to |
 | `HOUNDARR_PORT` | `8877` | Port to bind the web server to |
-| `HOUNDARR_DEV` | `false` | Enable development mode (auto-reload, API docs at `/api/docs`) |
 | `HOUNDARR_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warning`, `error` |
 | `HOUNDARR_LOG_RETENTION_DAYS` | `30` | Days of `search_log` rows to retain. `0` disables automatic purges; `7` to `365` overrides the default |
 | `HOUNDARR_URL_BASE` | _(empty)_ | URL prefix when a reverse proxy serves Houndarr under a sub-path (e.g. `/houndarr`). Houndarr refuses to start on an invalid value. See [Reverse Proxy](/docs/guides/reverse-proxy#serving-from-a-sub-path) |
@@ -64,18 +63,6 @@ new UID/GID.
 
 See [Security Overview](/docs/security/overview#explicit-non-root-mode)
 for details.
-
-### Development mode
-
-Setting `HOUNDARR_DEV=true` enables:
-
-- Auto-reload on code changes
-- FastAPI Swagger UI at `/api/docs`
-
-:::warning
-Do not run with `HOUNDARR_DEV=true` in production. It exposes the Swagger UI
-which documents all API endpoints.
-:::
 
 ### Secure cookies
 

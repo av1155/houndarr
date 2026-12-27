@@ -16,7 +16,7 @@ is for development.
 
 - Python 3.13 or later
 - [uv](https://docs.astral.sh/uv/) (preferred) or pip
-- Node.js 22 or later
+- Node.js 22.13 or later
 - pnpm 11 or later (via `corepack enable`)
 
 ## Setup
@@ -51,10 +51,9 @@ command in the log.
 
 ## Development mode
 
-Passing `--dev` (or setting `HOUNDARR_DEV=true`) enables:
+Passing `--dev` enables:
 
 - Auto-reload on code changes
-- The FastAPI Swagger UI at `/api/docs`
+- The FastAPI Swagger UI at `/api/docs`, once you are signed in
 
-Do not run with `--dev` in production; Swagger exposes every
-endpoint to unauthenticated readers.
+Do not run with `--dev` in production.

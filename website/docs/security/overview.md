@@ -138,8 +138,8 @@ response contract.
 - [ ] Set `HOUNDARR_TRUSTED_PROXIES` to your proxy IP(s) or subnet(s)
 - [ ] Do not expose port 8877 directly to the internet without a
       proxy
-- [ ] Do not run with `HOUNDARR_DEV=true` in production (exposes
-      Swagger UI at `/api/docs`)
+- [ ] Do not run with `--dev` in production (it adds the Swagger UI
+      at `/api/docs`)
 - [ ] Back up the `/data` volume regularly (see
       [Backup and Restore](/docs/guides/backup-and-restore))
 - [ ] Restrict file permissions on the data directory to the

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import codecs
 import logging
 import stat
 from pathlib import Path
@@ -69,6 +71,32 @@ def test_ensure_master_key_accepts_a_key_with_a_trailing_newline(tmp_path: Path)
     (tmp_path / "houndarr.masterkey").write_bytes(key + b"\n")
 
     assert ensure_master_key(tmp_path) == key
+
+
+# Its base64 form holds both characters that differ between the two alphabets.
+_KEY = base64.urlsafe_b64encode(b"\xfb\xff" * 16)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(base64.b64encode(b"\xfb\xff" * 16), id="standard-alphabet"),
+        pytest.param(codecs.BOM_UTF8 + _KEY, id="utf-8-bom"),
+        pytest.param(_KEY.decode().encode("utf-16"), id="utf-16"),
+        pytest.param(b'"' + _KEY + b'"', id="quoted"),
+        pytest.param(_KEY + b"\x00", id="trailing-nul"),
+        pytest.param(_KEY + b"=", id="extra-padding"),
+    ],
+)
+def test_ensure_master_key_reads_a_key_file_saved_again_by_hand(
+    tmp_path: Path, content: bytes
+) -> None:
+    """cryptography 50 read all of these, and 51 on its own refuses them."""
+    key_path = tmp_path / "houndarr.masterkey"
+    key_path.write_bytes(content)
+
+    assert ensure_master_key(tmp_path) == _KEY
+    assert key_path.read_bytes() == content
 
 
 def test_ensure_master_key_removes_a_partly_written_key(

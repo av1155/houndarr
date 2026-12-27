@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Sonarr and Whisparr v2, a cycle stopped by `Upgrade Hourly Cap` no longer makes the upgrade pass miss a group of series; at the defaults that was every second cycle. (#1043)
 - On Sonarr and Whisparr v2 in `Chronological` order, the upgrade pass takes never-searched episodes first, then the ones searched longest ago; it could leave some out for good. (#1043)
 
+### Security
+
+- `starlette` bumped to 1.11.1, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024)
+- `python-multipart` bumped to 0.0.37, clearing CVE-2026-149228, where a crafted form post costs extra CPU time. (#1024)
+
 ---
 
 ## [1.14.0] - 2026-12-08

@@ -59,7 +59,7 @@ else
   case_run startup-write-refused 3 'search_log write refused' -v "$fx:/data" -e HOUNDARR_LOG_RETENTION_DAYS=0
 fi
 
-left="$(awk '$1 == "container" {print $2}' "$RV_CREATED" | grep -F -- "-$sfx" | while read -r c; do
+left="$(awk '$1 == "container" {print $2}' "$RV_CREATED" | grep -E "^$(rv_n x)[0-9]+-$sfx\$" | while read -r c; do
   rv_alive "$c" 2> /dev/null && echo "$c"
 done)"
 if [ -n "$left" ]; then

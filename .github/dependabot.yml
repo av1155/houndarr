@@ -37,6 +37,7 @@ updates:
           - "ruff"
           - "mypy"
           - "pytest*"
+          - "httpx2"
           - "respx"
           - "setuptools"
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 import os
 import stat
@@ -24,8 +25,8 @@ def ensure_master_key(data_dir: str | Path) -> bytes:
 
     The key is persisted to ``<data_dir>/houndarr.masterkey`` with mode
     ``0o600`` so that only the owning user can read it.  On subsequent calls
-    the existing key is read and returned unchanged.  An existing file is
-    never replaced: one that holds no valid key raises
+    the existing key is read and returned.  An existing file is never
+    changed: one that holds no valid key raises
     :class:`MasterKeyError`, since a new key would make every stored API key
     unreadable while the original might still be restored.
 
@@ -41,8 +42,11 @@ def ensure_master_key(data_dir: str | Path) -> bytes:
     key_path = Path(data_dir) / "houndarr.masterkey"
 
     if key_path.exists():
-        key = key_path.read_bytes().strip()
+        content = key_path.read_bytes()
         try:
+            # cryptography 51 refuses a key saved again by hand with quotes, a
+            # byte-order mark, or + and / for - and _. Older versions read it.
+            key = base64.urlsafe_b64encode(base64.urlsafe_b64decode(content))
             _get_fernet(key)
         except ValueError as exc:
             raise MasterKeyError(

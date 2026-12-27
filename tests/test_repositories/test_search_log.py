@@ -616,6 +616,7 @@ async def test_fetch_latest_missing_reason_ignores_other_gate_rows(
         "whisparr v3 status indicates unreleased",
         "future title not yet available",
         "no series linked",
+        "no release date",
     ],
 )
 @pytest.mark.asyncio()

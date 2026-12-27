@@ -99,7 +99,8 @@ def test_whisparr_v3_snapshot_has_the_movie_fields_houndarr_reads() -> None:
     schemas = spec["components"]["schemas"]
     movie = schemas["MovieResource"]["properties"]
     assert {"hasFile", "isAvailable", "monitored", "movieFile", "releaseDate"} <= set(movie)
-    assert {"id", "status", "tags", "title", "year"} <= set(movie)
+    assert {"id", "itemType", "status", "tags", "title", "year"} <= set(movie)
+    assert "scene" in schemas[movie["itemType"]["$ref"].rsplit("/", 1)[-1]]["enum"]
     assert "qualityCutoffNotMet" in schemas["MovieFileResource"]["properties"]
 
 

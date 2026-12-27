@@ -163,7 +163,8 @@ Then `rv_form_upd "$id" upgrade_series_window_size=20`, record the time again, a
 
 Expect, from `_run_upgrade_pass` in `engine/search_loop.py` and `fetch_upgrade_pool` in `engine/adapters/sonarr.py`:
 
-- `so` (`upgrade_series_offset`) rises by the configured window once per cycle, also in Random order, and keeps growing past the series count (the adapter reads it modulo the count);
+- `so` (`upgrade_series_offset`) rises by the configured window once per cycle, also in Random order, and keeps growing past the series count (the adapter reads it modulo the count). That is with the cap off, as here: a cycle that starts with `Upgrade Hourly Cap` used up keeps its series and leaves `so` alone;
+- `io` (`upgrade_item_offset`) stays 0: a Sonarr pass takes never-searched episodes first instead of keeping a position;
 - between each `"starting upgrade pass (upgrade_batch_size="` line and the next `"upgrade pass complete: "` line, the `seriesId=` values name `min(window, series count)` distinct series that continue where the last cycle stopped, wrapping at the end: 3 per cycle with window 3, each of the 10 series once per cycle with window 20;
 - on `engine-sparse` the offset still moves on cycles that log `"upgrade pool empty, nothing to upgrade"`.
 

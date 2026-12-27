@@ -16,12 +16,16 @@ from typing import Any
 from houndarr.enums import ItemType
 
 __all__ = [
+    "NO_RELEASE_DATE_REASON",
     "ItemType",
     "SearchCandidate",
     "_is_unreleased",
     "_is_unreleased_dt",
     "_is_within_post_release_grace",
 ]
+
+NO_RELEASE_DATE_REASON = "no release date"
+"""Skip reason for an item its *arr cannot search until it has a date."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +43,8 @@ class SearchCandidate:
             ``"book"``, or ``"whisparr_v2_episode"``.
         label: Human-readable label for logging.
         unreleased_reason: ``None`` when eligible; a skip-reason string
-            when the item should be treated as unreleased.
+            when the item should be treated as unreleased or its *arr
+            cannot search it.
         group_key: ``(series_id, season)`` for season-context dedup,
             ``(artist_id,)`` for artist-context, ``(author_id,)`` for
             author-context, or ``None`` for item-level modes.

@@ -276,8 +276,7 @@ async def fetch_upgrade_pool(
     ``instance.upgrade.upgrade_series_window_size`` consecutive monitored
     series per cycle (default 5, at most every monitored series once),
     starting from ``instance.upgrade.upgrade_series_offset`` and wrapping
-    past the end of the list.  The engine then moves the offset on by the
-    configured window.
+    past the end of the list.  The engine moves the offset on.
 
     Args:
         client: An open :class:`SonarrClient` context.

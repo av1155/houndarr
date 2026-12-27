@@ -275,7 +275,7 @@
             >Default: 90</span
           >
         </div>
-        <p class="mt-1 text-sm text-slate-300">Minimum delay before retrying the same upgrade item. Minimum: 7 days.</p>
+        <p class="mt-1 text-sm text-slate-300">Minimum days between an item's last search, by any pass, and its next upgrade search. Minimum: 7 days.</p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
         <div class="flex items-center justify-between gap-3">
@@ -310,7 +310,7 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          <strong>Sonarr / Whisparr v2 only.</strong> How many monitored series the upgrade pass samples per cycle. The series offset rotates by this amount each cycle, so the whole library cycles through over time. Larger windows finish a full rotation faster but make every upgrade cycle hit more series at once. Range: 1 to 100. Has no effect on Radarr, Whisparr v3, Lidarr, or Readarr.
+          <strong>Sonarr / Whisparr v2 only.</strong> How many monitored series the upgrade pass samples per cycle. The series offset rotates by this amount each cycle that has hourly cap left, so the whole library cycles through over time. Larger windows finish a full rotation faster but make every upgrade cycle hit more series at once. Range: 1 to 100. Has no effect on Radarr, Whisparr v3, Lidarr, or Readarr.
         </p>
       </div>
     </div>

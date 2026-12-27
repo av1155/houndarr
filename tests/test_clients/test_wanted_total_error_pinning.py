@@ -176,7 +176,7 @@ _WHISPARR_V3_BASE = "http://whisparr:6969"
 _WHISPARR_V3_PATH = "/api/v3/movie"
 
 _WHISPARR_V3_MOVIE_OK: list[dict[str, Any]] = [
-    {"id": 1, "title": "A", "monitored": True, "hasFile": False},
+    {"id": 1, "title": "A", "year": 2023, "monitored": True, "hasFile": False},
 ]
 
 

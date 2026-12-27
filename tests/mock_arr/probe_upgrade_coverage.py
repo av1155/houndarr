@@ -12,8 +12,10 @@ Coverage promises by app type:
   shuffle every cycle yields probabilistic coverage that converges.
 - Sonarr / Whisparr v2: a sliding window of ``upgrade_series_window_size``
   series per cycle (default 5). ``upgrade_series_offset`` advances by the
-  window every cycle, so all monitored series are sampled within
-  ``ceil(monitored_series / window)`` cycles.
+  window every cycle that has hourly cap left, so all monitored series are
+  sampled within ``ceil(monitored_series / window)`` of those. Chronological
+  order takes the never-searched episodes of a window first, then the oldest
+  search.
 - Lidarr / Readarr: a cutoff-list read for the exclusion (the reconcile
   walk, max 200 pages * 250 records) followed by a full library fetch.
   The exclusion set is capped, so very large cutoff backlogs may not

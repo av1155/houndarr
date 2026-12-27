@@ -34,6 +34,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A connection test the \*arr refuses names the HTTP status, and when the \*arr's `Allowed Hosts` setting is the cause, the hostname to add to it. (#1028)
 - A connection test with a port that is not a number, or an API key with a character such as `é`, answers `Connection failed` instead of HTTP 500. (#1028)
 - The type mismatch message names `Whisparr v2` or `Whisparr v3` instead of `Whisparr_V2` or `Whisparr_V3`. (#1028)
+- Whisparr v3 scenes without a release date, which Whisparr can't search, are skipped as `no release date` instead of using up a search and a cooldown. (#1037)
+- On Whisparr v3, items without a year are no longer searched as missing or counted in the dashboard's `Wanted`, as in Whisparr's own missing list. (#1037)
+- The upgrade pass waits `Upgrade Cooldown (days)` after an item's last search, whichever pass sent it, instead of repeating a missing or cutoff search right after the import. (#1040)
+- A search mode saved while the dashboard counts refresh no longer drops a new cooldown, which sent the same season, artist or author search twice. (#1041)
+- In `Chronological` order, the upgrade pass no longer goes many cycles without a search when a tag filter skips most of the library. (#1042)
+- On Sonarr and Whisparr v2, a cycle stopped by `Upgrade Hourly Cap` no longer makes the upgrade pass miss a group of series; at the defaults that was every second cycle. (#1043)
+- On Sonarr and Whisparr v2 in `Chronological` order, the upgrade pass takes never-searched episodes first, then the ones searched longest ago; it could leave some out for good. (#1043)
+
+### Security
+
+- `starlette` bumped to 1.11.1, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024)
+- `python-multipart` bumped to 0.0.37, clearing CVE-2026-149228, where a crafted form post costs extra CPU time. (#1024)
 
 ---
 

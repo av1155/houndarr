@@ -1002,7 +1002,7 @@ async def test_a_small_series_window_reaches_every_series(
             upgrade_series_window_size=2,
             upgrade_series_offset=stored["upgrade_series_offset"],
             upgrade_item_offset=stored["upgrade_item_offset"],
-            upgrade_hourly_cap=5,
+            upgrade_hourly_cap=0,
         )
         await sync_instance_row(inst)
         await run_instance_search(inst, MASTER_KEY)

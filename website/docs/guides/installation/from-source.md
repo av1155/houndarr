@@ -16,8 +16,9 @@ is for development.
 
 - Python 3.13 or later
 - [uv](https://docs.astral.sh/uv/) (preferred) or pip
-- Node.js 22.13 or later
-- pnpm 11 or later (via `corepack enable`)
+- Node.js 22.14 or later
+- pnpm 11 or later (via `corepack enable`; Node.js 25 and later need
+  `npm install -g corepack` first)
 
 ## Setup
 

@@ -38,7 +38,7 @@ has to be on PATH; without it they do nothing.
 # uv.lock and installs both runtime and the PEP 735 `dev` group by default).
 uv sync
 
-# Run locally (dev mode; auto-reload, API docs at /docs)
+# Run locally (dev mode; auto-reload, API docs at /api/docs)
 just dev
 ```
 

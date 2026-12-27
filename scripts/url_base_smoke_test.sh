@@ -52,7 +52,7 @@ _expect() {
 _csrf() { awk '$6 == "houndarr_csrf" { print $7 }' "$JAR"; }
 
 for i in $(seq 1 30); do
-    if curl -sf "$HOST/api/health" | grep -q '"status":"ok"'; then
+    if grep -q '"status":"ok"' < <(curl -sf "$HOST/api/health"); then
         break
     fi
     if [[ "$i" == "30" ]]; then

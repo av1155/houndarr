@@ -85,7 +85,7 @@ _start_mocks() {
         name="${entry%%:*}"
         app="$(echo "${entry}" | cut -d: -f2)"
         port="${entry##*:}"
-        if docker ps --format '{{.Names}}' | grep -qx "${name}"; then
+        if grep -qx "${name}" < <(docker ps --format '{{.Names}}'); then
             _info "${name} already running"
             continue
         fi
@@ -122,7 +122,7 @@ _wait_for_mocks() {
 }
 
 _start_houndarr() {
-    if docker ps --format '{{.Names}}' | grep -qx houndarr-e2e; then
+    if grep -qx houndarr-e2e < <(docker ps --format '{{.Names}}'); then
         _info "houndarr-e2e already running"
         return
     fi
@@ -138,8 +138,8 @@ _start_houndarr() {
 _wait_for_houndarr() {
     local i
     for i in $(seq 1 60); do
-        if curl -sf "http://localhost:${HOUNDARR_HOST_PORT}/api/health" 2>/dev/null \
-            | grep -q '"status":"ok"'; then
+        if grep -q '"status":"ok"' \
+            < <(curl -sf "http://localhost:${HOUNDARR_HOST_PORT}/api/health" 2>/dev/null); then
             _info "houndarr-e2e healthy"
             return
         fi

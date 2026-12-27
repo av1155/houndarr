@@ -18,7 +18,7 @@ set -euo pipefail
 HOST="${1:-http://localhost:8877}"
 PASSWORD="${2:-}"
 USERNAME="admin"
-CONTAINER="${HOUNDARR_CONTAINER:-houndarr-dev}"
+CONTAINER="${HOUNDARR_CONTAINER-houndarr-dev}"
 
 PASS=0
 FAIL=0
@@ -158,8 +158,8 @@ for path in /login /setup; do
     SC=$(curl -s -o "$BODY" -w "%{http_code}" "$HOST$path" || true)
     BODY_CONTENT=$(cat "$BODY" | tr '[:upper:]' '[:lower:]')
     FOUND=""
-    for pattern in api_key gaaaaaa masterkey fernet; do
-        if echo "$BODY_CONTENT" | grep -q "$pattern"; then
+    for pattern in api_key gaaaaa masterkey fernet; do
+        if grep -q "$pattern" <<< "$BODY_CONTENT"; then
             FOUND="$FOUND $pattern"
         fi
     done
@@ -228,7 +228,7 @@ if [[ "$AUTHENTICATED" == "1" ]]; then
         -c /tmp/houndarr_smoke_cookies \
         -b /tmp/houndarr_smoke_cookies \
         "$HOST/api/status" || true)
-    if echo "$(cat "$BODY")" | grep -q '"api_key"'; then
+    if grep -q '"api_key"' "$BODY"; then
         _fail "/api/status response contains api_key field"
     else
         _pass "/api/status: no api_key field in response (HTTP $SC)"
@@ -400,7 +400,7 @@ if [ -z "$CONTAINER" ]; then
     _warn "CONTAINER is empty; skipping docker exec checks"
 elif ! command -v docker &>/dev/null; then
     _warn "docker not found; skipping container checks"
-elif ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$CONTAINER"; then
+elif ! grep -qx "$CONTAINER" < <(docker ps --format '{{.Names}}' 2>/dev/null); then
     _warn "Container '$CONTAINER' not running; skipping container checks"
 else
     # masterkey file permissions must be 600

@@ -7,9 +7,7 @@ process restart; long-term lockout is not a goal, short-term
 friction against credential stuffing is.
 
 The module also owns ``_client_ip`` because the rate-limit and
-proxy-auth dispatch both read the same real-client IP; ``auth.py``
-previously housed both next to each other and the test surface
-keeps pinning the helper here.
+proxy-auth dispatch both read the same real-client IP.
 """
 
 from __future__ import annotations

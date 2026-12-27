@@ -55,18 +55,18 @@ BODY="$TMP/body"
 JAR="$TMP/cookies"
 : > "$BODY" # curl creates it only when the server answers
 INSTANCE_ID=""
+OWNER="" # of the data, as UID:GID
 
 # Usage: _test_instance add API_KEY (prints the new id) | _test_instance remove ID
 #
-# Runs as the owner of the data: root can't read the key file in a container
-# without DAC_OVERRIDE.  set -m keeps Ctrl-C away from the docker client, which
-# would stop without printing the id while the container still adds the row; the
-# trap keeps this shell waiting for it.
+# Runs as OWNER: root can't read the key file in a container without
+# DAC_OVERRIDE.  set -m keeps Ctrl-C away from the docker client, which would
+# stop without printing the id while the container still adds the row; the trap
+# keeps this shell waiting for it.
 _test_instance() (
-    trap "" HUP INT TERM
-    owner=$(docker exec "$CONTAINER" stat -c '%u:%g' /data/houndarr.db)
+    trap "" HUP INT QUIT TERM
     set -m
-    docker exec -i -u "$owner" "$CONTAINER" python3 - "$@" <<'PY' &
+    docker exec -i -u "$OWNER" "$CONTAINER" python3 - "$@" <<'PY' &
 import asyncio, os, sys
 from houndarr.crypto import ensure_master_key
 from houndarr.database import close_all_pools, set_db_path
@@ -109,16 +109,27 @@ _remove_instance() {
     INSTANCE_ID=""
 }
 
-# An interrupted run still removes the instance and the session cookie.  Bash
-# 5.3 skips the EXIT trap after a closed pipe or a hangup, hence the second one.
-trap '_remove_instance; rm -rf "$TMP"' EXIT
-trap 'exit 1' HUP INT PIPE TERM
+# An interrupted run still removes the session cookie and the instance, also
+# when a second signal arrives.  Without the last trap, bash 5.3 skips the first
+# one after a closed pipe.
+trap 'trap "" HUP INT PIPE QUIT TERM; rm -rf "$TMP"; _remove_instance' EXIT
+trap 'trap "" HUP INT PIPE QUIT TERM; exit 1' HUP INT PIPE QUIT TERM
 
 # Both print the status and leave the body in $BODY; redirects are not
 # followed.  When curl gets no answer, or only part of one, its exit code joins
 # the status, so no check passes on it.
 _signed_out() { curl -s -o "$BODY" -w "%{http_code}" "$@" || echo " (curl exit $?)"; }
 _signed_in() { _signed_out -c "$JAR" -b "$JAR" "$@"; }
+
+# Usage: _redirects_to_login LABEL [CURL_OPTION...]
+_redirects_to_login() {
+    SC=$(_signed_out -w "%{http_code} %{redirect_url}" "${@:2}")
+    if [[ "$SC" == "302 $HOST/login" ]]; then
+        _pass "$1 -> 302 to the login page"
+    else
+        _fail "$1 -> $SC (expected 302 $HOST/login)"
+    fi
+}
 
 # Usage: _login PASSWORD [CURL_OPTION...]
 _login() {
@@ -166,6 +177,8 @@ fi
 
 SMOKE_KEY="smoke$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 if [[ "$HAVE_CONTAINER" == "1" ]]; then
+    # A docker call that fails leaves the id empty, which is reported below.
+    OWNER=$(docker exec "$CONTAINER" stat -c '%u:%g' /data/houndarr.db || true)
     INSTANCE_ID=$(_test_instance add "$SMOKE_KEY" || true)
     if [ -n "$INSTANCE_ID" ]; then
         _pass "Added instance $INSTANCE_ID (security-smoke-test) for the API key checks"
@@ -205,12 +218,7 @@ PROTECTED_ROUTES=(
 for route in "${PROTECTED_ROUTES[@]}"; do
     METHOD=$(echo "$route" | cut -d' ' -f1)
     PATH_PART=$(echo "$route" | cut -d' ' -f2)
-    SC=$(_signed_out -X "$METHOD" "$HOST$PATH_PART")
-    if [[ "$SC" == "302" || "$SC" == "307" ]]; then
-        _pass "$METHOD $PATH_PART -> $SC (redirect to auth)"
-    else
-        _fail "$METHOD $PATH_PART -> $SC (expected 302/307)"
-    fi
+    _redirects_to_login "$METHOD $PATH_PART" -X "$METHOD" "$HOST$PATH_PART"
 done
 
 # -----------------------------------------------------------------------
@@ -238,12 +246,7 @@ else
 fi
 
 # An account exists, so the setup page must be closed
-SC=$(_signed_out -w "%{http_code} %{redirect_url}" "$HOST/setup")
-if [[ "$SC" == "302 $HOST/login" ]]; then
-    _pass "GET /setup -> 302 to the login page"
-else
-    _fail "GET /setup -> $SC (expected 302 $HOST/login)"
-fi
+_redirects_to_login "GET /setup" "$HOST/setup"
 
 # -----------------------------------------------------------------------
 # 3. Path traversal
@@ -278,12 +281,7 @@ done
 
 _section "4. X-Forwarded-For spoofing"
 
-SC=$(_signed_out -H "X-Forwarded-For: 127.0.0.1" "$HOST/")
-if [[ "$SC" == "302" || "$SC" == "307" ]]; then
-    _pass "GET / with X-Forwarded-For: 127.0.0.1 -> $SC (auth still required)"
-else
-    _fail "GET / with X-Forwarded-For: 127.0.0.1 -> $SC (expected redirect)"
-fi
+_redirects_to_login "GET / with X-Forwarded-For: 127.0.0.1" -H "X-Forwarded-For: 127.0.0.1" "$HOST/"
 
 # -----------------------------------------------------------------------
 # 5. Authenticated checks (requires successful login above)

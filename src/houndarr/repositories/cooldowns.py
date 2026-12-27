@@ -180,8 +180,9 @@ async def upsert_cooldown(ref: ItemRef, search_kind: str) -> None:
     excluded.search_kind`` so repeated searches slide both the
     timestamp AND the classification forward.  One row per
     (instance_id, item_id, item_type) carries the kind of the most
-    recent search that wrote it; the reconciliation path reads that
-    column directly instead of re-deriving it from search_log.
+    recent search, unless the reconciliation path has since moved the
+    row to the upgrade pass; that path reads the column directly
+    instead of re-deriving it from search_log.
 
     Args:
         ref: The (instance, item_id, item_type) triple that was just

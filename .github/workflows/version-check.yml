@@ -44,7 +44,7 @@ jobs:
           fi
 
           FILE_VERSION=$(tr -d '[:space:]' < VERSION)
-          if ! echo "$FILE_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$FILE_VERSION"; then
             echo "::error::VERSION must be exactly X.Y.Z (got '${FILE_VERSION}')"
             errors=$((errors + 1))
           fi
@@ -65,7 +65,7 @@ jobs:
           # --- Unreleased block: validate headers + trailing separator. ---
           UNRELEASED=$(awk '/^## \[Unreleased\]$/{found=1; next} found && /^## \[/{exit} found{print}' CHANGELOG.md)
 
-          if ! echo "$UNRELEASED" | grep -qE '^---$'; then
+          if ! grep -qE '^---$' <<< "$UNRELEASED"; then
             echo "::error::'## [Unreleased]' block is missing trailing '---' separator"
             errors=$((errors + 1))
           fi
@@ -85,13 +85,13 @@ jobs:
 
           # --- Matched block must contain at least one ### subsection ---
           BLOCK=$(awk "/^## \[${FILE_VERSION}\]/{found=1; next} found && /^## \[/{exit} found{print}" CHANGELOG.md)
-          if ! echo "$BLOCK" | grep -qE "$ALLOWED_HEADERS"; then
+          if ! grep -qE "$ALLOWED_HEADERS" <<< "$BLOCK"; then
             echo "::error::CHANGELOG block for ${FILE_VERSION} has no valid ### subsection"
             errors=$((errors + 1))
           fi
 
           # --- Block must end with --- separator ---
-          if ! echo "$BLOCK" | grep -qE '^---$'; then
+          if ! grep -qE '^---$' <<< "$BLOCK"; then
             echo "::error::CHANGELOG block for ${FILE_VERSION} is missing trailing '---' separator"
             errors=$((errors + 1))
           fi

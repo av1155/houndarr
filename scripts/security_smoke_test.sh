@@ -18,7 +18,7 @@ set -euo pipefail
 HOST="${1:-http://localhost:8877}"
 PASSWORD="${2:-}"
 USERNAME="admin"
-CONTAINER="${HOUNDARR_CONTAINER:-houndarr-dev}"
+CONTAINER="${HOUNDARR_CONTAINER-houndarr-dev}"
 
 PASS=0
 FAIL=0
@@ -158,7 +158,7 @@ for path in /login /setup; do
     SC=$(curl -s -o "$BODY" -w "%{http_code}" "$HOST$path" || true)
     BODY_CONTENT=$(cat "$BODY" | tr '[:upper:]' '[:lower:]')
     FOUND=""
-    for pattern in api_key gaaaaaa masterkey fernet; do
+    for pattern in api_key gaaaaa masterkey fernet; do
         if grep -q "$pattern" <<< "$BODY_CONTENT"; then
             FOUND="$FOUND $pattern"
         fi

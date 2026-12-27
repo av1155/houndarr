@@ -628,7 +628,7 @@ requires-dist = [
     { name = "markupsafe", specifier = ">=3.0.3" },
     { name = "pydantic", specifier = ">=2.10.0" },
     { name = "python-multipart", specifier = ">=0.0.35" },
-    { name = "starlette", specifier = ">=1.11.0" },
+    { name = "starlette", specifier = ">=1.11.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.44.0" },
 ]
 

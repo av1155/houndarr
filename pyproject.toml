@@ -22,7 +22,7 @@ classifiers = [
 
 dependencies = [
     "fastapi>=0.135.3",
-    "starlette>=1.11.0",
+    "starlette>=1.11.1",
     "uvicorn[standard]>=0.44.0",
     "jinja2>=3.1.6",
     "markupsafe>=3.0.3",

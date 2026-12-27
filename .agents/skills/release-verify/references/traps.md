@@ -173,7 +173,7 @@ Every browser opens a server at `rv_bhost <label> <offset>`, its own host name: 
 
 ## Security smoke script
 
-- `scripts/security_smoke_test.sh` keeps its state in four fixed files, `/tmp/houndarr_smoke_cookies`, `/tmp/houndarr_smoke_login_body`, `/tmp/houndarr_smoke_rl_cookies` and `/tmp/houndarr_smoke_rl2_cookies`, so two runs at once corrupt each other. Take the `smoke-script` lock; then, in a Bash call of its own, check that `pgrep -fl 'security_smoke_tes[t].sh'` prints nothing (the bracket keeps the pattern from matching a command line that only quotes it, such as a shell running the check); run the script; release the lock. Delete those files by name only when no other session reported running the script.
+- `scripts/security_smoke_test.sh` adds a disabled instance named `security-smoke-test` to the container it checks and removes it at the end. After a run that was killed, remove that instance before reading any row count.
 - Each run trips the per-IP login limit of the server it targets for 60 s. Wait 60 s between two runs against one server and before the next login there.
 
 ## GitHub writes

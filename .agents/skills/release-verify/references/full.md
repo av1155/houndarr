@@ -89,7 +89,7 @@ A conditional scenario that `select.sh` leaves quiet still runs when the matrix 
 
 ## 5. Lanes
 
-A lane is a list of scenarios run one after another, each by a fresh agent briefed by [roles.md](roles.md). Lanes run at the same time because their port offsets and networks are disjoint: every scenario holds only the offsets in [setup.md](setup.md)'s port table and its own network and mock. Machine-wide resources go through locks: `chrome` per walk, `smoke-script` for the security smoke script, `e2e-stack` for g0's browser suite. Scenarios with P0 rows go first, so the evidence that decides GO or NO-GO exists early.
+A lane is a list of scenarios run one after another, each by a fresh agent briefed by [roles.md](roles.md). Lanes run at the same time because their port offsets and networks are disjoint: every scenario holds only the offsets in [setup.md](setup.md)'s port table and its own network and mock. Machine-wide resources go through locks: `chrome` per walk, `e2e-stack` for g0's browser suite. Scenarios with P0 rows go first, so the evidence that decides GO or NO-GO exists early.
 
 Suggested layout, with the 1.14.0 run's minutes and every conditional scenario firing (a quiet one drops out of its lane):
 

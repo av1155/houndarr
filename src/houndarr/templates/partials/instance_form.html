@@ -177,7 +177,7 @@
 </template>
 <template id="tip-upgrade_cooldown_days">
   <p class="tip__eyebrow">Upgrade cooldown</p>
-  <p>Minimum days before the same upgrade item is re-searched. Default is deliberately long: upgrades are a quality-of-life pass, not a priority.</p>
+  <p>Minimum days between an item's last search, by any pass, and its next upgrade search. Default is deliberately long: upgrades are a quality-of-life pass, not a priority.</p>
   <p class="tip__hint">Default 90 days. Minimum 7 (values below 7 are clamped).</p>
 </template>
 <template id="tip-upgrade_hourly_cap">
@@ -192,7 +192,7 @@
 </template>
 <template id="tip-upgrade_series_window_size">
   <p class="tip__eyebrow">Upgrade series window · Sonarr / Whisparr v2 only</p>
-  <p>How many monitored series the upgrade pass samples per cycle for Sonarr-shaped instances. The series offset rotates by this amount each cycle, so the whole library cycles through over time. Larger windows finish a full rotation faster but make every upgrade cycle hit more series at once.</p>
+  <p>How many monitored series the upgrade pass samples per cycle for Sonarr-shaped instances. The series offset rotates by this amount each cycle that has hourly cap left, so the whole library cycles through over time. Larger windows finish a full rotation faster but make every upgrade cycle hit more series at once.</p>
   <p class="tip__hint">Default 5. Range 1 to 100. Has no effect on Radarr, Whisparr v3, Lidarr, or Readarr.</p>
 </template>
 <template id="tip-upgrade_sonarr_search_mode">

@@ -162,12 +162,12 @@ ORDER BY sl.timestamp DESC
 LIMIT ?
 """
 
-# Per-instance cooldown rows.  search_kind is stamped on the row at
-# insert time (see schema v14 + repositories.cooldowns.upsert_cooldown),
-# so the breakdown reads it directly instead of re-classifying via a
-# correlated search_log subquery on every /api/status poll.  The
-# item_label subquery stays because labels are still sourced from
-# search_log and change as items are re-searched.
+# Per-instance cooldown rows.  search_kind is stored on the row (see
+# schema v14, repositories.cooldowns.upsert_cooldown and
+# services.cooldown_reconcile), so the breakdown reads it directly
+# instead of re-classifying via a correlated search_log subquery on
+# every /api/status poll.  The item_label subquery stays because labels
+# are still sourced from search_log and change as items are re-searched.
 _COOLDOWNS_SQL = """
 SELECT
     c.instance_id,
@@ -693,8 +693,8 @@ async def gather_cooldown_data(
 
     ``cooldown_breakdown`` and ``cooldown_total`` count the cooldown
     rows still inside their window, grouped by the ``search_kind``
-    stamped on the row.  The window is the one that matches the pass
-    that wrote the row (``missing`` -> ``cooldown_days``, ``cutoff`` ->
+    stored on the row.  The window is the one of the pass that waits
+    for the row (``missing`` -> ``cooldown_days``, ``cutoff`` ->
     ``cutoff_cooldown_days``, ``upgrade`` -> ``upgrade_cooldown_days``),
     so upgrade-kind rows keep the long 90-day default instead of
     collapsing to the 14-day missing-pass minimum.

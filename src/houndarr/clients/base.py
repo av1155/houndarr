@@ -59,7 +59,8 @@ class ReconcileSets:
     adapters stamp when the search was dispatched at the parent
     level.  A cooldown row is live while its ``(item_type, item_id)``
     appears in the matching ``search_kind`` set, or under the
-    ``wanted_parents`` rule below.
+    ``wanted_parents`` rule below.  ``reconcile_cooldowns`` decides what
+    happens to any other row.
 
     The adapter populates both leaves AND synthetics in one pass:
     synthetics are derived from the leaf wanted list by grouping on

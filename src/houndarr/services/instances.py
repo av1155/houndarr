@@ -209,7 +209,8 @@ class UpgradePolicy:
     library-pool rotation state: the engine fetches the upgrade pool
     from the *arr library and rotates through it across cycles so a
     large library is explored evenly instead of always retrying the
-    same head.  The offsets live here rather than in
+    same head.  Sonarr and Whisparr v2 use only the series offset, the
+    other apps only the item offset.  The offsets live here rather than in
     :class:`SchedulePolicy` because they are intrinsic to how the
     upgrade pool is constructed, not to when or in what order the
     cycle runs.

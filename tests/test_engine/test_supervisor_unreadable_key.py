@@ -64,6 +64,11 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return primed
 
 
+async def _primes_done(supervisor: Supervisor) -> None:
+    """Wait for the snapshot primes, which can outlast the start that fired them."""
+    await asyncio.gather(*supervisor._prime_tasks)
+
+
 async def _rows(instance_id: int) -> list[tuple[Any, ...]]:
     async with get_db() as conn:
         async with conn.execute(
@@ -96,6 +101,7 @@ async def test_start_runs_no_loop_for_a_key_it_cannot_decrypt(
     supervisor = Supervisor(master_key=MASTER_KEY)
     try:
         await supervisor.start()
+        await _primes_done(supervisor)
 
         assert set(supervisor._tasks) == {READABLE}
         assert no_network == [READABLE]
@@ -251,6 +257,7 @@ async def test_enabling_or_reconciling_an_unreadable_instance_starts_nothing(
 
         await update_instance(LOST_PAUSED, master_key=MASTER_KEY, enabled=True)
         await supervisor.reconcile_instance(LOST_PAUSED)
+        await _primes_done(supervisor)
 
         assert supervisor._tasks == {}
         assert no_network == []
@@ -277,9 +284,11 @@ async def test_entering_the_key_again_closes_the_error_and_starts_the_loop(
     caplog.set_level(logging.INFO, logger=supervisor_module.__name__)
     try:
         await supervisor.start()
+        await _primes_done(supervisor)
         await update_instance(LOST, master_key=MASTER_KEY, api_key="new")
 
         await supervisor.reconcile_instance(LOST)
+        await _primes_done(supervisor)
 
         assert set(supervisor._tasks) == {READABLE, LOST}
         assert no_network == [READABLE, LOST]

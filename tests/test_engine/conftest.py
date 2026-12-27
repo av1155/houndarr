@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from cryptography.fernet import Fernet
 
 from houndarr.database import get_db
 from houndarr.engine.candidates import ItemType
+from houndarr.engine.search_loop import run_instance_search
 from houndarr.services.cooldown import (
     _reset_info_log_cache,
     _reset_skip_log_cache,
@@ -343,6 +345,17 @@ async def stored_offsets(instance_id: int) -> dict[str, int]:
         row = await cur.fetchone()
     assert row is not None
     return dict(row)
+
+
+async def run_upgrade_cycle(instance: Instance) -> int:
+    """Run one cycle from the upgrade offsets stored for *instance*, as the supervisor does."""
+    offsets = await stored_offsets(instance.core.id)
+    upgrade = replace(
+        instance.upgrade,
+        upgrade_item_offset=offsets["upgrade_item_offset"],
+        upgrade_series_offset=offsets["upgrade_series_offset"],
+    )
+    return await run_instance_search(replace(instance, upgrade=upgrade), MASTER_KEY)
 
 
 async def get_log_rows() -> list[dict[str, Any]]:

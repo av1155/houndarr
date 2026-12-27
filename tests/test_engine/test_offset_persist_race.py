@@ -40,8 +40,11 @@ from houndarr.services.instances import (
 from .conftest import (
     _COMMAND_RESP,
     _EPISODE_RECORD,
+    _MOVIE_RECORD,
     MASTER_KEY,
+    RADARR_URL,
     SONARR_URL,
+    URL_FOR_TYPE,
     get_log_rows,
     stored_offsets,
 )
@@ -60,15 +63,19 @@ _OFF_DEFAULTS = {
     "upgrade_series_offset": 10,
 }
 # One cycle from _OFF_DEFAULTS: each page holds one record, so both page
-# passes move one page on; the upgrade pool is series 1-5, so item 7 % 5
-# is searched and the item offset becomes 3; the series offset moves by
-# the default window of 5.
-_ADVANCED = {
-    "missing_page_offset": 4,
-    "cutoff_page_offset": 5,
-    "upgrade_item_offset": 3,
-    "upgrade_series_offset": 15,
+# passes move one page on.  Sonarr's upgrade pass moves the series offset by
+# the default window of 5.  Radarr's moves the item offset: its pool holds 5
+# movies, so item 7 % 5 is searched and the offset becomes 3.
+_PAGES_ADVANCED = {"missing_page_offset": 4, "cutoff_page_offset": 5}
+_UPGRADE_ADVANCED = {
+    InstanceType.sonarr: {"upgrade_item_offset": 7, "upgrade_series_offset": 15},
+    InstanceType.radarr: {"upgrade_item_offset": 3, "upgrade_series_offset": 10},
 }
+_UPGRADE_COLUMN = {
+    InstanceType.sonarr: "upgrade_series_offset",
+    InstanceType.radarr: "upgrade_item_offset",
+}
+_each_app = pytest.mark.parametrize("itype", list(_UPGRADE_COLUMN), ids=lambda t: t.value)
 
 
 @pytest.fixture(autouse=True)
@@ -77,12 +84,14 @@ def _no_remote_check(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(instance_submit, "_verify_remote", AsyncMock(return_value=None))
 
 
-def _wanted_pages(base_id: int) -> Callable[[httpx.Request], httpx.Response]:
+def _wanted_pages(
+    base_id: int, template: dict[str, Any]
+) -> Callable[[httpx.Request], httpx.Response]:
     """Serve one record on every page, so a pass from page N searches it and moves to N + 1."""
 
     def respond(request: httpx.Request) -> httpx.Response:
         page = int(request.url.params["page"])
-        record = {**_EPISODE_RECORD, "id": base_id + page}
+        record = {**template, "id": base_id + page}
         return httpx.Response(
             200,
             json={"page": page, "pageSize": 10, "totalRecords": 1, "records": [record]},
@@ -111,9 +120,32 @@ def _episodes(request: httpx.Request) -> httpx.Response:
     )
 
 
+def _mock_app(itype: InstanceType) -> None:
+    if itype is InstanceType.radarr:
+        _mock_radarr()
+    else:
+        _mock_sonarr()
+
+
+def _mock_radarr() -> None:
+    wanted = f"{RADARR_URL}/api/v3/wanted"
+    respx.get(f"{wanted}/missing").mock(side_effect=_wanted_pages(1000, _MOVIE_RECORD))
+    respx.get(f"{wanted}/cutoff").mock(side_effect=_wanted_pages(2000, _MOVIE_RECORD))
+    finished = {"monitored": True, "hasFile": True, "movieFile": {"qualityCutoffNotMet": False}}
+    respx.get(f"{RADARR_URL}/api/v3/movie").mock(
+        return_value=httpx.Response(
+            200, json=[{**_MOVIE_RECORD, **finished, "id": n} for n in range(1, 6)]
+        ),
+    )
+    respx.post(f"{RADARR_URL}/api/v3/command").mock(
+        return_value=httpx.Response(201, json=_COMMAND_RESP),
+    )
+
+
 def _mock_sonarr() -> None:
-    respx.get(f"{SONARR_URL}/api/v3/wanted/missing").mock(side_effect=_wanted_pages(1000))
-    respx.get(f"{SONARR_URL}/api/v3/wanted/cutoff").mock(side_effect=_wanted_pages(2000))
+    wanted = f"{SONARR_URL}/api/v3/wanted"
+    respx.get(f"{wanted}/missing").mock(side_effect=_wanted_pages(1000, _EPISODE_RECORD))
+    respx.get(f"{wanted}/cutoff").mock(side_effect=_wanted_pages(2000, _EPISODE_RECORD))
     respx.get(f"{SONARR_URL}/api/v3/series").mock(
         return_value=httpx.Response(
             200,
@@ -129,13 +161,13 @@ def _mock_sonarr() -> None:
     )
 
 
-async def _instance(**offsets: int) -> Instance:
-    """Create a Sonarr instance with all three passes on in Chronological order."""
+async def _instance(itype: InstanceType = InstanceType.sonarr, **offsets: int) -> Instance:
+    """Create an instance with all three passes on in Chronological order."""
     created = await create_instance(
         master_key=MASTER_KEY,
-        name="Race Sonarr",
-        type=InstanceType.sonarr,
-        url=SONARR_URL,
+        name=f"Race {itype.value}",
+        type=itype,
+        url=URL_FOR_TYPE[itype],
         api_key="test-api-key",
         batch_size=1,
         hourly_cap=0,
@@ -244,22 +276,23 @@ def _before_write(
 # ---------------------------------------------------------------------------
 
 
+@_each_app
 @respx.mock
-async def test_a_cycle_alone_advances_every_offset(db: None) -> None:
+async def test_a_cycle_alone_advances_every_offset(db: None, itype: InstanceType) -> None:
     """Control for the cases below: each offset this cycle writes moves on."""
-    _mock_sonarr()
-    instance = await _instance(**_OFF_DEFAULTS)
+    _mock_app(itype)
+    instance = await _instance(itype, **_OFF_DEFAULTS)
 
     await run_instance_search(instance, MASTER_KEY)
 
-    assert await stored_offsets(instance.core.id) == _ADVANCED
+    assert await stored_offsets(instance.core.id) == _PAGES_ADVANCED | _UPGRADE_ADVANCED[itype]
 
 
 @respx.mock
 async def test_an_item_offset_stored_past_the_pool_keeps_advancing(db: None) -> None:
     """The write compares the stored item offset, not its position in a smaller pool."""
-    _mock_sonarr()
-    instance = await _instance(upgrade_item_offset=12)
+    _mock_radarr()
+    instance = await _instance(InstanceType.radarr, upgrade_item_offset=12)
 
     await run_instance_search(instance, MASTER_KEY)
     assert (await stored_offsets(instance.core.id))["upgrade_item_offset"] == 3
@@ -273,6 +306,7 @@ async def test_an_item_offset_stored_past_the_pool_keeps_advancing(db: None) -> 
 # ---------------------------------------------------------------------------
 
 
+@_each_app
 @respx.mock
 @pytest.mark.parametrize(
     ("starts", "column"),
@@ -280,18 +314,21 @@ async def test_an_item_offset_stored_past_the_pool_keeps_advancing(db: None) -> 
         pytest.param(_OFF_DEFAULTS, None, id="before-every-write"),
         pytest.param(_DEFAULTS, None, id="before-every-write-from-defaults"),
         pytest.param(_OFF_DEFAULTS, "cutoff_page_offset", id="between-missing-and-cutoff"),
-        pytest.param(_OFF_DEFAULTS, "upgrade_item_offset", id="between-series-and-item"),
+        pytest.param(_OFF_DEFAULTS, "upgrade", id="between-cutoff-and-upgrade"),
     ],
 )
 async def test_a_reset_during_a_cycle_keeps_its_defaults(
     db: None,
     monkeypatch: pytest.MonkeyPatch,
+    itype: InstanceType,
     starts: dict[str, int],
     column: str | None,
 ) -> None:
     """The cycle's later writes leave the reset's offsets, even when it started at them."""
-    _mock_sonarr()
-    instance = await _instance(**starts)
+    _mock_app(itype)
+    instance = await _instance(itype, **starts)
+    if column == "upgrade":
+        column = _UPGRADE_COLUMN[itype]
     _before_write(monkeypatch, _reset, column=column)
 
     await run_instance_search(instance, MASTER_KEY)
@@ -304,14 +341,16 @@ async def test_a_reset_during_a_cycle_keeps_its_defaults(
 # ---------------------------------------------------------------------------
 
 
+@_each_app
 @respx.mock
 async def test_a_save_during_a_cycle_keeps_its_page_offsets(
     db: None,
     monkeypatch: pytest.MonkeyPatch,
+    itype: InstanceType,
 ) -> None:
     """The save's page 1 stands; the upgrade offsets the save left alone still advance."""
-    _mock_sonarr()
-    instance = await _instance(**_OFF_DEFAULTS)
+    _mock_app(itype)
+    instance = await _instance(itype, **_OFF_DEFAULTS)
     _before_write(monkeypatch, lambda: _save(instance.core.id))
 
     await run_instance_search(instance, MASTER_KEY)
@@ -319,8 +358,7 @@ async def test_a_save_during_a_cycle_keeps_its_page_offsets(
     assert await stored_offsets(instance.core.id) == {
         "missing_page_offset": 1,
         "cutoff_page_offset": 1,
-        "upgrade_item_offset": _ADVANCED["upgrade_item_offset"],
-        "upgrade_series_offset": _ADVANCED["upgrade_series_offset"],
+        **_UPGRADE_ADVANCED[itype],
     }
 
 
@@ -344,6 +382,7 @@ async def test_a_save_that_rewrites_the_cycle_start_lets_the_cycle_page_stand(
     assert (stored["missing_page_offset"], stored["cutoff_page_offset"]) == (2, 2)
 
 
+@_each_app
 @respx.mock
 @pytest.mark.parametrize(
     ("item", "series"),
@@ -352,12 +391,13 @@ async def test_a_save_that_rewrites_the_cycle_start_lets_the_cycle_page_stand(
 async def test_turning_upgrade_off_during_a_cycle_keeps_its_offsets_at_zero(
     db: None,
     monkeypatch: pytest.MonkeyPatch,
+    itype: InstanceType,
     item: int,
     series: int,
 ) -> None:
     """The upgrade offsets the save zeroed stay at zero after the cycle's upgrade pass."""
-    _mock_sonarr()
-    instance = await _instance(upgrade_item_offset=item, upgrade_series_offset=series)
+    _mock_app(itype)
+    instance = await _instance(itype, upgrade_item_offset=item, upgrade_series_offset=series)
     _before_write(monkeypatch, lambda: _save(instance.core.id, upgrade_enabled=False))
 
     await run_instance_search(instance, MASTER_KEY)
@@ -426,11 +466,14 @@ async def test_a_save_during_its_connection_check_keeps_a_disable_made_meanwhile
 # ---------------------------------------------------------------------------
 
 
+@_each_app
 @respx.mock
-async def test_a_cycle_on_a_stale_snapshot_never_moves_an_offset_back(db: None) -> None:
+async def test_a_cycle_on_a_stale_snapshot_never_moves_an_offset_back(
+    db: None, itype: InstanceType
+) -> None:
     """A cycle queued behind two others writes nothing over their offsets."""
-    _mock_sonarr()
-    queued = await _instance(**_OFF_DEFAULTS)
+    _mock_app(itype)
+    queued = await _instance(itype, **_OFF_DEFAULTS)
     await run_instance_search(queued, MASTER_KEY)
     await run_instance_search(await _snapshot(queued.core.id), MASTER_KEY)
     after_two = await stored_offsets(queued.core.id)
@@ -447,8 +490,8 @@ async def test_a_row_deleted_during_a_cycle_ends_it_quietly(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The last write finds no row: no error, no warning, and nothing comes back."""
-    _mock_sonarr()
-    instance = await _instance(**_OFF_DEFAULTS)
+    _mock_radarr()
+    instance = await _instance(InstanceType.radarr, **_OFF_DEFAULTS)
     _before_write(
         monkeypatch,
         lambda: delete_instance(instance.core.id),

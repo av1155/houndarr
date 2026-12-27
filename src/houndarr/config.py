@@ -52,6 +52,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 logger = logging.getLogger(__name__)
 
+# The characters HTTP allows in a header name (RFC 9110, section 5.6.2).
+_HEADER_NAME_RE = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
 # Header names that must never be used as a proxy auth header because they
 # carry protocol-level or framework-level semantics that would conflict.
 _RESERVED_HEADERS: frozenset[str] = frozenset(
@@ -519,6 +522,7 @@ class AppSettings:
         base = Path(self.data_dir)
         self.db_path = base / "houndarr.db"
         self.master_key_path = base / "houndarr.masterkey"
+        self.auth_proxy_header = self.auth_proxy_header.strip()
 
     def trusted_proxy_set(self) -> TrustedProxies:
         """Return parsed trusted proxy IPs and subnets (empty = none trusted)."""
@@ -547,17 +551,20 @@ class AppSettings:
             )
             return errors
         if self.auth_mode == "proxy":
-            if not self.auth_proxy_header.strip():
+            if not self.auth_proxy_header:
                 errors.append(
                     "HOUNDARR_AUTH_PROXY_HEADER is required when HOUNDARR_AUTH_MODE=proxy"
                 )
-            else:
-                header_lower = self.auth_proxy_header.strip().lower()
-                if header_lower in _RESERVED_HEADERS:
-                    errors.append(
-                        f"HOUNDARR_AUTH_PROXY_HEADER '{self.auth_proxy_header}' "
-                        f"conflicts with a reserved HTTP header"
-                    )
+            elif not _HEADER_NAME_RE.fullmatch(self.auth_proxy_header):
+                errors.append(
+                    f"HOUNDARR_AUTH_PROXY_HEADER {self.auth_proxy_header!r} is not a valid "
+                    "header name; use one such as Remote-User, without spaces or a colon"
+                )
+            elif self.auth_proxy_header.lower() in _RESERVED_HEADERS:
+                errors.append(
+                    f"HOUNDARR_AUTH_PROXY_HEADER '{self.auth_proxy_header}' "
+                    f"conflicts with a reserved HTTP header"
+                )
             if not self.trusted_proxies.strip():
                 errors.append(
                     "HOUNDARR_TRUSTED_PROXIES is required when HOUNDARR_AUTH_MODE=proxy "

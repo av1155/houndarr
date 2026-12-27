@@ -1,7 +1,7 @@
 """Brute-force rate limiter for the login route.
 
 In-memory sliding-window counter keyed on the direct-connection IP
-(or the left-most ``X-Forwarded-For`` entry when the connection
+(or the visitor's address from ``X-Forwarded-For`` when the connection
 comes from a configured trusted proxy).  The bucket resets on
 process restart; long-term lockout is not a goal, short-term
 friction against credential stuffing is.
@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from ipaddress import ip_address
 
 from fastapi import Request
 
@@ -31,14 +32,31 @@ _LOGIN_WINDOW_SECONDS = 60
 _RATE_LIMIT_SWEEP_INTERVAL_SECONDS = 5 * 60
 
 
+def _forwarded_address(entry: str) -> str | None:
+    """Return the address in one ``X-Forwarded-For`` entry, or ``None``.
+
+    Some proxies add the port, which changes with every connection.
+    """
+    text = entry.strip()
+    if text.startswith("["):
+        text = text[1:].partition("]")[0]
+    elif text.count(":") == 1:
+        text = text.partition(":")[0]
+    try:
+        return str(ip_address(text))
+    except ValueError:
+        return None
+
+
 def _client_ip(request: Request) -> str:
     """Return the real client IP, honouring ``X-Forwarded-For`` only from
     configured trusted proxies.
 
-    When ``HOUNDARR_TRUSTED_PROXIES`` is set (a comma-separated list of
-    proxy IPs or CIDR subnets), and the direct connection IP matches one
-    of those proxies or falls within a trusted subnet, the left-most IP
-    in ``X-Forwarded-For`` is used as the client IP.
+    When the direct connection IP is in ``HOUNDARR_TRUSTED_PROXIES``, the
+    header is read from its end: each proxy adds the address it saw, so
+    the last entry that is not itself a trusted proxy is the client, and
+    anything before it is only what the client claims.  An entry that
+    holds no address ends the walk at the proxy that passed it on.
 
     When no trusted proxies are configured (the default), only
     ``request.client.host`` is used, preventing header spoofing.
@@ -49,14 +67,15 @@ def _client_ip(request: Request) -> str:
     Returns:
         The best-effort client IP string, or ``"unknown"`` as a fallback.
     """
-    direct_ip = request.client.host if request.client else "unknown"
-    settings = get_settings()
-    trusted = settings.trusted_proxy_set()
-    if trusted and direct_ip in trusted:
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return direct_ip
+    client_ip = request.client.host if request.client else "unknown"
+    trusted = get_settings().trusted_proxy_set()
+    entries = ",".join(request.headers.getlist("X-Forwarded-For")).split(",")
+    while client_ip in trusted and entries:
+        address = _forwarded_address(entries.pop())
+        if address is None:
+            break
+        client_ip = address
+    return client_ip
 
 
 def _check_rate_limit(bucket: dict[str, list[float]], request: Request) -> bool:

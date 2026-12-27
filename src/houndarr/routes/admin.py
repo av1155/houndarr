@@ -34,6 +34,7 @@ from houndarr.auth import (
     check_password,
     clear_login_attempts,
     clear_session,
+    normalize_username,
     record_failed_login,
 )
 from houndarr.base_path import app_url
@@ -207,7 +208,10 @@ async def admin_factory_reset(
                 message="Could not verify proxy identity; refresh and try again.",
                 status_code=422,
             )
-        if not hmac.compare_digest(confirm_username.strip().lower(), proxy_user.lower()):
+        # Bytes, because compare_digest takes text only when it is ASCII.
+        if not hmac.compare_digest(
+            normalize_username(confirm_username).encode(), normalize_username(proxy_user).encode()
+        ):
             return _flash_response(
                 request,
                 tone="danger",

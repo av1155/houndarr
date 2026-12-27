@@ -150,9 +150,15 @@ see [Credential Handling](/docs/security/credential-handling#cookies).
 
 The `HOUNDARR_TRUSTED_PROXIES` variable accepts a comma-separated
 list of IP addresses or CIDR subnets (for example `172.18.0.1` or
-`172.18.0.0/16`). When set, Houndarr honors the `X-Forwarded-For`
-header from matching IPs to determine the real client IP for rate
-limiting.
+`172.18.0.0/16`). For a request from one of them, Houndarr takes the
+visitor's address from the `X-Forwarded-For` header: the last entry
+that isn't a trusted proxy itself. The limit on failed sign-ins
+counts that address.
+
+List every proxy on the way, including a CDN in front of your own
+proxy. Otherwise the CDN's address counts for everyone behind it.
+A proxy that runs on the same machine and connects to Houndarr
+without Docker in between comes from `127.0.0.1`.
 
 When no trusted proxies are configured (the default), the
 `X-Forwarded-For` header is ignored entirely, preventing IP

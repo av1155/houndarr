@@ -158,9 +158,10 @@ reissued a fresh cookie and reloaded automatically so it stays
 signed in without a manual refresh.
 
 **X-Forwarded-For.** Honored only when the connecting IP is listed
-in `HOUNDARR_TRUSTED_PROXIES`. With no trusted proxies configured
+in `HOUNDARR_TRUSTED_PROXIES`, and then read from the end, so entries
+a visitor adds don't count. With no trusted proxies configured
 (the default), the header is ignored entirely, which prevents IP
-spoofing.
+spoofing. See [Trusted proxies](/docs/guides/reverse-proxy#trusted-proxies).
 
 ### Proxy auth mode
 

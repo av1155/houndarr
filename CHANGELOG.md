@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The missing pass logs its own `starting missing pass (batch_size=N)` and `missing pass complete: N searched` lines, and `starting search cycle` no longer carries the batch size. (#993)
+- A reverse proxy that reaches Houndarr from `127.0.0.1` now has to be listed in `HOUNDARR_TRUSTED_PROXIES`; otherwise all its visitors share one sign-in limit, and proxy sign-in answers 403. (#1056)
+- With more than one proxy in front, such as a CDN and Nginx, `HOUNDARR_TRUSTED_PROXIES` has to list each of them, or the sign-in limit counts the CDN's address for everyone behind it. (#1056)
 
 ### Fixed
 
@@ -41,11 +43,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In `Chronological` order, the upgrade pass no longer goes many cycles without a search when a tag filter skips most of the library. (#1042)
 - On Sonarr and Whisparr v2, a cycle stopped by `Upgrade Hourly Cap` no longer makes the upgrade pass miss a group of series; at the defaults that was every second cycle. (#1043)
 - On Sonarr and Whisparr v2 in `Chronological` order, the upgrade pass takes never-searched episodes first, then the ones searched longest ago; it could leave some out for good. (#1043)
+- Proxy sign-in works with a proxy on `127.0.0.1` that sends `X-Forwarded-For`; every such request was refused with a 403. (#1056)
+- A proxy user name with accents or in another script shows correctly in Settings and can confirm a factory reset, which gave HTTP 500 for any typed name. (#1057)
+- Spaces around the name in `HOUNDARR_AUTH_PROXY_HEADER` are ignored, and a name no request can carry, such as `Remote User`, stops the start with a message; it let Houndarr start and refuse everyone. (#1058)
 
 ### Security
 
 - `starlette` bumped to 1.11.1, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024)
 - `python-multipart` bumped to 0.0.37, clearing CVE-2026-149228, where a crafted form post costs extra CPU time. (#1024)
+- The visitor's address comes from the end of `X-Forwarded-For`, so a visitor behind a trusted proxy that adds to the header no longer gets new sign-in tries by making up an address. (#1056)
+- `X-Forwarded-For` from `127.0.0.1` is ignored unless that address is trusted; a program on the same machine could pass as a trusted proxy and sign in under any name in proxy mode. (#1056)
 
 ---
 

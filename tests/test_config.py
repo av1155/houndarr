@@ -146,6 +146,35 @@ def test_validate_proxy_mode_reserved_header(header: str) -> None:
     assert "reserved" in errors[0].lower()
 
 
+@pytest.mark.parametrize(
+    "header", ["Remote User", "Remote-User:", "Remote\tUser", "Remote-User,X-User", "Rémote-User"]
+)
+def test_validate_proxy_mode_unusable_header(header: str) -> None:
+    """No request can carry such a name, so every sign-in would be refused (#1058)."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header=header,
+        trusted_proxies="10.0.0.1",
+    )
+    errors = settings.validate_auth_config()
+    assert len(errors) == 1
+    assert repr(header) in errors[0]
+    assert "not a valid header name" in errors[0]
+
+
+def test_proxy_header_ignores_spaces_around_the_name() -> None:
+    """A space inside the quotes of a compose file is easy to miss (#1058)."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header=" Remote-User ",
+        trusted_proxies="10.0.0.1",
+    )
+    assert settings.validate_auth_config() == []
+    assert settings.auth_proxy_header == "Remote-User"
+
+
 def test_validate_proxy_mode_nonreserved_header() -> None:
     """Non-reserved headers like Remote-User are accepted."""
     settings = AppSettings(

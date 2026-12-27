@@ -22,6 +22,7 @@ cookie to embed the token in; :func:`_validate_proxy_csrf` and
 from __future__ import annotations
 
 import secrets
+from contextlib import suppress
 from hmac import compare_digest
 
 from fastapi import Request, Response
@@ -71,9 +72,12 @@ def _extract_proxy_username(request: Request) -> str | None:
     Assumes the caller has already verified the direct IP is trusted via
     :func:`_is_trusted_proxy`; this function does not re-check.
     """
-    settings = get_settings()
-    username = request.headers.get(settings.auth_proxy_header, "").strip()
-    return username or None
+    username = request.headers.get(get_settings().auth_proxy_header, "")
+    # Starlette reads headers as Latin-1, while proxies send names as UTF-8.
+    with suppress(UnicodeError):
+        username = username.encode("latin-1").decode()
+    # Not before decoding: strip() would eat the last byte of "à".
+    return username.strip() or None
 
 
 def _validate_proxy_auth(request: Request) -> str | None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
 import tempfile
@@ -10,13 +11,16 @@ from collections.abc import AsyncGenerator, Generator, Iterator
 from pathlib import Path
 from typing import Any
 
+import aiosqlite
 import httpx
 import pytest
 import pytest_asyncio
 import respx
+from aiosqlitepool import SQLiteConnectionPool
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 
+from houndarr import database
 from houndarr.auth import CSRF_COOKIE_NAME
 from houndarr.config import AppSettings, bootstrap_settings
 from houndarr.database import init_db, set_db_path
@@ -105,6 +109,37 @@ def _disable_dashboard_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     import houndarr.services.metrics as _metrics
 
     monkeypatch.setattr(_metrics, "DASHBOARD_CACHE_TTL_SECONDS", 0)
+
+
+class _OwnConnection:
+    """Stand in for a pool, opening one connection per borrow and closing it after."""
+
+    @contextlib.asynccontextmanager
+    async def connection(self) -> AsyncGenerator[aiosqlite.Connection]:
+        conn = await database._connection_factory()
+        try:
+            yield conn
+        finally:
+            await conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _keep_each_pool_to_one_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give a test its own connections while the app it drives runs in another loop.
+
+    ``TestClient`` runs the app in one event loop; ``asyncio.run`` and async
+    tests use the database from another.  A pool's lock works in one loop
+    only, so sharing it could raise ``bound to a different event loop`` or
+    hang when one side had to wait for the other (issue #1047).
+    """
+    get_pool = database._get_or_create_pool
+    owners: dict[SQLiteConnectionPool, asyncio.AbstractEventLoop] = {}
+
+    def get_pool_of_this_loop() -> SQLiteConnectionPool | _OwnConnection:
+        pool, loop = get_pool(), asyncio.get_running_loop()
+        return pool if owners.setdefault(pool, loop) is loop else _OwnConnection()
+
+    monkeypatch.setattr(database, "_get_or_create_pool", get_pool_of_this_loop)
 
 
 @pytest.fixture()

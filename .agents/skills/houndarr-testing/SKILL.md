@@ -42,6 +42,12 @@ a file-local autouse `_close_pools` fixture, and
 `tests/test_gates/test_db_pool_teardown_gate.py` runs one such test per
 file in its own interpreter.
 
+A pool belongs to the event loop that first uses it; any other loop gets
+its own short-lived connections (the autouse
+`_keep_each_pool_to_one_event_loop`). A test that seeds the app's
+database before starting `TestClient` must call `close_all_pools()`
+after seeding, or the app never uses its pool.
+
 ## FK constraint pattern
 
 Tests touching `cooldowns` or `search_log` must seed the `instances` table

@@ -92,7 +92,7 @@ async def test_one_refresh_walks_each_wanted_list_once(
 ) -> None:
     data = getattr(_serve_mock(), app)
     wanted = min(data.missing_ids)
-    gone_missing, gone_cutoff = sorted(data.upgrade_ids)[:2]
+    gone_missing, gone_cutoff = _NOT_WANTED["missing"], _NOT_WANTED["cutoff"]
     await _seed_cooldowns(
         instance_id,
         item_type,
@@ -707,15 +707,20 @@ async def test_reenabling_an_instance_forgets_what_a_refresh_running_at_disable_
 ) -> None:
     monkeypatch.setattr(_common, "_RECONCILE_MAX_PAGES", 1)
     _serve_mock()
-    instance = make_instance(instance_id=1, itype=InstanceType.sonarr, url=f"{_MOCK}/sonarr")
+    async with get_db() as conn:
+        await conn.execute(
+            "UPDATE instances SET name = 'Test Instance', url = ? WHERE id = 1",
+            (f"{_MOCK}/sonarr",),
+        )
+        await conn.commit()
     supervisor = Supervisor(master_key=MASTER_KEY)
     monkeypatch.setattr(supervisor, "_instance_loop", AsyncMock())
 
     with caplog.at_level(logging.DEBUG, logger="houndarr.engine.supervisor"):
-        await supervisor._refresh_one_snapshot(instance)
+        await supervisor._refresh_saved_instance(1)
         await supervisor.stop_instance_task(1)
-        await supervisor._refresh_one_snapshot(instance)
-        assert await supervisor.start_instance_task(1, instance=instance)
+        await supervisor._refresh_saved_instance(1)
+        assert await supervisor.start_instance_task(1)
         await asyncio.gather(*supervisor._prime_tasks)
         await supervisor.stop_instance_task(1)
 

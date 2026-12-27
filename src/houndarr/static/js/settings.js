@@ -932,7 +932,9 @@ function initSettingsPage() {
       dialog.classList.remove('hidden');
       setTimeout(() => {
         if (copy.requiresTyped) {
-          phraseInput.focus();
+          // Taking focus back from the second field would send the rest of
+          // the typing into the phrase field and disable Confirm again.
+          if (document.activeElement !== secondInput) phraseInput.focus();
         } else {
           confirmGo.focus();
         }

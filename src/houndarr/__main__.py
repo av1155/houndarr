@@ -243,6 +243,12 @@ def cli(
     if settings.url_base:
         logging.info("URL base: %s", settings.url_base)
 
+    web_concurrency = os.environ.get("WEB_CONCURRENCY", "").strip()
+    if web_concurrency not in ("", "1"):
+        logging.warning(
+            "WEB_CONCURRENCY=%s is ignored; Houndarr always runs a single worker", web_concurrency
+        )
+
     # Propagate the remaining resolved CLI values to env vars so that
     # uvicorn's reload child process (which reimports modules fresh,
     # losing _runtime_settings) gets the correct values from
@@ -273,6 +279,9 @@ def cli(
         factory=True,
         host=host,
         port=port,
+        # Every worker runs the lifespan, so a second one would search each
+        # instance twice.  Naming the count stops uvicorn reading WEB_CONCURRENCY.
+        workers=1,
         reload=dev,
         reload_dirs=reload_dirs,
         log_config=uvicorn_log_config(log_level),

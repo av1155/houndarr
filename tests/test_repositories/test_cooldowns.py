@@ -109,6 +109,62 @@ async def test_fetch_active_cooldown_searched_at_returns_none_when_disabled(
     assert await repo.fetch_active_cooldown_searched_at(ref, cooldown_days=0) is None
 
 
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("row_kind", "log", "held"),
+    [
+        pytest.param("upgrade", [("missing", "searched")], False, id="moved-from-missing"),
+        pytest.param("upgrade", [("cutoff", "searched")], False, id="moved-from-cutoff"),
+        pytest.param("upgrade", [("upgrade", "searched")], True, id="upgrade-search"),
+        pytest.param(
+            "upgrade",
+            [("missing", "searched"), ("upgrade", "searched")],
+            True,
+            id="upgrade-search-came-last",
+        ),
+        pytest.param(
+            "upgrade",
+            [("upgrade", "searched"), ("missing", "searched")],
+            False,
+            id="missing-search-came-last",
+        ),
+        pytest.param(
+            "upgrade",
+            [("upgrade", "searched"), ("missing", "skipped"), ("missing", "error")],
+            True,
+            id="only-searches-count",
+        ),
+        pytest.param("upgrade", [], False, id="log-purged"),
+        pytest.param("missing", [("missing", "searched")], True, id="missing-row"),
+        pytest.param("cutoff", [("missing", "searched")], True, id="cutoff-row"),
+    ],
+)
+async def test_a_cooldown_moved_to_the_upgrade_pass_does_not_hold_the_wanted_passes(
+    seeded_instances: None, row_kind: str, log: list[tuple[str, str]], held: bool
+) -> None:
+    """*log* runs from the oldest row to the newest."""
+    ref = ItemRef(1, -1001, ItemType.episode)
+    await repo.upsert_cooldown(ref, row_kind)
+    rows = [
+        *((1, -1001, kind, action, minute) for minute, (kind, action) in enumerate(log)),
+        # Neither another season nor another instance has a say.
+        (1, -1002, "missing" if held else "upgrade", "searched", 30),
+        (2, -1001, "missing" if held else "upgrade", "searched", 30),
+    ]
+    async with get_db() as conn:
+        await conn.executemany(
+            "INSERT INTO search_log"
+            " (instance_id, item_id, item_type, search_kind, action, timestamp)"
+            " VALUES (?, ?, 'episode', ?, ?, printf('2026-01-01T00:%02d:00.000Z', ?))",
+            # Newest first, so the row ids run against the dates.
+            rows[::-1],
+        )
+        await conn.commit()
+
+    assert (await repo.fetch_active_cooldown_searched_at(ref, cooldown_days=7) is not None) is held
+    assert await repo.exists_active_cooldown(ref, cooldown_days=7), "the upgrade pass waits"
+
+
 @pytest.mark.pinning()
 @pytest.mark.asyncio()
 async def test_exists_active_cooldown_expired_row_returns_false(

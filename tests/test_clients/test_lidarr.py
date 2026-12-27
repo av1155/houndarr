@@ -41,16 +41,18 @@ async def test_ping_success(client: LidarrClient) -> None:
 
 @pytest.mark.asyncio()
 @respx.mock
-async def test_ping_non_2xx_returns_none(client: LidarrClient) -> None:
+async def test_ping_non_2xx_raises(client: LidarrClient) -> None:
     respx.get(f"{BASE}/api/v1/system/status").mock(return_value=httpx.Response(401))
-    assert await client.ping() is None
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.ping()
 
 
 @pytest.mark.asyncio()
 @respx.mock
-async def test_ping_network_error_returns_none(client: LidarrClient) -> None:
+async def test_ping_network_error_raises(client: LidarrClient) -> None:
     respx.get(f"{BASE}/api/v1/system/status").mock(side_effect=httpx.ConnectError("refused"))
-    assert await client.ping() is None
+    with pytest.raises(httpx.ConnectError):
+        await client.ping()
 
 
 # ---------------------------------------------------------------------------

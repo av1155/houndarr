@@ -32,7 +32,7 @@ from houndarr.errors import (
     ClientError,
     ClientTransportError,
     EngineError,
-    describe_exception,
+    failure_reason,
     redact_url_credentials,
     redact_url_password,
 )
@@ -112,24 +112,6 @@ def _is_key_error(row: NewestLogRow | None) -> bool:
 def _reachable_again(instance: Instance) -> str:
     """Return the row that closes an open ``Could not reach`` error."""
     return f"{instance.core.name!r} ({redact_url_password(instance.core.url)}) is reachable again"
-
-
-def _read_failure_reason(exc: Exception) -> str:
-    """Return one line saying why an *arr read failed.
-
-    An ``httpx`` status error gives its status and path only.  A body
-    that did not parse says so in plain words: its own message (a JSON
-    parser position, or every field pydantic rejected) means nothing to
-    an operator, and the body itself may hold whatever a proxy put there.
-    """
-    if isinstance(exc, httpx.HTTPStatusError):
-        return f"HTTP {exc.response.status_code} from {exc.request.url.path}"
-    if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)):
-        return "answer was not JSON, such as a login page"
-    if isinstance(exc, ValidationError):
-        return "answer did not have the expected shape"
-    lines = describe_exception(exc).splitlines()
-    return next((line for line in lines if line.strip()), type(exc).__name__)
 
 
 def _name_lists(names: list[str]) -> str:
@@ -362,7 +344,7 @@ class Supervisor:
         # unreleased) populate right away instead of sitting at zero for
         # up to 10 minutes waiting on the scheduled refresh loop.
         prime = asyncio.create_task(
-            self._refresh_one_snapshot(current),
+            self._refresh_saved_instance(instance_id),
             name=f"snapshot-prime-{instance_id}",
         )
         self._prime_tasks.add(prime)
@@ -429,7 +411,7 @@ class Supervisor:
                 "Supervisor: %s failed for %r (%s); %s",
                 what,
                 instance.core.name,
-                _read_failure_reason(exc),
+                failure_reason(exc),
                 kept,
             )
         logger.debug("Supervisor: %s failed for %r", what, instance.core.name, exc_info=True)
@@ -616,6 +598,9 @@ class Supervisor:
                     "Supervisor: search cycle for %r failed: %s",
                     instance.core.name,
                     exc,
+                )
+                logger.debug(
+                    "Supervisor: search cycle for %r failed", instance.core.name, exc_info=True
                 )
                 await self._write_health_row(
                     instance,
@@ -882,13 +867,36 @@ class Supervisor:
             except asyncio.CancelledError:
                 raise
 
-    async def _refresh_one_snapshot(self, instance: Instance) -> None:
-        """Refresh snapshot columns for a single enabled instance.
+    async def _refresh_saved_instance(self, instance_id: int) -> None:
+        """Refresh one instance with the settings stored once its lock is free.
 
         Shared between the scheduled refresh loop and the one-shot prime
         fired on ``start_instance_task`` so a freshly-added instance's
         dashboard counters land in the next status poll instead of
-        sitting at zero until the 10-minute loop wakes. Skips disabled
+        sitting at zero until the 10-minute loop wakes.
+
+        A cycle can hold the lock for minutes, and the loop reaches an
+        instance only after the ones before it.  A search mode saved in
+        that time decides which cooldowns the next cycle writes, so
+        reconciling with the older mode would delete them (issue #1041).
+        """
+        async with self._run_locks.setdefault(instance_id, asyncio.Lock()):
+            try:
+                instance = await get_instance(instance_id, master_key=self._master_key)
+            except Exception:
+                logger.exception(
+                    "Supervisor: could not read the settings of instance %d; "
+                    "its snapshot refresh is skipped",
+                    instance_id,
+                )
+                return
+            if instance is not None:
+                await self._refresh_one_snapshot(instance)
+
+    async def _refresh_one_snapshot(self, instance: Instance) -> None:
+        """Refresh snapshot columns for a single enabled instance.
+
+        The caller holds the instance's run lock. Skips disabled
         instances. A transport error on the snapshot read, and an answer
         the *arr refused or that could not be parsed on either read, warn
         once per streak and keep the counts or cooldowns that read feeds;
@@ -898,7 +906,8 @@ class Supervisor:
         against the authoritative wanted / upgrade-pool sets returned
         by the adapter.  Cooldown rows for items that have left the
         *arr's wanted state (downloaded, unmonitored, deleted,
-        cutoff-met) are deleted in the same round-trip so the
+        cutoff-met) are deleted in the same round-trip, or moved to the
+        upgrade pass when it takes the item over, so the
         dashboard breakdown reflects live reality instead of
         historical search dispatches that no longer bind.  An adapter
         failure anywhere in the reconcile fetch causes the reconcile
@@ -910,116 +919,115 @@ class Supervisor:
         """
         if not instance.core.enabled or instance.core.api_key_unreadable:
             return
-        lock = self._run_locks.setdefault(instance.core.id, asyncio.Lock())
-        async with lock:
-            try:
-                adapter: AppAdapterProto = get_adapter(instance.core.type)
-                async with adapter.make_client(instance) as client:
-                    walks: WantedWalks = {}
-                    try:
-                        snap = await adapter.fetch_instance_snapshot(client, instance, walks=walks)
-                    except (httpx.TransportError, ClientTransportError):
-                        raise
-                    except _ARR_READ_ERRORS as exc:
-                        # An answer, even a refusal, ends an outage streak.
-                        self._snapshot_fail_warned.discard(instance.core.id)
-                        self._read_failed(
-                            self._snapshot_read_warned,
-                            instance,
-                            "snapshot refresh",
-                            exc,
-                            "dashboard counts keep their last-known values until a refresh "
-                            "succeeds",
-                        )
-                        return
-                    self._read_worked(self._snapshot_read_warned, instance, "snapshot refresh")
-                    reconcile_read = False
-                    try:
-                        reconcile_sets = await adapter.fetch_reconcile_sets(
-                            client, instance, walks=walks
-                        )
-                        reconcile_read = True
-                        self._read_worked(self._reconcile_fail_warned, instance, "reconcile fetch")
-                    except (httpx.TransportError, ClientTransportError):
-                        reconcile_sets = ReconcileSets.empty()
-                        logger.debug(
-                            "Supervisor: reconcile sets unreachable for %r; "
-                            "keeping existing cooldowns.",
-                            instance.core.name,
-                        )
-                    except _ARR_READ_ERRORS as exc:
-                        reconcile_sets = ReconcileSets.empty()
-                        self._read_failed(
-                            self._reconcile_fail_warned,
-                            instance,
-                            "reconcile fetch",
-                            exc,
-                            "keeping existing cooldowns.",
-                        )
-                    except Exception:
-                        reconcile_sets = ReconcileSets.empty()
-                        logger.exception(
-                            "Supervisor: reconcile fetch failed for %r; "
-                            "keeping existing cooldowns.",
-                            instance.core.name,
-                        )
-                # Surface a one-line INFO when the unreleased count
-                # jumps non-trivially.  The first refresh after a user
-                # upgrade flips every non-Whisparr-v3 instance from 0
-                # to its real count; without this log the transition
-                # is silent.  Threshold is intentionally noisy enough
-                # to ignore +/- 1 churn from a single release going
-                # past midnight.
-                prior_unreleased = await _read_prior_unreleased(instance.core.id)
-                if (
-                    prior_unreleased is not None
-                    and abs(snap.unreleased_count - prior_unreleased)
-                    > _UNRELEASED_DELTA_LOG_THRESHOLD
-                ):
-                    logger.info(
-                        "Supervisor: %r unreleased jumped %d -> %d",
-                        instance.core.name,
-                        prior_unreleased,
-                        snap.unreleased_count,
-                    )
-                await update_instance_snapshot(
-                    instance.core.id,
-                    monitored_total=snap.monitored_total,
-                    unreleased_count=snap.unreleased_count,
-                )
-                await reconcile_cooldowns(instance.core.id, reconcile_sets)
-                if reconcile_read:
-                    self._report_incomplete_lists(instance, reconcile_sets, walks)
-                self._snapshot_fail_warned.discard(instance.core.id)
-                # A successful snapshot proves the *arr is reachable, so it
-                # closes an open outage row too.  That bounds how long a
-                # recovered instance whose next cycle is far away stays
-                # offline (Run now disabled) to the 10-minute refresh cadence.
-                # A newer error from a cycle that reached the *arr stays open,
-                # and so does one the outage row covered: a snapshot runs no pass.
-                if _is_unreachable(await self._newest_row(instance)):
-                    await self._close_outage(
+        try:
+            adapter: AppAdapterProto = get_adapter(instance.core.type)
+            async with adapter.make_client(instance) as client:
+                walks: WantedWalks = {}
+                try:
+                    snap = await adapter.fetch_instance_snapshot(client, instance, walks=walks)
+                except (httpx.TransportError, ClientTransportError):
+                    raise
+                except _ARR_READ_ERRORS as exc:
+                    # An answer, even a refusal, ends an outage streak.
+                    self._snapshot_fail_warned.discard(instance.core.id)
+                    self._read_failed(
+                        self._snapshot_read_warned,
                         instance,
-                        await self._row_under_outage(instance),
-                        cycle_id=None,
-                        cycle_trigger="system",
+                        "snapshot refresh",
+                        exc,
+                        "dashboard counts keep their last-known values until a refresh succeeds",
                     )
-            except (httpx.TransportError, ClientTransportError):
-                if instance.core.id not in self._snapshot_fail_warned:
-                    self._snapshot_fail_warned.add(instance.core.id)
-                    logger.warning(
-                        "Supervisor: snapshot refresh failed for %r (%s); dashboard "
-                        "counts keep their last-known values until a refresh succeeds",
-                        instance.core.name,
-                        redact_url_password(instance.core.url),
+                    return
+                self._read_worked(self._snapshot_read_warned, instance, "snapshot refresh")
+                reconcile_read = False
+                try:
+                    reconcile_sets = await adapter.fetch_reconcile_sets(
+                        client, instance, walks=walks
                     )
-                else:
+                    reconcile_read = True
+                    self._read_worked(self._reconcile_fail_warned, instance, "reconcile fetch")
+                except (httpx.TransportError, ClientTransportError):
+                    reconcile_sets = ReconcileSets.empty()
                     logger.debug(
-                        "Supervisor: snapshot refresh skipped for %r; instance unreachable",
+                        "Supervisor: reconcile sets unreachable for %r; "
+                        "keeping existing cooldowns.",
                         instance.core.name,
                     )
-            except Exception:
-                logger.exception("Supervisor: snapshot refresh failed for %r", instance.core.name)
+                except _ARR_READ_ERRORS as exc:
+                    reconcile_sets = ReconcileSets.empty()
+                    self._read_failed(
+                        self._reconcile_fail_warned,
+                        instance,
+                        "reconcile fetch",
+                        exc,
+                        "keeping existing cooldowns.",
+                    )
+                except Exception:
+                    reconcile_sets = ReconcileSets.empty()
+                    logger.exception(
+                        "Supervisor: reconcile fetch failed for %r; keeping existing cooldowns.",
+                        instance.core.name,
+                    )
+            # Surface a one-line INFO when the unreleased count
+            # jumps non-trivially.  The first refresh after a user
+            # upgrade flips every non-Whisparr-v3 instance from 0
+            # to its real count; without this log the transition
+            # is silent.  Threshold is intentionally noisy enough
+            # to ignore +/- 1 churn from a single release going
+            # past midnight.
+            prior_unreleased = await _read_prior_unreleased(instance.core.id)
+            if (
+                prior_unreleased is not None
+                and abs(snap.unreleased_count - prior_unreleased) > _UNRELEASED_DELTA_LOG_THRESHOLD
+            ):
+                logger.info(
+                    "Supervisor: %r unreleased jumped %d -> %d",
+                    instance.core.name,
+                    prior_unreleased,
+                    snap.unreleased_count,
+                )
+            await update_instance_snapshot(
+                instance.core.id,
+                monitored_total=snap.monitored_total,
+                unreleased_count=snap.unreleased_count,
+            )
+            await reconcile_cooldowns(
+                instance.core.id,
+                reconcile_sets,
+                upgrade_enabled=instance.upgrade.upgrade_enabled,
+            )
+            if reconcile_read:
+                self._report_incomplete_lists(instance, reconcile_sets, walks)
+            self._snapshot_fail_warned.discard(instance.core.id)
+            # A successful snapshot proves the *arr is reachable, so it
+            # closes an open outage row too.  That bounds how long a
+            # recovered instance whose next cycle is far away stays
+            # offline (Run now disabled) to the 10-minute refresh cadence.
+            # A newer error from a cycle that reached the *arr stays open,
+            # and so does one the outage row covered: a snapshot runs no pass.
+            if _is_unreachable(await self._newest_row(instance)):
+                await self._close_outage(
+                    instance,
+                    await self._row_under_outage(instance),
+                    cycle_id=None,
+                    cycle_trigger="system",
+                )
+        except (httpx.TransportError, ClientTransportError):
+            if instance.core.id not in self._snapshot_fail_warned:
+                self._snapshot_fail_warned.add(instance.core.id)
+                logger.warning(
+                    "Supervisor: snapshot refresh failed for %r (%s); dashboard "
+                    "counts keep their last-known values until a refresh succeeds",
+                    instance.core.name,
+                    redact_url_password(instance.core.url),
+                )
+            else:
+                logger.debug(
+                    "Supervisor: snapshot refresh skipped for %r; instance unreachable",
+                    instance.core.name,
+                )
+        except Exception:
+            logger.exception("Supervisor: snapshot refresh failed for %r", instance.core.name)
 
     def _report_incomplete_lists(
         self, instance: Instance, sets: ReconcileSets, walks: WantedWalks | None = None
@@ -1084,8 +1092,8 @@ class Supervisor:
         for inst in instances:
             if inst.core.api_key_unreadable:
                 await self._show_key_unreadable(inst)
-            else:
-                await self._refresh_one_snapshot(inst)
+            elif inst.core.enabled:
+                await self._refresh_saved_instance(inst.core.id)
 
     def _on_scheduled_task_done(self, instance_id: int, task: asyncio.Task[None]) -> None:
         """Remove finished scheduled task references."""

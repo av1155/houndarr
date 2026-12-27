@@ -42,8 +42,8 @@ class _ArrModel(BaseModel):
 class PaginatedResponse[T](_ArrModel):
     """Shared ``/wanted`` envelope across Sonarr, Radarr, Lidarr, Readarr, Whisparr v2.
 
-    Whisparr v3 does not expose ``/wanted`` endpoints; its client filters the
-    cached ``/api/v3/movie`` payload in memory instead.
+    The Whisparr v3 client does not read ``/wanted``; it filters the cached
+    ``/api/v3/movie`` payload in memory instead.
 
     The envelope fields default to zero / one so responses that supply only
     ``records`` (seen in tests and in the wild from some misbehaving
@@ -62,9 +62,9 @@ class SystemStatus(_ArrModel):
     """Result of ``/system/status``; used by :meth:`ArrClient.ping` and the
     Test Connection flow on the Settings page.
 
-    All fields are optional because *arr forks (Bookshelf, Reading Glasses)
-    sometimes omit ``appName`` or ``version`` from their status payload and
-    Houndarr must still report the instance as reachable.
+    All fields are optional because an *arr fork may omit ``appName`` or
+    ``version`` from its status payload and Houndarr must still report the
+    instance as reachable.
     ``instance_name`` is the operator-assigned display name from the *arr's
     own settings; it defaults to the app name upstream, so a differing value
     is the signal that identifies which of several same-app servers answered.

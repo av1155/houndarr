@@ -286,7 +286,7 @@ class TestAdaptMissingSeasonContext:
 
 
 class TestAdaptCutoff:
-    """Verify adapt_cutoff always uses episode mode."""
+    """Verify adapt_cutoff searches per episode unless its own mode says otherwise."""
 
     def test_episode_mode(self):
         instance = _make_instance()
@@ -300,7 +300,7 @@ class TestAdaptCutoff:
         assert candidate.search_payload == {"command": "EpisodeSearch", "episode_id": 101}
 
     def test_ignores_season_context_mode(self):
-        """Even with season_context mode, cutoff uses episode-mode."""
+        """The missing pass's season_context mode does not reach the cutoff pass."""
         instance = _make_instance(sonarr_search_mode=SonarrSearchMode.season_context)
         item = _make_episode(series_id=55, season=3)
         candidate = adapt_cutoff(item, instance)

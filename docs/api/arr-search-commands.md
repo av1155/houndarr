@@ -1,7 +1,7 @@
 # \*arr search command reference
 
 Reference for Houndarr client code that dispatches search commands to Sonarr,
-Radarr, Lidarr, Readarr, and Whisparr v2.
+Radarr, Lidarr, Readarr, Whisparr v2, and Whisparr v3.
 
 This file is scoped to the search commands Houndarr needs for missing and
 cutoff-unmet items. It documents the minimal request bodies accepted by the
@@ -9,11 +9,12 @@ tested app versions and the command endpoint each app uses.
 
 ## Tested versions
 
-- Sonarr `4.0.16.2944`
-- Radarr `6.0.4.10291`
-- Lidarr `3.1.0.4875`
-- Bookshelf `0.4.20.129` (Readarr fork; readarr was archived by the owner on Jun 27, 2025)
-- Whisparr v2 `2.2.0.108`
+- Sonarr `4.0.20.3014`
+- Radarr `7.1.2.11103`
+- Lidarr `3.1.6.5079`
+- Bookshelf `0.4.21.182` (Readarr fork; readarr was archived by the owner on Jun 27, 2025)
+- Whisparr v2 `2.3.0.455`
+- Whisparr v3 `3.6.5.1886`
 
 ## Sources used
 
@@ -64,7 +65,7 @@ for the request bodies documented here.
 
 ## Sonarr
 
-**Version tested:** `4.0.16.2944`  
+**Version tested:** `4.0.20.3014`  
 **Command endpoint:** `POST /api/v3/command`
 
 ### EpisodeSearch
@@ -96,7 +97,7 @@ for the request bodies documented here.
 
 ## Radarr
 
-**Version tested:** `6.0.4.10291`  
+**Version tested:** `7.1.2.11103`  
 **Command endpoint:** `POST /api/v3/command`
 
 ### MoviesSearch
@@ -114,7 +115,7 @@ for the request bodies documented here.
 
 ## Lidarr
 
-**Version tested:** `3.1.0.4875`  
+**Version tested:** `3.1.6.5079`  
 **Command endpoint:** `POST /api/v1/command`
 
 ### AlbumSearch
@@ -146,7 +147,7 @@ in runtime captures.
 
 ## Bookshelf
 
-**Version tested:** `0.4.20.129`  
+**Version tested:** `0.4.21.182`  
 **Fork:** Readarr fork  
 **Command endpoint:** `POST /api/v1/command`
 
@@ -182,7 +183,7 @@ from upstream Readarr.
 
 ## Whisparr v2
 
-**Version tested:** `2.2.0.108`  
+**Version tested:** `2.3.0.455`  
 **Command endpoint:** `POST /api/v3/command`
 
 ### EpisodeSearch
@@ -215,12 +216,34 @@ from upstream Readarr.
 
 ---
 
+## Whisparr v3
+
+**Version tested:** `3.6.5.1886`  
+**Command endpoint:** `POST /api/v3/command`
+
+### MoviesSearch
+
+**Upstream command class:** `MoviesSearchCommand`  
+**C# property:** `MovieIds` (`List<int>`)
+
+**Request body:**
+
+```json
+{ "name": "MoviesSearch", "movieIds": [123] }
+```
+
+A scene (`itemType` `scene`) without a `releaseDate` is not searched: the app
+logs `Unable to search for movie: [123]` and still ends the command as
+`completed`. A movie without one is searched by its title and year.
+
+---
+
 ## Consolidated matrix
 
 ```json
 {
     "sonarr": {
-        "version_tested": "4.0.16.2944",
+        "version_tested": "4.0.20.3014",
         "command_endpoint": "/api/v3/command",
         "commands": {
             "EpisodeSearch": {
@@ -241,7 +264,7 @@ from upstream Readarr.
         }
     },
     "radarr": {
-        "version_tested": "6.0.4.10291",
+        "version_tested": "7.1.2.11103",
         "command_endpoint": "/api/v3/command",
         "commands": {
             "MoviesSearch": {
@@ -254,7 +277,7 @@ from upstream Readarr.
         }
     },
     "lidarr": {
-        "version_tested": "3.1.0.4875",
+        "version_tested": "3.1.6.5079",
         "command_endpoint": "/api/v1/command",
         "commands": {
             "AlbumSearch": {
@@ -274,7 +297,7 @@ from upstream Readarr.
         }
     },
     "bookshelf": {
-        "version_tested": "0.4.20.129",
+        "version_tested": "0.4.21.182",
         "fork_of": "Readarr",
         "command_endpoint": "/api/v1/command",
         "commands": {
@@ -295,7 +318,7 @@ from upstream Readarr.
         }
     },
     "whisparr_v2": {
-        "version_tested": "2.2.0.108",
+        "version_tested": "2.3.0.455",
         "note": "Sonarr-based (series/episode model)",
         "command_endpoint": "/api/v3/command",
         "commands": {
@@ -317,7 +340,7 @@ from upstream Readarr.
         }
     },
     "whisparr_v3": {
-        "version_tested": "3.3.2.604",
+        "version_tested": "3.6.5.1886",
         "note": "Radarr-based (movie/scene model)",
         "command_endpoint": "/api/v3/command",
         "commands": {
@@ -360,7 +383,7 @@ from upstream Readarr.
 - Use the request bodies in this file for search dispatch.
 - Keep payloads minimal.
 - Re-check runtime behavior when bumping supported \*arr versions.
-- Do not use "Bookshelf" in UI and documentation, use "Readarr"
+- The instance type is "Readarr" in the UI and documentation, never "Bookshelf".
 
 ## Upstream source URLs
 
@@ -395,3 +418,8 @@ API `name` value (strips the `Command` suffix from the class name).
 - [EpisodeSearchCommand.cs](https://raw.githubusercontent.com/Whisparr/Whisparr/develop/src/NzbDrone.Core/IndexerSearch/EpisodeSearchCommand.cs)
 - [SeasonSearchCommand.cs](https://raw.githubusercontent.com/Whisparr/Whisparr/develop/src/NzbDrone.Core/IndexerSearch/SeasonSearchCommand.cs)
 - [Command.cs](https://raw.githubusercontent.com/Whisparr/Whisparr/develop/src/NzbDrone.Core/Messaging/Commands/Command.cs)
+
+### Whisparr v3
+
+- [MoviesSearchCommand.cs](https://raw.githubusercontent.com/Whisparr/Whisparr-Eros/eros/src/NzbDrone.Core/IndexerSearch/MoviesSearchCommand.cs)
+- [Command.cs](https://raw.githubusercontent.com/Whisparr/Whisparr-Eros/eros/src/NzbDrone.Core/Messaging/Commands/Command.cs)

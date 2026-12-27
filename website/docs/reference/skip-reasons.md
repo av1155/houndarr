@@ -19,14 +19,15 @@ scheduling behavior, not errors.
 | ------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------- |
 | `on cooldown (Nd)`                    | per-item    | Missing item was searched less than `Cooldown (days)` ago.                                           |
 | `on cutoff cooldown (Nd)`             | per-item    | Cutoff item was searched less than `Cutoff Cooldown` ago.                                            |
-| `on upgrade cooldown (Nd)`            | per-item    | Upgrade item was searched less than `Upgrade Cooldown (days)` ago. Default 90 days.                  |
-| `not yet released`                    | per-item    | The release date is in the future. An item with no release date counts as released.                  |
+| `on upgrade cooldown (Nd)`            | per-item    | Item was searched, by any pass, less than `Upgrade Cooldown (days)` ago. Default 90 days.            |
+| `not yet released`                    | per-item    | The release date is in the future. An item with no release date counts as released, except a Whisparr v3 scene. |
 | `radarr reports not available`        | per-item    | Radarr's own availability flag says the movie is not available yet.                                  |
 | `radarr status indicates unreleased`  | per-item    | Radarr's movie status is `tba` or `announced` and it is not flagged available.                       |
 | `whisparr v3 reports not available`   | per-item    | Whisparr v3's availability flag says the scene is not available yet.                                 |
 | `whisparr v3 status indicates unreleased` | per-item | Whisparr v3's status is `tba` or `announced` and it is not flagged available.                        |
 | `future title not yet available`      | per-item    | The Radarr or Whisparr v3 release year is still ahead, the status is not released, and it is not flagged available. |
 | `no series linked`                    | per-item    | Whisparr v2 returned an episode with no series attached, so it cannot be searched.                   |
+| `no release date`                     | per-item    | Whisparr v3 has no release date for the scene and can't search for it without one. Movies in Whisparr v3 don't need a date. |
 | `post-release grace (Nh)`             | per-item    | Release date passed but the grace window (default 6 hours) has not elapsed.                          |
 | `waiting on post-release grace (Nh)`  | per-item    | Season, artist, or author parent holding its early retry until a wanted item's grace window has certainly passed. |
 | `in hot retry window (Nh)`            | per-item    | Missing item is inside its hot retry window, but the retry interval has not elapsed.                 |
@@ -35,6 +36,7 @@ scheduling behavior, not errors.
 | `upgrade hourly limit reached (N/hr)` | per-item    | Upgrade pass hit `Upgrade Hourly Cap` of `N`.                                                        |
 | `tag filter (no included tag)`        | per-item    | `Tag Filter · Include` is set and the item does not carry any matching tag.                          |
 | `tag filter (excluded tag)`           | per-item    | The item carries a tag in `Tag Filter · Exclude` or in the pass's own `Missing Tag Exclude`, `Cutoff Tag Exclude` or `Upgrade Tag Exclude` field. |
+| `tag filter (tags unknown)`           | per-item    | The pass has tag labels to apply, but Readarr sent the book without its author and Houndarr couldn't look the author up. |
 | `already in download queue`           | per-item    | The \*arr already has this item in its download queue (downloading, importing, or delayed).          |
 | `queue backpressure (N/M)`            | cycle-level (info) | Download queue has `N` items, at or above `Queue Limit` of `M`. Entire cycle is skipped.      |
 | `outside allowed time window`         | cycle-level (info) | Current time falls outside every window defined in `Allowed Search Window`. Entire cycle is skipped. Adds `(TZ=<value> not loaded, using UTC)` when `TZ` could not be loaded. |
@@ -76,13 +78,13 @@ grace. `Run Now` searches anyway. Season 0 specials, and
 items whose parent the \*arr did not report, are searched on their own
 id and never wait on a parent.
 
-A `not yet released` row in these modes is handled differently. Sonarr,
-Whisparr v2, Lidarr and Readarr keep unreleased items out of their
-wanted lists, so one reaches Houndarr only while this host's clock
-trails the \*arr's, and it says nothing about the parent. When another
-item of that parent passed the same release check on the cycle, the row
-is dropped rather than logged against the parent, whether or not that
-item went on to be searched. A parent with no item past the check on
+A `not yet released` row in these modes is handled differently, because
+it says nothing about the parent. Sonarr, Whisparr v2, Lidarr and
+Readarr keep unreleased items out of their missing lists, so the missing
+pass logs one only while this host's clock trails the \*arr's. When
+another item of that parent passed the same release check on the cycle,
+the row is dropped rather than logged against the parent, whether or not
+that item went on to be searched. A parent with no item past the check on
 that cycle still logs the row, and still takes its early retry once one
 of them is released.
 
@@ -177,13 +179,13 @@ for the field reference and the per-app tag-source mapping.
 
 ## Log deduplication
 
-Eight reasons are deduplicated in the log: `on cooldown`, `on cutoff
+Ten reasons are deduplicated in the log: `on cooldown`, `on cutoff
 cooldown`, `on upgrade cooldown`, `in hot retry window`, `waiting on
-post-release grace`, `already in download queue`, and the two
-`tag filter` skip reasons. Each
+post-release grace`, `already in download queue`, `no release date`,
+and the three `tag filter` skip reasons. Each
 `(instance, item, pass, reason)` combination writes at most one
 `search_log` row every 24 hours on scheduled cycles, except that the
-two `tag filter` reasons share one entry and so suppress each other.
+three `tag filter` reasons share one entry and so suppress each other.
 `Run now` always writes its rows. The engine still evaluates every
 candidate every cycle; only the log write is suppressed. This keeps the
 logs readable when many items share the same cooldown, the same

@@ -35,8 +35,8 @@ from playwright.sync_api import Page, sync_playwright
 
 ACTIONS = ("reset", "save", "upgrade-off", "double-run")
 MARKERS = {
-    "cycle_start": "starting search cycle (batch_size=",
-    "missing_end": "cycle complete: ",
+    "cycle_start": "starting search cycle",
+    "missing_end": "missing pass complete: ",
     "upgrade_end": "upgrade pass complete: ",
     "not_written": "not written: the instance changed during the cycle",
 }

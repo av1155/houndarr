@@ -93,6 +93,8 @@ def main() -> None:
         factory=True,
         host=args.host,
         port=args.port,
+        # Unset, uvicorn reads WEB_CONCURRENCY, and spawned workers would lose the patch above.
+        workers=1,
         log_level="warning",
         access_log=False,
     )

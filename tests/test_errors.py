@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from houndarr.errors import (
@@ -9,7 +10,6 @@ from houndarr.errors import (
     ClientError,
     ClientHTTPError,
     ClientTransportError,
-    ClientUnreachableError,
     ClientValidationError,
     CooldownStateError,
     CsrfValidationError,
@@ -23,6 +23,7 @@ from houndarr.errors import (
     RouteError,
     ServiceError,
     TimeWindowSpecError,
+    failure_reason,
     redact_url_credentials,
     redact_url_password,
 )
@@ -50,7 +51,6 @@ class TestClientBranch:
             ClientHTTPError,
             ClientTransportError,
             ClientValidationError,
-            ClientUnreachableError,
         ],
     )
     def test_concretes_inherit_client_error(self, cls: type[Exception]) -> None:
@@ -226,3 +226,32 @@ def test_redact_url_password_masks_the_userinfo_password(url: str, masked: str) 
 )
 def test_redact_url_password_agrees_with_the_text_mask(url: str) -> None:
     assert redact_url_password(url) == redact_url_credentials(url)
+
+
+def test_the_reason_for_an_http_status_error_is_one_line_without_host_or_query() -> None:
+    request = httpx.Request("GET", "http://user:pw@sonarr:8989/base/api/v3/wanted/cutoff?page=1")
+    error = httpx.HTTPStatusError(
+        "Client error '401 Unauthorized' for url '...'\nFor more information check: ...",
+        request=request,
+        response=httpx.Response(401, request=request),
+    )
+
+    assert failure_reason(error) == "HTTP 401 from /base/api/v3/wanted/cutoff"
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (RuntimeError("one line"), "one line"),
+        (RuntimeError("\n  \nfirst line\nsecond line"), "first line"),
+        (
+            RuntimeError("no route to //me:s3cret@sonarr:8989"),
+            "no route to //me:[secure]@sonarr:8989",
+        ),
+        (httpx.ReadTimeout(""), "ReadTimeout"),
+        (RuntimeError("\n"), "RuntimeError"),
+    ],
+    ids=["one-line", "first-line", "masked", "no-message", "blank-message"],
+)
+def test_the_reason_for_any_other_error_is_its_first_line(error: Exception, reason: str) -> None:
+    assert failure_reason(error) == reason

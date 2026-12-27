@@ -33,10 +33,9 @@ ISSUES_URL = "https://github.com/av1155/houndarr/issues/"
 CODE = re.compile(r"`([^`]+)`")
 BOLD = re.compile(r"\*\*([^*]+)\*\*")
 LINK = re.compile(r"\[([^\]]+)\]\(((?:[^()]|\([^)]*\))+)\)")
-ISSUE = re.compile(r"\(#(\d+)\)")
+ISSUES = re.compile(r"\(#\d+(?:, #\d+)*\)")
 SAFE_PREFIXES = ("http://", "https://", "mailto:", "/", "#")
-ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
-SPLIT_CODE = re.compile(r"(`[^`]+`)")
+CODE_OR_ESCAPE = re.compile(r"`[^`]+`|\\([!-/:-@\[-`{-~])")
 SECTION = re.compile(r"^### (\S.*\S|\S)\s*$")
 BULLET = re.compile(r"^- (.+)$")
 TERMINATOR = re.compile(r"^---\s*$")
@@ -136,21 +135,28 @@ def as_written(md: str) -> str:
     return _strip(md)
 
 
+def _hide_escapes(md: str) -> str:
+    """Swap escaped punctuation outside code spans for characters no markup rule matches."""
+    return CODE_OR_ESCAPE.sub(
+        lambda m: chr(PRIVATE + ord(m.group(1))) if m.group(1) else m.group(0), md
+    )
+
+
 def as_github(md: str) -> str:
     """Text GitHub shows: escaped punctuation is literal and never markup, outside code spans."""
-    pieces = SPLIT_CODE.split(md)
-    hidden = "".join(
-        piece if i % 2 else ESCAPE.sub(lambda m: chr(PRIVATE + ord(m.group(1))), piece)
-        for i, piece in enumerate(pieces)
-    )
     return "".join(
-        chr(ord(c) - PRIVATE) if PRIVATE <= ord(c) < PRIVATE + 128 else c for c in _strip(hidden)
+        chr(ord(c) - PRIVATE) if PRIVATE <= ord(c) < PRIVATE + 128 else c
+        for c in _strip(_hide_escapes(md))
     )
 
 
 def expected_links(md: str) -> list[list[str]]:
     links = [[_strip(text), url] for text, url in LINK.findall(md) if _safe(url)]
-    issues = [[f"#{n}", f"{ISSUES_URL}{n}"] for n in ISSUE.findall(md)]
+    # "_" keeps the text on either side of a code span or link apart.
+    text = CODE.sub("_", _hide_escapes(md))
+    text = LINK.sub(lambda m: "_" if _safe(m.group(2)) else m.group(0), text)
+    refs = " ".join(ISSUES.findall(text))
+    issues = [[f"#{n}", f"{ISSUES_URL}{n}"] for n in re.findall(r"\d+", refs)]
     return sorted(links + issues)
 
 

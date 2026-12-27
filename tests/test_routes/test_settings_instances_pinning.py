@@ -326,6 +326,13 @@ class TestTypeMismatchMessage:
         assert "Radarr" in msg
         assert "Sonarr" in msg
 
+    def test_mismatch_names_whisparr_as_the_form_does(self) -> None:
+        """The selected type reads as in the form's type list, not as its stored value."""
+        check = ConnectionCheck(reachable=True, app_name="Radarr", version="5.0.0")
+        assert type_mismatch_message(check, InstanceType.whisparr_v3) == (
+            "Type mismatch: this URL is running Radarr, not Whisparr v3."
+        )
+
     def test_unknown_app_name_returns_none(self) -> None:
         """Unknown apps (Readarr fork, etc.) are allowed through."""
         check = ConnectionCheck(reachable=True, app_name="Bookshelf", version="0.1.0")

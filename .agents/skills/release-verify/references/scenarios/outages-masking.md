@@ -200,7 +200,7 @@ rv_req GET "$base" "$jar" /settings > /dev/null; for i in 2 4; do echo "Settings
 rv_req GET "$base" "$jar" /api/status > /dev/null; jq -c '[.. | objects | select(has("failures_count"))]' "$RV_BODY"
 ```
 
-Expect: Creds Radarr's newest row is that cycle's error, `"upgrade pool fetch failed: "` followed by HTTP 401 and the request path (as `_upgrade_pool_failure` in `engine/search_loop.py` formats it), with no `"is reachable again"` after its outage row: `_settle_cycle` leaves a failed cycle's error newest. Settings marks row 2 `"status-pill--error"` and `/api/status` lists it as an active error; Queue, on the same runner, writes its `"is reachable again"` and reads active (the control). Keep the rule for step 9.
+Expect: Creds Radarr's newest row is that cycle's error, `"upgrade pool fetch failed: "` followed by HTTP 401 and the request path (as `failure_reason` in `errors.py` formats it), with no `"is reachable again"` after its outage row: `_settle_cycle` leaves a failed cycle's error newest. Settings marks row 2 `"status-pill--error"` and `/api/status` lists it as an active error; Queue, on the same runner, writes its `"is reachable again"` and reads active (the control). Keep the rule for step 9.
 
 ## 7. Not rechecked yet, on Tagged
 

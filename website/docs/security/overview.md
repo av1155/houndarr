@@ -41,8 +41,7 @@ Whisparr, v1 for Lidarr / Readarr). Each request carries:
 - Standard API parameters (pagination, command IDs)
 
 Nothing about Houndarr, your config, or your usage appears in those
-requests. The HTTP client library is `httpx`; no other HTTP library
-is present in the source tree.
+requests. The server's only HTTP client library is `httpx`.
 
 ### What the server does not connect to
 

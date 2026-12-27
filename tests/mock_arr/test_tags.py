@@ -63,6 +63,27 @@ def test_leaf_tags_ride_on_the_parent_houndarr_reads(
     assert leaf[parent]["tags"] == [4]
 
 
+def test_readarr_books_name_their_author_by_id_and_the_author_list_carries_the_tags(
+    client: TestClient,
+) -> None:
+    """Readarr's ``/book`` never embeds the author, so tags come from ``/author``."""
+    store = client.app.state.mock_state.readarr  # type: ignore[attr-defined]
+    first, second = [leaf["id"] for leaf in store.leaves if leaf["authorId"] == 1][:2]
+
+    client.put("/__tags__/readarr", json={"items": {str(first): [4], str(second): [5, 4]}})
+
+    books = client.get("/readarr/api/v1/book").json()
+    assert {book["authorId"] for book in books} == {row["id"] for row in store.parents}
+    assert not any({"author", "tags"} & book.keys() for book in books)
+    authors = {row["id"]: row for row in client.get("/readarr/api/v1/author").json()}
+    assert authors[1]["tags"] == [4, 5]
+    assert authors[2]["tags"] == []
+
+    client.post("/__reset__/readarr")
+
+    assert not any(row["tags"] for row in client.get("/readarr/api/v1/author").json())
+
+
 @pytest.mark.parametrize(("config", "status"), [({"status": 503}, 503), ({"html": True}, 200)])
 def test_failure_modes(client: TestClient, config: dict[str, object], status: int) -> None:
     client.put("/__tags__/radarr", json={"tags": [{"id": 9, "label": "x"}], **config})

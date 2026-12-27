@@ -1,7 +1,7 @@
 """Whisparr v3 wire models: library movie shape.
 
-Whisparr v3 is Radarr-based but lacks the ``/wanted`` endpoints, so
-its client filters the cached ``/api/v3/movie`` payload in memory.
+Whisparr v3 is Radarr-based, but its client filters the cached
+``/api/v3/movie`` payload in memory instead of reading ``/wanted``.
 There is only one wire model: the library movie row.
 """
 
@@ -13,9 +13,8 @@ from houndarr.clients._wire_models.common import _ArrModel, _WireMovieFile
 
 
 class WhisparrV3LibraryMovie(_ArrModel):
-    """Whisparr v3 exposes only ``/api/v3/movie``; this model backs both
-    ``get_library`` and the client-side missing / cutoff filters that
-    replace the absent ``/wanted`` endpoints.
+    """One ``/api/v3/movie`` row; backs both ``get_library`` and the
+    client-side missing / cutoff filters.
     """
 
     id: int
@@ -27,8 +26,6 @@ class WhisparrV3LibraryMovie(_ArrModel):
     monitored: bool | None = None
     has_file: bool | None = Field(default=None, alias="hasFile")
     movie_file: _WireMovieFile | None = Field(default=None, alias="movieFile")
-    in_cinemas: str | None = Field(default=None, alias="inCinemas")
-    physical_release: str | None = Field(default=None, alias="physicalRelease")
-    digital_release: str | None = Field(default=None, alias="digitalRelease")
+    item_type: str | None = Field(default=None, alias="itemType")
     release_date: str | None = Field(default=None, alias="releaseDate")
     tags: list[int] | None = None

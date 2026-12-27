@@ -1,7 +1,7 @@
 """Whisparr v3 mock router.
 
-Whisparr v3 has no ``/wanted`` endpoints. Houndarr's client fetches the
-full ``/api/v3/movie`` library once per probe and computes the missing
+Houndarr's client does not read v3's ``/wanted`` endpoints. It fetches
+the full ``/api/v3/movie`` library once per probe and computes the missing
 and cutoff partitions in memory. The mock therefore only needs to expose
 ``/movie`` plus the common status / queue / command routes.
 """

@@ -29,11 +29,16 @@ from houndarr.repositories.instances import (
     update_instance_snapshot,
 )
 from houndarr.services.instances import (
+    CutoffPolicy,
     InstanceType,
+    LidarrSearchMode,
+    MissingPolicy,
     OffsetColumn,
+    ReadarrSearchMode,
     SearchOrder,
     SonarrSearchMode,
     TagFilterPolicy,
+    UpgradePolicy,
     create_instance,
 )
 
@@ -177,6 +182,48 @@ async def test_update_instance_writes_and_clears_per_pass_tag_excludes(
     assert inst.tag_filter == TagFilterPolicy(
         missing_exclude=("no-backfill",), upgrade_exclude=("keep-sd",)
     )
+
+
+@pytest.mark.asyncio()
+async def test_cutoff_search_modes_round_trip_through_insert_and_update(
+    db: None, master_key: bytes
+) -> None:
+    """Each cutoff mode has its own column, apart from the missing and upgrade ones."""
+    row_id = await insert_instance(
+        InstanceInsert(
+            name="Modes",
+            type=InstanceType.sonarr,
+            url="http://sonarr:8989",
+            api_key="k",
+            cutoff_sonarr_search_mode=SonarrSearchMode.season_context,
+            cutoff_lidarr_search_mode=LidarrSearchMode.artist_context,
+            cutoff_readarr_search_mode=ReadarrSearchMode.author_context,
+        ),
+        master_key=master_key,
+    )
+
+    inserted = await repo.get_instance(row_id, master_key=master_key)
+    assert inserted is not None
+    assert inserted.cutoff == CutoffPolicy(
+        cutoff_sonarr_search_mode=SonarrSearchMode.season_context,
+        cutoff_lidarr_search_mode=LidarrSearchMode.artist_context,
+        cutoff_readarr_search_mode=ReadarrSearchMode.author_context,
+    )
+    assert inserted.missing == MissingPolicy()
+    assert inserted.upgrade == UpgradePolicy()
+
+    await update_instance(
+        row_id,
+        InstanceUpdate(
+            cutoff_sonarr_search_mode=SonarrSearchMode.episode,
+            cutoff_readarr_search_mode=ReadarrSearchMode.book,
+        ),
+        master_key=master_key,
+    )
+
+    updated = await repo.get_instance(row_id, master_key=master_key)
+    assert updated is not None
+    assert updated.cutoff == CutoffPolicy(cutoff_lidarr_search_mode=LidarrSearchMode.artist_context)
 
 
 @pytest.mark.pinning()
@@ -547,6 +594,9 @@ def test_instance_update_has_every_updatable_column() -> None:
         "cutoff_batch_size",
         "cutoff_cooldown_days",
         "cutoff_hourly_cap",
+        "cutoff_sonarr_search_mode",
+        "cutoff_lidarr_search_mode",
+        "cutoff_readarr_search_mode",
         "sonarr_search_mode",
         "lidarr_search_mode",
         "readarr_search_mode",

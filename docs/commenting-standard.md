@@ -132,8 +132,6 @@ HTMX attributes are declarative and largely self-documenting. Only comment when:
 - Comment **rationale** for each `RUN` that pins versions, cleans caches, or
   uses a workaround; future maintainers need to know if it's safe to touch
 - Don't comment what `COPY`, `WORKDIR`, `EXPOSE` obviously do
-- Add `# syntax=docker/dockerfile:1` at the very top (not a comment per se:
-  it's a parser directive, but lives in comment syntax)
 
 ```dockerfile
 # Multi-stage: builder compiles wheels so the final image stays slim.

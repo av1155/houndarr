@@ -11,7 +11,7 @@ helpers in :mod:`houndarr.engine.search_loop`:
 * :func:`_fetch_pool_with_typed_wrap`: owns the
   ``adapter.make_client`` -> fetch_upgrade_pool boundary.
 
-These tests lock the wrap contract end-to-end: message preservation,
+These tests lock the wrap contract end-to-end: a one-line message, the
 ``__cause__`` chain, and passthrough of already-typed errors.
 """
 
@@ -103,9 +103,20 @@ class TestDispatchTypedWrap:
             )
 
         assert exc_info.value.__cause__ is original
-        # Message preservation: str(typed) == str(original) keeps the
-        # golden search_log.message byte-equal.
-        assert str(exc_info.value) == str(original)
+        assert str(exc_info.value) == "HTTP 500 from /api/v3/command"
+
+    @pytest.mark.asyncio()
+    async def test_a_multi_line_message_keeps_its_first_line(self) -> None:
+        """The message becomes a log row and a log line, so it stays on one line."""
+        adapter = _adapter_with_fake_client()
+        dispatch_fn = AsyncMock(side_effect=RuntimeError("\nfirst line\nsecond line"))
+
+        with pytest.raises(EngineDispatchError) as exc_info:
+            await _dispatch_with_typed_wrap(
+                adapter, make_instance(), dispatch_fn, _fake_candidate()
+            )
+
+        assert str(exc_info.value) == "first line"
 
     @pytest.mark.asyncio()
     async def test_key_error_wraps_to_engine_dispatch_error(self) -> None:
@@ -200,7 +211,7 @@ class TestFetchPoolTypedWrap:
             await _fetch_pool_with_typed_wrap(adapter, make_instance())
 
         assert exc_info.value.__cause__ is original
-        assert str(exc_info.value) == str(original)
+        assert str(exc_info.value) == "HTTP 500 from /api/v3/movie"
 
     @pytest.mark.asyncio()
     async def test_runtime_error_wraps(self) -> None:

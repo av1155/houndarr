@@ -14,12 +14,12 @@ table below lists the versions currently tested against.
 
 | Application | API version | Tested with |
 |-------------|-------------|-------------|
-| Radarr | v3 | 6.0.4.10291 |
-| Sonarr | v3 | 4.0.17.2952 |
-| Lidarr | v1 | 3.1.0.4875 |
-| Readarr | v1 | 0.4.20.129 |
-| Whisparr v2 | v3 | 2.2.0.108 |
-| Whisparr v3 | v3 | 3.3.2.604 |
+| Radarr | v3 | 7.1.2.11103 |
+| Sonarr | v3 | 4.0.20.3014 |
+| Lidarr | v1 | 3.1.6.5079 |
+| Readarr | v1 | 0.4.21.182 (Bookshelf) |
+| Whisparr v2 | v3 | 2.3.0.455 |
+| Whisparr v3 | v3 | 3.6.5.1886 |
 
 Whisparr v2 and v3 are separate applications with different APIs.
 v2 is Sonarr-based (studio / episode model, Docker:
@@ -40,8 +40,11 @@ Community forks that use the same v1 API are expected to work when
 configured as type **Readarr**:
 
 - [Bookshelf](https://github.com/pennydreadful/bookshelf)
-- [Reading Glasses](https://github.com/blampe/rreading-glasses)
 - [Faustvii's Readarr](https://github.com/Faustvii/Readarr)
+
+[rreading-glasses](https://github.com/blampe/rreading-glasses) is a
+metadata server that these forks can use. Houndarr never connects to
+it, so keep pointing the instance at the fork itself.
 
 Forks that return an unrecognized `appName` in their system / status
 response still connect; the type check only rejects known

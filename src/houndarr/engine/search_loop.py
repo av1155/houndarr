@@ -9,6 +9,7 @@ triggers the *arr search command for each eligible item, and writes a row to
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import random
@@ -23,21 +24,24 @@ from pydantic import ValidationError
 
 from houndarr.engine.adapters import get_adapter
 from houndarr.engine.adapters.protocols import AppAdapterProto
-from houndarr.engine.candidates import SearchCandidate
+from houndarr.engine.candidates import NO_RELEASE_DATE_REASON, SearchCandidate
 from houndarr.engine.config.search_pass import SearchPassConfig
 from houndarr.enums import CycleTrigger, ItemType, SearchAction, SearchKind
 from houndarr.errors import (
     ClientError,
+    ClientRedirectError,
     ClientTransportError,
     EngineDispatchError,
     EngineError,
     EngineOffsetPersistError,
     EnginePoolFetchError,
     describe_exception,
+    failure_reason,
 )
 from houndarr.services.cooldown import (
     active_cooldown_searched_at_ref,
     is_on_cooldown_ref,
+    last_searches,
     record_search_ref,
     should_log_skip,
 )
@@ -271,6 +275,7 @@ _SHUFFLE_PAD: object = object()
 
 _TAG_FILTER_INCLUDE_REASON = "tag filter (no included tag)"
 _TAG_FILTER_EXCLUDE_REASON = "tag filter (excluded tag)"
+_TAG_FILTER_UNKNOWN_REASON = "tag filter (tags unknown)"
 
 
 def _tag_filter_skip_reason(
@@ -288,9 +293,14 @@ def _tag_filter_skip_reason(
     candidate may appear in it.  Items with zero tags always pass an
     exclude filter.
 
+    A candidate whose tags are unknown (``None``) fails either filter, so
+    it is never searched as though it were untagged.
+
     Either side is ``None`` when the operator has not configured that
     direction for the pass.
     """
+    if candidate.tags is None:
+        return _TAG_FILTER_UNKNOWN_REASON if include_ids is not None or exclude_ids else None
     if include_ids is not None and (not include_ids or not (set(candidate.tags) & include_ids)):
         return _TAG_FILTER_INCLUDE_REASON
     if exclude_ids and (set(candidate.tags) & exclude_ids):
@@ -381,7 +391,7 @@ async def _resolve_tag_filter_ids(
     policy = instance.tag_filter
     resolved = dict.fromkeys(SearchKind, _NO_TAG_FILTER)
     enabled = _enabled_kinds(instance)
-    labelled = [kind for kind in enabled if policy.include or policy.exclude_for(kind)]
+    labelled = [kind for kind in enabled if policy.applies_to(kind)]
     if not labelled:
         return resolved, None
 
@@ -598,15 +608,18 @@ class _ReleaseGateSkips:
     record was already released, which is what arms the parent's
     release-timing retry once the window elapses, and the bound in
     :func:`_is_group_grace_unresolved` keeps that from repeating.  A
-    ``not yet released`` row carries no such proof: in a context mode
-    it only appears while this host's clock trails the *arr's, since
-    the apps that have those modes keep unreleased records out of
-    ``wanted/missing``.
+    ``not yet released`` row carries no such proof: on the missing pass
+    in a context mode it only appears while this host's clock trails
+    the *arr's, since the apps that have those modes keep unreleased
+    records out of ``wanted/missing``.
 
     One row is held per blocked record rather than per parent, which is
     what the gate wrote before it deferred: several records of one
     parent each mean something, where the queue gate's one row per
     parent does not.
+
+    ``no release date`` rows are throttled to one a day per item and
+    pass, because only a metadata change in the *arr ends that state.
     """
 
     search_kind: SearchKind | str
@@ -645,6 +658,10 @@ class _ReleaseGateSkips:
                 await self._log(candidate, ref)
 
     async def _log(self, candidate: SearchCandidate, ref: ItemRef) -> None:
+        if candidate.unreleased_reason == NO_RELEASE_DATE_REASON:
+            skip_key = (ref.instance_id, ref.item_id, self.search_kind, "no_release_date")
+            if self.cycle_trigger != "run_now" and not await should_log_skip(skip_key):
+                return
         await _write_item_log(
             ref,
             SearchAction.skipped.value,
@@ -1001,11 +1018,9 @@ async def _dispatch_with_typed_wrap(
     subclasses propagate unchanged so richer context from the client
     layer is not flattened.
 
-    The typed error message is the exception's own text, falling back
-    to its type name when that text is empty (an httpx timeout has
-    none).  Non-empty messages pass through byte-identical, which
-    keeps the ``search_log.message`` field stable against the
-    typed-error pinning tests.
+    The typed error message is one line from
+    :func:`~houndarr.errors.failure_reason`, since callers store it as
+    the item's ``search_log`` row and log it.
 
     Args:
         adapter: :class:`AppAdapterProto` for the instance.
@@ -1024,7 +1039,13 @@ async def _dispatch_with_typed_wrap(
     except (EngineError, ClientError):
         raise
     except Exception as exc:
-        raise EngineDispatchError(describe_exception(exc)) from exc
+        logger.debug(
+            "[%s] search request for %s failed",
+            instance.core.name,
+            candidate.item_id,
+            exc_info=True,
+        )
+        raise EngineDispatchError(failure_reason(exc)) from exc
 
 
 async def _persist_offset_with_typed_wrap(
@@ -1157,11 +1178,12 @@ async def _fetch_pool_with_typed_wrap(
     except (EngineError, ClientError):
         raise
     except Exception as exc:
-        raise EnginePoolFetchError(describe_exception(exc)) from exc
+        logger.debug("[%s] upgrade pool fetch raised", instance.core.name, exc_info=True)
+        raise EnginePoolFetchError(failure_reason(exc)) from exc
 
 
-def _upgrade_pool_failure(exc: EnginePoolFetchError) -> str | None:
-    """Return the error-row detail for an upgrade list the *arr refused, or ``None`` to defer.
+def _upgrade_pool_defers(exc: EnginePoolFetchError) -> bool:
+    """Return whether an upgrade list failure is expected to pass, so the pass defers.
 
     A 3xx or 4xx does not pass on its own: a wrong API key, a reverse
     proxy's login redirect (the client never follows redirects), a moved
@@ -1171,12 +1193,8 @@ def _upgrade_pool_failure(exc: EnginePoolFetchError) -> str | None:
     cause = exc.__cause__
     if isinstance(cause, httpx.HTTPStatusError):
         status = cause.response.status_code
-        if status >= 500 or status in _RETRYABLE_CLIENT_STATUSES:
-            return None
-        return f"HTTP {status} from {cause.request.url.path}"
-    if isinstance(cause, (httpx.HTTPError, ValidationError)):
-        return None
-    return str(exc)
+        return status >= 500 or status in _RETRYABLE_CLIENT_STATUSES
+    return isinstance(cause, (httpx.HTTPError, ValidationError))
 
 
 # Unified search pass
@@ -1211,6 +1229,12 @@ async def _run_search_pass(
 
     Returns:
         Tuple of (items_searched, next_start_page).
+
+    Raises:
+        EngineError: The list read was refused or its answer could not be
+            read; the original is preserved on ``__cause__``.
+        ClientRedirectError: A search was redirected to a blocked address.
+        httpx.TransportError: The list read got no answer.
     """
     adapt_fn = config.adapt_fn
     dispatch_fn = config.dispatch_fn
@@ -1263,7 +1287,7 @@ async def _run_search_pass(
                 "[%s] %stotal probe failed (%s); falling back to page %d",
                 instance.core.name,
                 log_prefix,
-                exc,
+                failure_reason(exc),
                 page,
             )
         else:
@@ -1287,7 +1311,17 @@ async def _run_search_pass(
         if searched >= target or scanned >= scan_budget:
             break
 
-        items = await fetch_fn(page=page, page_size=page_size)
+        try:
+            items = await fetch_fn(page=page, page_size=page_size)
+        except (
+            ClientRedirectError,
+            httpx.HTTPStatusError,
+            httpx.DecodingError,
+            ValidationError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as exc:
+            raise EngineError(f"{search_kind} list fetch failed: {failure_reason(exc)}") from exc
         # Pad partial pages out to page_size with sentinels in random mode so
         # the per-item probability of being in the first batch_size positions
         # of the shuffle is exactly batch_size / page_size on every page.  We
@@ -1672,7 +1706,7 @@ async def _run_upgrade_pass(
 ) -> int:
     """Execute the upgrade search pass for *instance*.
 
-    Fetches the library via the adapter, applies offset-based rotation,
+    Fetches the library via the adapter, puts it in search order, applies
     cooldown checks, and dispatches searches for upgrade-eligible items.
 
     Args:
@@ -1720,8 +1754,7 @@ async def _run_upgrade_pass(
         cause = exc.__cause__
         if isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout)):
             raise ClientTransportError(f"upgrade pool fetch: {exc}") from cause
-        failure = _upgrade_pool_failure(exc)
-        if failure is None:
+        if _upgrade_pool_defers(exc):
             logger.warning("[%s] upgrade pool fetch deferred: %s", instance.core.name, exc)
             if report is not None:
                 report.upgrade_deferred = True
@@ -1740,7 +1773,7 @@ async def _run_upgrade_pass(
             search_kind="upgrade",
             cycle_id=cycle_id,
             cycle_trigger=cycle_trigger,
-            message=f"upgrade pool fetch failed: {failure}",
+            message=f"upgrade pool fetch failed: {exc}",
         )
         return 0
     if report is not None:
@@ -1756,12 +1789,19 @@ async def _run_upgrade_pass(
     # slice comes round again on the next rotation.  The adapter reads
     # the offset modulo the series count, so an empty library only grows
     # the stored number.
+    # A cycle that starts with its hourly cap used up keeps a slice that
+    # holds anything: at the default interval and cap every second cycle is
+    # one of those, and moving on would pass over every second slice
+    # (issue #1043).
     # Unlike upgrade_item_offset, this advances in both chronological and
     # random modes on purpose: the series offset decides which slice of
     # series feeds the upgrade pool, so continuing to rotate it in random
     # mode preserves whole-library coverage while the shuffle happens
     # within each rotated slice.
-    if instance.core.type in (InstanceType.sonarr, InstanceType.whisparr_v2):
+    searches_this_hour = await _count_searches_last_hour(instance.core.id, "upgrade")
+    capped = hourly_cap > 0 and searches_this_hour >= hourly_cap
+    is_series_slice = instance.core.type in (InstanceType.sonarr, InstanceType.whisparr_v2)
+    if is_series_slice and not (capped and pool):
         series_start = instance.upgrade.upgrade_series_offset
         await _persist_offset_or_warn(
             instance,
@@ -1792,13 +1832,13 @@ async def _run_upgrade_pass(
             )
         return 0
 
-    # Random mode shuffles the pool and bypasses id-sort + offset-rotation.
-    # Chronological mode keeps the deterministic rotation so coverage is
-    # guaranteed over time.
+    # Random mode shuffles the pool.  Chronological mode sorts it by id and
+    # starts at the stored offset, so coverage is guaranteed over time; a
+    # slice of series goes by last search instead and keeps no offset.
+    rotated = pool
+    item_offset: int | None = None
     if instance.schedule.search_order == SearchOrder.random:
         random.shuffle(pool)  # nosec B311
-        offset = 0
-        rotated = pool
     else:
 
         def _item_sort_key(item: object) -> int:
@@ -1811,10 +1851,21 @@ async def _run_upgrade_pass(
             )
 
         pool.sort(key=_item_sort_key)
-        offset = instance.upgrade.upgrade_item_offset % len(pool) if pool else 0
-        rotated = pool[offset:] + pool[:offset]
+        if is_series_slice:
+            # The next cycle brings other series, so a position in this slice
+            # says nothing about that one.  Never searched first, then the
+            # oldest search, needs no position.
+            searched_at = await last_searches(instance.core.id)
 
-    searches_this_hour = await _count_searches_last_hour(instance.core.id, "upgrade")
+            def _last_search(item: Any) -> str:
+                candidate = adapter.adapt_upgrade(item, instance)
+                return searched_at.get((candidate.item_type, candidate.item_id), "")
+
+            pool.sort(key=_last_search)
+        else:
+            item_offset = instance.upgrade.upgrade_item_offset % len(pool)
+            rotated = pool[item_offset:] + pool[:item_offset]
+
     searched = 0
     scanned = 0
     seen_item_ids: set[int] = set()
@@ -1826,11 +1877,19 @@ async def _run_upgrade_pass(
         cycle_id=cycle_id,
         cycle_trigger=cycle_trigger,
     )
-    new_offset = offset
+    release_skips = _ReleaseGateSkips(
+        search_kind="upgrade",
+        cycle_id=cycle_id,
+        cycle_trigger=cycle_trigger,
+    )
+    # Items the next cycle starts after.  ``scanned`` leaves out the ones a tag
+    # filter, the queue or the dedup skips, so it can't stand in for this.
+    passed = 0
 
     for item in rotated:
         if searched >= batch_size or scanned >= scan_budget:
             break
+        passed += 1
 
         candidate = adapter.adapt_upgrade(item, instance)
         ref = ItemRef(
@@ -1851,6 +1910,14 @@ async def _run_upgrade_pass(
             if candidate.item_id in seen_item_ids:
                 continue
             seen_item_ids.add(candidate.item_id)
+
+        # Whisparr v3 scenes it cannot search (issue #1037).  They count as
+        # scanned, like a cooldown.  They carry no group key, so no row is
+        # held back for a flush.
+        if candidate.unreleased_reason is not None:
+            await release_skips.skip(candidate, ref, is_grace=False)
+            scanned += 1
+            continue
 
         # Tag filter (issue #637).  Mirrors the missing/cutoff pass placement:
         # runs after dedup, before the DB-hitting cooldown check, with its own
@@ -1887,6 +1954,8 @@ async def _run_upgrade_pass(
                 item_label=candidate.label,
                 reason=reason,
             )
+            # Still to be searched, so the next cycle starts with it.
+            passed -= 1
             break
 
         # Cooldown
@@ -1904,7 +1973,6 @@ async def _run_upgrade_pass(
                     item_label=candidate.label,
                     reason=reason,
                 )
-            new_offset = (offset + scanned + 1) % len(pool)
             scanned += 1
             continue
 
@@ -1933,7 +2001,6 @@ async def _run_upgrade_pass(
                 item_label=candidate.label,
                 message=msg,
             )
-            new_offset = (offset + scanned) % len(pool)
             continue
 
         await record_search_ref(ref, "upgrade")
@@ -1947,7 +2014,6 @@ async def _run_upgrade_pass(
         )
         searched += 1
         searches_this_hour += 1
-        new_offset = (offset + scanned) % len(pool)
         logger.info(
             "[%s] upgrade searched %s %s",
             instance.core.name,
@@ -1958,15 +2024,14 @@ async def _run_upgrade_pass(
 
     await queued_skips.flush(seen_group_keys)
 
-    # Persist new offset.  In random mode the offset concept does not apply
-    # (the pool was shuffled, not rotated), so skip the write entirely to
-    # keep the column meaningful and avoid per-cycle row churn.
-    if instance.schedule.search_order == SearchOrder.chronological:
+    # Persist new offset.  A pool that was not rotated has none, so skip the
+    # write entirely to keep the column meaningful and avoid per-cycle row churn.
+    if item_offset is not None:
         await _persist_offset_or_warn(
             instance,
             "upgrade_item_offset",
             start=instance.upgrade.upgrade_item_offset,
-            value=new_offset,
+            value=(item_offset + passed) % len(pool),
         )
 
     return searched
@@ -2041,11 +2106,7 @@ async def _run_instance_search_impl(
     the error-surface contract without indenting a 200-line try block.
     Callers outside this module should use :func:`run_instance_search`.
     """
-    logger.info(
-        "[%s] starting search cycle (batch_size=%d)",
-        instance.core.name,
-        instance.missing.batch_size,
-    )
+    logger.info("[%s] starting search cycle", instance.core.name)
 
     adapter = get_adapter(instance.core.type)
     cycle_id_value = cycle_id or str(uuid4())
@@ -2168,6 +2229,11 @@ async def _run_instance_search_impl(
     if instance.missing.missing_enabled and not missing_tags.skip:
         missing_target = max(0, instance.missing.batch_size)
         if missing_target > 0:
+            logger.info(
+                "[%s] starting missing pass (batch_size=%d)",
+                instance.core.name,
+                instance.missing.batch_size,
+            )
             held_missing_walk = _chronological_walks.get(
                 _walk_key(instance.core.id, SearchKind.missing)
             )
@@ -2203,6 +2269,9 @@ async def _run_instance_search_impl(
                 )
             report.reached = True
             report.pass_ran = True
+            logger.info(
+                "[%s] missing pass complete: %d searched", instance.core.name, missing_searched
+            )
             searched += missing_searched
             await _persist_page_offset(
                 instance,
@@ -2212,8 +2281,6 @@ async def _run_instance_search_impl(
                 value=next_missing_page,
                 held_walk=held_missing_walk,
             )
-
-    logger.info("[%s] cycle complete: %d searched", instance.core.name, searched)
 
     # --- Cutoff-unmet pass ---
     if instance.cutoff.cutoff_enabled and not cutoff_tags.skip:
@@ -2333,4 +2400,5 @@ async def _run_instance_search_impl(
                 message=message,
             )
 
+    logger.info("[%s] cycle complete: %d searched", instance.core.name, searched)
     return searched

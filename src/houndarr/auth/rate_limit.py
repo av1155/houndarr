@@ -6,8 +6,8 @@ comes from a configured trusted proxy).  The bucket resets on
 process restart; long-term lockout is not a goal, short-term
 friction against credential stuffing is.
 
-The module also owns ``_client_ip`` because the rate-limit and
-proxy-auth dispatch both read the same real-client IP.
+The module also owns ``_client_ip``, which the sign-in and admin log
+lines use as well.
 """
 
 from __future__ import annotations
@@ -15,11 +15,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from ipaddress import ip_address
 
 from fastapi import Request
 
-from houndarr.config import get_settings
+from houndarr.config import get_settings, parse_address
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +40,7 @@ def _forwarded_address(entry: str) -> str | None:
     elif text.count(":") == 1:
         text = text.partition(":")[0]
     try:
-        return str(ip_address(text))
+        return str(parse_address(text))
     except ValueError:
         return None
 

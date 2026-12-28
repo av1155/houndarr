@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The missing pass logs its own `starting missing pass (batch_size=N)` and `missing pass complete: N searched` lines, and `starting search cycle` no longer carries the batch size. (#993)
 - A reverse proxy that reaches Houndarr from `127.0.0.1` now has to be listed in `HOUNDARR_TRUSTED_PROXIES`; otherwise all its visitors share one sign-in limit, and proxy sign-in answers 403. (#1056)
 - With more than one proxy in front, such as a CDN and Nginx, `HOUNDARR_TRUSTED_PROXIES` has to list each of them, or the sign-in limit counts the CDN's address for everyone behind it. (#1056)
+- `FORWARDED_ALLOW_IPS`, a setting of the web server underneath, no longer has an effect; list the proxy in `HOUNDARR_TRUSTED_PROXIES` instead. (#1056)
 
 ### Fixed
 

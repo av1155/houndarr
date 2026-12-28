@@ -39,7 +39,10 @@ def _seen_from(direct: str, *forwarded: str) -> str:
 
 @pytest.fixture()
 def trusted(tmp_data_dir: str) -> Generator[None]:
-    bootstrap_settings(data_dir=tmp_data_dir, trusted_proxies="172.18.0.0/16,10.0.0.9,::1")
+    bootstrap_settings(
+        data_dir=tmp_data_dir,
+        trusted_proxies="172.18.0.0/16,10.0.0.9,::ffff:10.0.0.8,::ffff:10.7.0.0/112",
+    )
     yield
     bootstrap_settings()
 
@@ -54,6 +57,12 @@ def trusted(tmp_data_dir: str) -> Generator[None]:
         pytest.param([_VISITOR, "10.0.0.9, 172.18.0.6"], _VISITOR, id="proxies over two lines"),
         pytest.param([f"{_VISITOR}, 198.51.100.4"], "198.51.100.4", id="second proxy not trusted"),
         pytest.param(["172.18.0.9, 10.0.0.9"], "172.18.0.9", id="visitor in the trusted range"),
+        pytest.param(
+            [f"{_VISITOR}, ::ffff:10.0.0.9"], _VISITOR, id="trusted proxy written as IPv6"
+        ),
+        pytest.param([f"{_VISITOR}, 10.0.0.8"], _VISITOR, id="trusted proxy listed as IPv6"),
+        pytest.param([f"{_VISITOR}, 10.7.0.3"], _VISITOR, id="trusted subnet listed as IPv6"),
+        pytest.param([f"::ffff:{_VISITOR}"], _VISITOR, id="visitor written as IPv6"),
         pytest.param([f"{_VISITOR}:51234"], _VISITOR, id="with a port"),
         pytest.param(["[2001:db8::7]:51234"], "2001:db8::7", id="IPv6 with a port"),
         pytest.param(["2001:DB8:0::7"], "2001:db8::7", id="IPv6 written differently"),

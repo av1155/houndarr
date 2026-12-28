@@ -77,6 +77,28 @@ _RESERVED_HEADERS: frozenset[str] = frozenset(
 )
 
 
+def parse_address(text: str) -> IPv4Address | IPv6Address:
+    """Return the IP address in *text*, or raise :class:`ValueError`.
+
+    A proxy that listens on IPv6 and IPv4 at once writes ``::ffff:10.0.0.9``
+    for an IPv4 address, which is returned as that IPv4 address.
+    """
+    address = ipaddress.ip_address(text)
+    if isinstance(address, IPv6Address):
+        return address.ipv4_mapped or address
+    return address
+
+
+def _parse_network(text: str) -> IPv4Network | IPv6Network:
+    """Return the subnet in *text*, in IPv4 form when it is written as IPv6."""
+    network = ipaddress.ip_network(text, strict=False)
+    if isinstance(network, IPv6Network) and network.prefixlen >= 96:
+        mapped = network.network_address.ipv4_mapped
+        if mapped is not None:
+            return IPv4Network((mapped, network.prefixlen - 96))
+    return network
+
+
 class TrustedProxies:
     """Parsed trusted proxy IPs and CIDR subnets with membership testing."""
 
@@ -97,7 +119,7 @@ class TrustedProxies:
         if not isinstance(ip_str, str):
             return False
         try:
-            addr = ipaddress.ip_address(ip_str)
+            addr = parse_address(ip_str)
         except ValueError:
             return False
         if addr in self._addresses:
@@ -117,14 +139,14 @@ def _parse_trusted_proxies(raw: str) -> TrustedProxies:
             continue
         if "/" in entry:
             try:
-                networks.append(ipaddress.ip_network(entry, strict=False))
+                networks.append(_parse_network(entry))
             except ValueError:
                 logger.warning(
                     "HOUNDARR_TRUSTED_PROXIES contains an invalid subnet entry; skipping it"
                 )
         else:
             try:
-                addresses.add(ipaddress.ip_address(entry))
+                addresses.add(parse_address(entry))
             except ValueError:
                 logger.warning("HOUNDARR_TRUSTED_PROXIES contains an invalid IP entry; skipping it")
     return TrustedProxies(frozenset(addresses), tuple(networks))

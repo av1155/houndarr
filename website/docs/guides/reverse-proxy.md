@@ -160,6 +160,10 @@ proxy. Otherwise the CDN's address counts for everyone behind it.
 A proxy that runs on the same machine and connects to Houndarr
 without Docker in between comes from `127.0.0.1`.
 
+Leave everyone else out. A visitor whose own address is in the list
+can claim any other address, so a proxy's IP is safer than a whole
+subnet that others share.
+
 When no trusted proxies are configured (the default), the
 `X-Forwarded-For` header is ignored entirely, preventing IP
 spoofing.

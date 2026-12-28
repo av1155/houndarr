@@ -17,10 +17,20 @@ from fastapi import Request
 
 from houndarr.auth.session import get_session_csrf_token
 
-__all__ = ["_CSRF_PROTECTED_METHODS", "validate_csrf"]
+__all__ = ["_CSRF_PROTECTED_METHODS", "is_body_too_large", "validate_csrf"]
 
 # HTTP methods that mutate state and require CSRF protection.
 _CSRF_PROTECTED_METHODS = frozenset(["POST", "PUT", "PATCH", "DELETE"])
+
+
+def is_body_too_large(exc: Exception) -> bool:
+    """Return True for the error of the size limit, which has a 413 of its own.
+
+    The middlewares around this one read the body in tasks, so it can come
+    inside an exception group.
+    """
+    group = ExceptionGroup("", [exc])
+    return group.subgroup(lambda e: getattr(e, "status_code", None) == 413) is not None
 
 
 async def validate_csrf(request: Request) -> bool:
@@ -51,7 +61,9 @@ async def validate_csrf(request: Request) -> bool:
         try:
             form = await request.form()
             submitted = form.get("csrf_token")  # type: ignore[assignment]
-        except Exception:
+        except Exception as exc:
+            if is_body_too_large(exc):
+                raise
             return False
 
     if not submitted:

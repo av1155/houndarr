@@ -21,7 +21,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "fastapi>=0.135.3",
+    "fastapi>=0.164.0",
     "starlette>=1.11.1",
     "uvicorn[standard]>=0.44.0",
     "jinja2>=3.1.6",
@@ -35,7 +35,7 @@ dependencies = [
     "itsdangerous>=2.2.0",
     "python-multipart>=0.0.35",
     "click>=8.3.2",
-    "pydantic>=2.10.0",
+    "pydantic>=2.10.1",
 ]
 
 # PEP 735 dependency groups: developer-only deps that are not part of the

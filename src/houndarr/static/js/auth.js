@@ -157,17 +157,6 @@
     update();
   }
 
-  function initSubmitLoading(form) {
-    form.addEventListener('submit', function () {
-      // htmx answers in place, so the button has to stay usable.
-      if (window.htmx && form.hasAttribute('hx-post')) return;
-      var btn = form.querySelector('button[type="submit"]');
-      if (!btn) return;
-      btn.classList.add('is-loading');
-      btn.disabled = true;
-    }, { signal: signal });
-  }
-
   function initErrorDismiss(form) {
     form.querySelectorAll('input[aria-invalid="true"]').forEach(function (input) {
       input.addEventListener('input', function () {
@@ -202,9 +191,31 @@
     root.querySelectorAll('input[data-pw-input]').forEach(initCapsBadge);
     root.querySelectorAll('input[data-pw-input][data-strength-source]').forEach(initStrengthMeter);
     root.querySelectorAll('input[data-pw-confirm]').forEach(initConfirmPassword);
-    root.querySelectorAll('form[data-auth-form]').forEach(initSubmitLoading);
     root.querySelectorAll('form[data-auth-form]').forEach(initErrorDismiss);
   }
+
+  function setSubmitLoading(form, loading) {
+    var btn = form.querySelector('button[type="submit"]');
+    if (!btn) return;
+    btn.classList.toggle('is-loading', loading);
+    btn.disabled = loading;
+  }
+
+  // On the document and right away: the forms already work while a slow
+  // htmx holds back DOMContentLoaded.
+  document.addEventListener('submit', function (evt) {
+    // htmx cancels the submit and answers in place, so its button stays usable.
+    if (evt.defaultPrevented || !evt.target.matches('form[data-auth-form]')) return;
+    setSubmitLoading(evt.target, true);
+  }, { signal: signal });
+
+  // The back button can bring a page back the way its submit left it.
+  window.addEventListener('pageshow', function (evt) {
+    if (!evt.persisted) return;
+    document.querySelectorAll('form[data-auth-form]').forEach(function (form) {
+      setSubmitLoading(form, false);
+    });
+  }, { signal: signal });
 
   // A history restore re-runs this script after the page has loaded, on
   // fresh markup with no listeners, so bind it straight away.

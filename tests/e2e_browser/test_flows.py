@@ -1097,6 +1097,57 @@ def test_password_form_works_without_htmx(
 
 
 @pytest.mark.integration
+def test_password_form_is_sent_once_while_htmx_still_loads(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """The browser sends the form itself until htmx is there."""
+    for p in (r"Failed to load resource", r"htmx"):
+        console_guard.allow(p)
+    page = logged_in_page
+    loading: list[Route] = []
+    page.route("**/static/js/htmx.min.js*", loading.append)
+    page.goto(f"{houndarr_url}/settings", wait_until="commit")
+    _open_admin_dropdown(page)
+    posts: list[str] = []
+    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+
+    form = page.locator("#admin-security form")
+    form.locator('input[name="current_password"]').fill("WrongOldPass1!")
+    form.locator('input[name="new_password"]').fill("NewValidPass1!")
+    form.locator('input[name="new_password_confirm"]').fill("OtherValidPass1!")
+    form.get_by_role("button", name="Update Password").dblclick(delay=60)
+    expect(page.get_by_text("Current password is incorrect.")).to_be_visible()
+
+    assert posts == [f"{houndarr_url}/settings/account/password"]
+    for route in loading:
+        route.abort()
+
+
+@pytest.mark.integration
+def test_the_submit_button_works_after_the_back_button(page: Page, houndarr_url: str) -> None:
+    """Browsers can bring a page back the way its submit left it."""
+    page.goto(f"{houndarr_url}/login")
+    page.get_by_role("textbox", name="Username").fill("nobody")
+    page.get_by_role("textbox", name="Password").fill("WrongPass1!")
+    page.route("**/login", lambda route: route.abort())
+
+    # In one step, because Playwright can't look at a page that is being left.
+    disabled = page.evaluate(
+        """() => {
+            const button = document.querySelector('form button[type="submit"]');
+            const shown = (persisted) => {
+                dispatchEvent(new PageTransitionEvent('pageshow', {persisted}));
+                return button.disabled;
+            };
+            button.click();
+            return [button.disabled, shown(false), shown(true)];
+        }"""
+    )
+
+    assert disabled == [True, True, False]
+
+
+@pytest.mark.integration
 def test_factory_reset_without_htmx_keeps_the_password_out_of_the_address(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:

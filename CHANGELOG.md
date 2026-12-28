@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- `starlette` bumped to 1.11.1, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024)
+- `starlette` bumped to 1.11.2, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024, #1062)
 - `python-multipart` bumped to 0.0.37, clearing CVE-2026-149228, where a crafted form post costs extra CPU time. (#1024)
 
 ---

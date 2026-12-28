@@ -38,7 +38,7 @@ has to be on PATH; without it they do nothing.
 # uv.lock and installs both runtime and the PEP 735 `dev` group by default).
 uv sync
 
-# Run locally (dev mode; auto-reload, API docs at /docs)
+# Run locally (dev mode; auto-reload, API docs at /api/docs)
 just dev
 ```
 
@@ -81,7 +81,7 @@ just e2e-down                   # tear the stack down
 ```
 
 Markers: `@pytest.mark.integration` (12 async engine-cycle cases in
-`tests/test_e2e/` + 78 Playwright cases in `tests/e2e_browser/`; browser
+`tests/test_e2e/` + the Playwright cases in `tests/e2e_browser/`; browser
 tree excluded from default collection via `norecursedirs`),
 `@pytest.mark.pinning` (characterisation tests, runs in default suite).
 Fixture graph, FK-seeding pattern, and route-test helpers live in the

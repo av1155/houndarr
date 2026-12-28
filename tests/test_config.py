@@ -91,6 +91,37 @@ def test_validate_proxy_mode_missing_trusted_proxies() -> None:
     assert any("HOUNDARR_TRUSTED_PROXIES" in e for e in errors)
 
 
+@pytest.mark.parametrize("trusted", ["nginx", "nginx, 10.0.0", "http://10.0.0.1", " , "])
+def test_validate_proxy_mode_unusable_trusted_proxies(trusted: str) -> None:
+    """Without one usable address every request would be refused (#1058)."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header="Remote-User",
+        trusted_proxies=trusted,
+    )
+    errors = settings.validate_auth_config()
+    assert len(errors) == 1
+    assert "HOUNDARR_TRUSTED_PROXIES" in errors[0]
+    assert "not its name" in errors[0]
+
+
+def test_warning_names_the_unusable_trusted_proxy(caplog: pytest.LogCaptureFixture) -> None:
+    """One wrong entry leaves the rest of the list working."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header="Remote-User",
+        trusted_proxies="10.0.0.1, nginx, 172.18.0.0/99",
+    )
+    assert settings.validate_auth_config() == []
+
+    assert [r.getMessage() for r in caplog.records] == [
+        f"HOUNDARR_TRUSTED_PROXIES: entry {n} is not an IP address or subnet; skipping it"
+        for n in (2, 3)
+    ]
+
+
 def test_validate_proxy_mode_missing_both() -> None:
     """Proxy mode without both header and trusted proxies returns two errors."""
     settings = AppSettings(
@@ -144,6 +175,46 @@ def test_validate_proxy_mode_reserved_header(header: str) -> None:
     errors = settings.validate_auth_config()
     assert len(errors) == 1
     assert "reserved" in errors[0].lower()
+
+
+@pytest.mark.parametrize(
+    "header", ["Remote User", "Remote-User:", "Remote\tUser", "Remote-User,X-User", "Rémote-User"]
+)
+def test_validate_proxy_mode_unusable_header(header: str) -> None:
+    """No request can carry such a name, so every sign-in would be refused (#1058)."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header=header,
+        trusted_proxies="10.0.0.1",
+    )
+    errors = settings.validate_auth_config()
+    assert len(errors) == 1
+    assert repr(header) in errors[0]
+    assert "not a valid header name" in errors[0]
+
+
+def test_validate_proxy_mode_unusual_header() -> None:
+    """Rare, but requests can carry it, so it has to keep working."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header="X_Auth.User~1",
+        trusted_proxies="10.0.0.1",
+    )
+    assert settings.validate_auth_config() == []
+
+
+def test_proxy_header_ignores_spaces_around_the_name() -> None:
+    """A space inside the quotes of a compose file is easy to miss (#1058)."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header=" Remote-User ",
+        trusted_proxies="10.0.0.1",
+    )
+    assert settings.validate_auth_config() == []
+    assert settings.auth_proxy_header == "Remote-User"
 
 
 def test_validate_proxy_mode_nonreserved_header() -> None:

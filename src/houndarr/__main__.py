@@ -283,6 +283,9 @@ def cli(
         # Every worker runs the lifespan, so a second one would search each
         # instance twice.  Naming the count stops uvicorn reading WEB_CONCURRENCY.
         workers=1,
+        # uvicorn would believe X-Forwarded-For from 127.0.0.1, whatever
+        # HOUNDARR_TRUSTED_PROXIES says, and hide the proxy's own address.
+        proxy_headers=False,
         reload=dev,
         reload_dirs=reload_dirs,
         log_config=uvicorn_log_config(log_level),

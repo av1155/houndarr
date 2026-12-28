@@ -20,7 +20,7 @@ Every code block below leaves out the prefix `. ~/houndarr-verify/<run>/bin/rv.s
 List the fatal messages `validate_auth_config` returns at the commit; exit-codes.sh covers the reserved URL bases and proxy auth with no header:
 
 ```bash
-grep -n -A36 'def validate_auth_config' src/houndarr/config.py | grep -n -E 'errors.append|f?"HOUNDARR_'
+grep -n -A46 'def validate_auth_config' src/houndarr/config.py | grep -n -E 'errors.append|f?"HOUNDARR_'
 ```
 
 Run one container per remaining message with the settings that trigger it. Proxy auth with a header but no trusted proxies is always one of them:

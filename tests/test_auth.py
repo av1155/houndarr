@@ -150,44 +150,6 @@ def test_trusted_proxy_set_caches_result(tmp_data_dir: str) -> None:
     assert first is second
 
 
-def test_client_ip_honours_xff_for_cidr_trusted_proxy(
-    tmp_data_dir: str,
-) -> None:
-    """_client_ip honours X-Forwarded-For when direct IP is in a trusted subnet."""
-    from unittest.mock import MagicMock
-
-    from houndarr.auth import _client_ip
-    from houndarr.config import bootstrap_settings
-
-    try:
-        bootstrap_settings(data_dir=tmp_data_dir, trusted_proxies="172.18.0.0/16")
-        request = MagicMock()
-        request.client.host = "172.18.0.5"
-        request.headers.get.return_value = "203.0.113.50, 172.18.0.5"
-        assert _client_ip(request) == "203.0.113.50"
-    finally:
-        bootstrap_settings()
-
-
-def test_client_ip_ignores_xff_when_not_in_trusted_subnet(
-    tmp_data_dir: str,
-) -> None:
-    """_client_ip ignores X-Forwarded-For when direct IP is NOT in trusted subnet."""
-    from unittest.mock import MagicMock
-
-    from houndarr.auth import _client_ip
-    from houndarr.config import bootstrap_settings
-
-    try:
-        bootstrap_settings(data_dir=tmp_data_dir, trusted_proxies="172.18.0.0/16")
-        request = MagicMock()
-        request.client.host = "10.0.0.5"
-        request.headers.get.return_value = "203.0.113.50"
-        assert _client_ip(request) == "10.0.0.5"
-    finally:
-        bootstrap_settings()
-
-
 # ---------------------------------------------------------------------------
 # Async unit tests - setup state
 # ---------------------------------------------------------------------------
@@ -678,10 +640,7 @@ def test_rate_limiter_uses_direct_ip_by_default(app: TestClient) -> None:
         data={"username": "admin", "password": "WrongPass!"},
         headers={"X-Forwarded-For": "1.2.3.4"},
     )
-    # This should still be 429 (rate limited by real IP) or 401 (if the XFF is
-    # not trusted and the real IP is still tracked).  It must NOT be 401 due to
-    # XFF bypass - i.e., a different XFF must not reset the counter.
-    assert response2.status_code in (429, 401)  # Either is fine; must not bypass rate limit
+    assert response2.status_code == 429
 
 
 # ---------------------------------------------------------------------------

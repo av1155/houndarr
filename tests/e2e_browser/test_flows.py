@@ -1668,6 +1668,21 @@ def test_admin_factory_reset_scrolls_in_a_low_window(
 
 
 @pytest.mark.integration
+def test_confirm_dialog_wraps_a_long_name(logged_in_page: Page, houndarr_url: str) -> None:
+    """The Delete prompt quotes the instance name, which can be one long word."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    expect(page.locator("#confirm-go")).to_be_focused()
+
+    page.locator("#confirm-body").evaluate("e => { e.textContent = 'n'.repeat(120); }")
+
+    cut_off = page.locator(".confirm-dialog__panel").evaluate("e => e.scrollWidth - e.clientWidth")
+    assert cut_off == 0
+
+
+@pytest.mark.integration
 def test_confirm_dialog_left_open_leaves_no_listener_behind(
     logged_in_page: Page, houndarr_url: str
 ) -> None:

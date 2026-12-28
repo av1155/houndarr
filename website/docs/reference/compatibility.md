@@ -17,7 +17,7 @@ table below lists the versions currently tested against.
 | Radarr | v3 | 7.1.2.11103 |
 | Sonarr | v3 | 4.0.20.3014 |
 | Lidarr | v1 | 3.1.6.5079 |
-| Readarr | v1 | 0.4.21.182 (Bookshelf) |
+| Readarr | v1 | 0.4.21.182 (Bookshelf), 0.9.1000 (Chaptarr) |
 | Whisparr v2 | v3 | 2.3.0.455 |
 | Whisparr v3 | v3 | 3.6.5.1886 |
 
@@ -40,7 +40,14 @@ Community forks that use the same v1 API are expected to work when
 configured as type **Readarr**:
 
 - [Bookshelf](https://github.com/pennydreadful/bookshelf)
+- [Chaptarr](https://github.com/Chaptarr/chaptarr), which calls itself
+  beta software
 - [Faustvii's Readarr](https://github.com/Faustvii/Readarr)
+
+Chaptarr keeps ebooks and audiobooks in one app, and one Houndarr
+instance searches both. To give each format its own schedule, add two
+instances with the URLs `http://chaptarr:8789/readarr/hc/ebook` and
+`http://chaptarr:8789/readarr/hc/audiobook`.
 
 [rreading-glasses](https://github.com/blampe/rreading-glasses) is a
 metadata server that these forks can use. Houndarr never connects to

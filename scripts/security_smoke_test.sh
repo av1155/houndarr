@@ -9,13 +9,24 @@
 #   PASSWORD             prompted interactively if not supplied
 #   USERNAME             admin (fixed; change below if different)
 #   HOUNDARR_CONTAINER   container name for docker exec checks; defaults to
-#                        houndarr-dev; set to "" to skip container checks
+#                        houndarr-dev; set to "" to skip container checks.
+#                        A name given here has to be running.
+#
+# With a container, the script adds a disabled instance named
+# security-smoke-test, so the API key checks have a key to look for, and
+# removes it at the end.  It also uses up the failed sign-ins the calling
+# address has for the next minute.
+#
+# Run it from an address outside HOUNDARR_TRUSTED_PROXIES.  The sign-in limit
+# check forges X-Forwarded-For, and Houndarr believes a trusted address.
 #
 # Exit code: 0 if no FAILs, 1 if any FAIL.
 
 set -euo pipefail
 
 HOST="${1:-http://localhost:8877}"
+[[ "$HOST" == *://* ]] || HOST="http://$HOST"
+HOST="${HOST%/}"
 PASSWORD="${2:-}"
 USERNAME="admin"
 CONTAINER="${HOUNDARR_CONTAINER-houndarr-dev}"
@@ -39,21 +50,91 @@ _fail() { echo -e "${RED}[FAIL]${RESET} $1"; FAIL=$((FAIL + 1)); }
 _warn() { echo -e "${YELLOW}[WARN]${RESET} $1"; WARN=$((WARN + 1)); }
 _section() { echo; echo "== $1 =="; }
 
-# Temporary files for curl output
-BODY=$(mktemp)
-trap 'rm -f "$BODY"' EXIT
+TMP=$(mktemp -d)
+BODY="$TMP/body"
+JAR="$TMP/cookies"
+: > "$BODY" # curl creates it only when the server answers
+INSTANCE_ID=""
+OWNER="" # of the data, as UID:GID
 
-# Perform a request; sets STATUS and writes body to $BODY.
-# Usage: _curl METHOD URL [extra curl args...]
-_curl() {
-    local method="$1"; shift
-    local url="$1"; shift
-    STATUS=$(curl -s -X "$method" -o "$BODY" -w "%{http_code}" \
-        -L \
-        --max-redirs 0 \
-        --cookie-jar /tmp/houndarr_smoke_cookies \
-        --cookie /tmp/houndarr_smoke_cookies \
-        "$@" "$url" || true)
+# Usage: _test_instance add API_KEY (prints the new id) | _test_instance remove ID
+#
+# Runs as OWNER: root can't read the key file in a container without
+# DAC_OVERRIDE.  set -m keeps Ctrl-C away from the docker client, which would
+# stop without printing the id while the container still adds the row; the trap
+# keeps this shell waiting for it.
+_test_instance() (
+    trap "" HUP INT QUIT TERM
+    set -m
+    docker exec -i -u "$OWNER" "$CONTAINER" python3 - "$@" <<'PY' &
+import asyncio, os, sys
+from houndarr.crypto import ensure_master_key
+from houndarr.database import close_all_pools, set_db_path
+from houndarr.services.instances import InstanceType, create_instance, delete_instance
+
+
+async def main(action, value):
+    set_db_path("/data/houndarr.db")
+    try:
+        if action == "remove":
+            await delete_instance(int(value))
+            return
+        # ensure_master_key would create a missing key file, and section 7
+        # would then find it.
+        os.stat("/data/houndarr.masterkey")
+        # 192.0.2.1 is a documentation address, so nothing answers there.
+        instance = await create_instance(
+            master_key=ensure_master_key("/data"),
+            name="security-smoke-test",
+            type=InstanceType.sonarr,
+            url="http://192.0.2.1:8989",
+            api_key=value,
+            enabled=False,
+        )
+        print(instance.core.id)
+    finally:
+        await close_all_pools()
+
+
+asyncio.run(main(*sys.argv[1:]))
+PY
+    set +m # or bash reports the finished job
+    wait $!
+)
+
+_remove_instance() {
+    if [ -n "$INSTANCE_ID" ] && ! _test_instance remove "$INSTANCE_ID"; then
+        _fail "Could not remove instance $INSTANCE_ID (security-smoke-test)"
+    fi
+    INSTANCE_ID=""
+}
+
+# An interrupted run still removes the session cookie and the instance, also
+# when a second signal arrives.  The last trap lets an add that is under way
+# finish, so its id is known.
+trap 'trap "" HUP INT PIPE QUIT TERM; rm -rf "$TMP"; _remove_instance' EXIT
+trap 'trap "" HUP INT PIPE QUIT TERM; exit 1' HUP INT PIPE QUIT TERM
+
+# Both print the status and leave the body in $BODY; redirects are not
+# followed.  When curl gets no answer, or only part of one, its exit code joins
+# the status, so no check passes on it.
+_signed_out() { curl -s -o "$BODY" -w "%{http_code}" "$@" || echo " (curl exit $?)"; }
+_signed_in() { _signed_out -c "$JAR" -b "$JAR" "$@"; }
+
+# Usage: _redirects_to_login LABEL [CURL_OPTION...]
+_redirects_to_login() {
+    SC=$(_signed_out -w "%{http_code} %{redirect_url}" "${@:2}")
+    if [[ "$SC" == "302 $HOST/login" ]]; then
+        _pass "$1 -> 302 to the login page"
+    else
+        _fail "$1 -> $SC (expected 302 $HOST/login)"
+    fi
+}
+
+# Usage: _login PASSWORD [CURL_OPTION...]
+_login() {
+    _signed_out --data-urlencode "username=${USERNAME}" --data-urlencode "password=$1" \
+        "${@:2}" "$HOST/login"
 }
 
 # -----------------------------------------------------------------------
@@ -66,35 +147,44 @@ if [ -z "$PASSWORD" ]; then
 fi
 
 # -----------------------------------------------------------------------
-# Acquire a session cookie
+# Sign in, and add an instance for the API key checks
 # -----------------------------------------------------------------------
 
-rm -f /tmp/houndarr_smoke_cookies
+_section "Setup"
 
-_section "Session setup"
+# Without an account the redirects end at /setup, also with a 200.
+SC=$(_login "$PASSWORD" -c "$JAR" -b "$JAR" -L --max-redirs 5 \
+    -w "%{http_code} %{url_effective}")
 
-# First hit setup to get a CSRF cookie (may redirect to login if already set up)
-curl -s -c /tmp/houndarr_smoke_cookies -b /tmp/houndarr_smoke_cookies \
-    -o /dev/null "$HOST/login" >/dev/null 2>&1 || true
-
-CSRF_TOKEN=$(grep "houndarr_csrf" /tmp/houndarr_smoke_cookies 2>/dev/null | awk '{print $NF}' || true)
-
-LOGIN_STATUS=$(curl -s -o /tmp/houndarr_smoke_login_body \
-    -w "%{http_code}" \
-    -L --max-redirs 5 \
-    -c /tmp/houndarr_smoke_cookies \
-    -b /tmp/houndarr_smoke_cookies \
-    -H "X-CSRF-Token: ${CSRF_TOKEN}" \
-    -d "username=${USERNAME}&password=${PASSWORD}" \
-    "$HOST/login" || true)
-
-if [[ "$LOGIN_STATUS" == "200" ]]; then
-    _pass "Login succeeded (200 after redirect)"
-    CSRF_TOKEN=$(grep "houndarr_csrf" /tmp/houndarr_smoke_cookies 2>/dev/null | awk '{print $NF}' || true)
+if [[ "$SC" == "200 $HOST/" ]]; then
+    _pass "Login -> $SC"
     AUTHENTICATED=1
 else
-    _fail "Login failed (HTTP $LOGIN_STATUS); authenticated checks will be skipped"
+    _fail "Login -> $SC (expected 200 $HOST/); authenticated checks will be skipped"
     AUTHENTICATED=0
+fi
+
+HAVE_CONTAINER=0
+if [ -z "$CONTAINER" ]; then
+    _warn "HOUNDARR_CONTAINER is empty; skipping container checks"
+elif grep -qx "$CONTAINER" < <(docker ps --format '{{.Names}}' 2>/dev/null); then
+    HAVE_CONTAINER=1
+elif [ -n "${HOUNDARR_CONTAINER:-}" ]; then
+    _fail "Container '$CONTAINER' is not running"
+else
+    _warn "Container '$CONTAINER' not running; skipping container checks"
+fi
+
+SMOKE_KEY="smoke$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+if [[ "$HAVE_CONTAINER" == "1" ]]; then
+    # A docker call that fails leaves the id empty, which is reported below.
+    OWNER=$(docker exec "$CONTAINER" stat -c '%u:%g' /data/houndarr.db || true)
+    INSTANCE_ID=$(_test_instance add "$SMOKE_KEY" || true)
+    if [ -n "$INSTANCE_ID" ]; then
+        _pass "Added instance $INSTANCE_ID (security-smoke-test) for the API key checks"
+    else
+        _fail "Could not add an instance for the API key checks"
+    fi
 fi
 
 # -----------------------------------------------------------------------
@@ -128,14 +218,7 @@ PROTECTED_ROUTES=(
 for route in "${PROTECTED_ROUTES[@]}"; do
     METHOD=$(echo "$route" | cut -d' ' -f1)
     PATH_PART=$(echo "$route" | cut -d' ' -f2)
-    # Use a fresh cookie jar (no session)
-    SC=$(curl -s -X "$METHOD" -o /dev/null -w "%{http_code}" \
-        --max-redirs 0 "$HOST$PATH_PART" || true)
-    if [[ "$SC" == "302" || "$SC" == "307" ]]; then
-        _pass "$METHOD $PATH_PART -> $SC (redirect to auth)"
-    else
-        _fail "$METHOD $PATH_PART -> $SC (expected 302/307)"
-    fi
+    _redirects_to_login "$METHOD $PATH_PART" -X "$METHOD" "$HOST$PATH_PART"
 done
 
 # -----------------------------------------------------------------------
@@ -145,7 +228,7 @@ done
 _section "2. Public endpoint content"
 
 # /api/health must return exactly {"status":"ok"}
-SC=$(curl -s -o "$BODY" -w "%{http_code}" "$HOST/api/health" || true)
+SC=$(_signed_out "$HOST/api/health")
 HEALTH_BODY=$(cat "$BODY")
 if [[ "$SC" == "200" && "$HEALTH_BODY" == '{"status":"ok"}' ]]; then
     _pass "/api/health returns exactly {\"status\":\"ok\"}"
@@ -153,22 +236,17 @@ else
     _fail "/api/health returned HTTP $SC body: $HEALTH_BODY"
 fi
 
-# Public HTML pages must not contain sensitive patterns
-for path in /login /setup; do
-    SC=$(curl -s -o "$BODY" -w "%{http_code}" "$HOST$path" || true)
-    BODY_CONTENT=$(cat "$BODY" | tr '[:upper:]' '[:lower:]')
-    FOUND=""
-    for pattern in api_key gaaaaa masterkey fernet; do
-        if grep -q "$pattern" <<< "$BODY_CONTENT"; then
-            FOUND="$FOUND $pattern"
-        fi
-    done
-    if [ -z "$FOUND" ]; then
-        _pass "GET $path: no sensitive patterns in response"
-    else
-        _fail "GET $path: sensitive patterns found:$FOUND"
-    fi
-done
+# The login page must not contain sensitive patterns
+SC=$(_signed_out "$HOST/login")
+FOUND=$(grep -oiE "api_key|gaaaaa|masterkey|fernet" "$BODY" | sort -u | tr '\n' ' ' || true)
+if [[ "$SC" == "200" && -z "$FOUND" ]]; then
+    _pass "GET /login: no sensitive patterns in response"
+else
+    _fail "GET /login -> $SC (expected 200), sensitive patterns: ${FOUND:-none}"
+fi
+
+# An account exists, so the setup page must be closed
+_redirects_to_login "GET /setup" "$HOST/setup"
 
 # -----------------------------------------------------------------------
 # 3. Path traversal
@@ -176,19 +254,24 @@ done
 
 _section "3. Path traversal"
 
+# --path-as-is: curl resolves /../ before sending without it.  Twelve levels
+# reach the root from any folder in the image.  The session gets the request
+# past the login redirect and to the route that has to refuse it.
+UP=$(printf '../%.0s' $(seq 12))
 TRAVERSAL_PATHS=(
-    "/../../../etc/passwd"
-    "/static/../../etc/passwd"
-    "/api/logs/../../../etc/passwd"
+    "/${UP}etc/passwd"
+    "/static/${UP}etc/passwd"
+    "/static/${UP//..\//%2e%2e/}etc/passwd"
+    "/static/${UP//\//%2f}etc/passwd"
+    "/api/logs/${UP}etc/passwd"
 )
 
 for tpath in "${TRAVERSAL_PATHS[@]}"; do
-    SC=$(curl -s -o /dev/null -w "%{http_code}" --max-redirs 0 \
-        "$HOST$tpath" || true)
-    if [[ "$SC" != "200" ]]; then
-        _pass "GET $tpath -> $SC (not 200)"
+    SC=$(_signed_in --path-as-is "$HOST$tpath")
+    if [[ "$SC" == "400" || "$SC" == "404" ]] && ! grep -q "root:" "$BODY"; then
+        _pass "GET $tpath -> $SC"
     else
-        _fail "GET $tpath -> 200; path traversal may have succeeded"
+        _fail "GET $tpath -> $SC (expected 400 or 404, without the file)"
     fi
 done
 
@@ -198,71 +281,61 @@ done
 
 _section "4. X-Forwarded-For spoofing"
 
-SC=$(curl -s -o /dev/null -w "%{http_code}" \
-    --max-redirs 0 \
-    -H "X-Forwarded-For: 127.0.0.1" \
-    "$HOST/" || true)
-if [[ "$SC" == "302" || "$SC" == "307" ]]; then
-    _pass "GET / with X-Forwarded-For: 127.0.0.1 -> $SC (auth still required)"
-else
-    _fail "GET / with X-Forwarded-For: 127.0.0.1 -> $SC (expected redirect)"
-fi
+_redirects_to_login "GET / with X-Forwarded-For: 127.0.0.1" -H "X-Forwarded-For: 127.0.0.1" "$HOST/"
 
 # -----------------------------------------------------------------------
-# 5. Rate limiting runs last among the HTTP-layer sections so it does not
-# poison the per-IP login bucket that the factory-reset checks in 6b rely
-# on (admin.py gates factory-reset through the same check_login_rate_limit
-# counter, so tripping the bucket here before running 6b makes wrong-
-# password -> 422 flake into wrong-password -> 429).
+# 5. Authenticated checks (requires successful login above)
 # -----------------------------------------------------------------------
 
-# -----------------------------------------------------------------------
-# 6. Authenticated checks (requires successful login above)
-# -----------------------------------------------------------------------
-
-_section "6. Authenticated API key exposure checks"
+_section "5. Authenticated API key exposure checks"
 
 if [[ "$AUTHENTICATED" == "1" ]]; then
-    # /api/status must not include api_key
-    SC=$(curl -s -o "$BODY" -w "%{http_code}" \
-        -c /tmp/houndarr_smoke_cookies \
-        -b /tmp/houndarr_smoke_cookies \
-        "$HOST/api/status" || true)
-    if grep -q '"api_key"' "$BODY"; then
-        _fail "/api/status response contains api_key field"
+    KEY_PAGES=(/ /api/status /settings)
+    if [ -n "$INSTANCE_ID" ]; then
+        KEY_PAGES+=("/settings/instances/$INSTANCE_ID/edit")
     else
-        _pass "/api/status: no api_key field in response (HTTP $SC)"
+        _warn "No test instance; the pages are only checked for the instances they already have"
     fi
 
-    # /settings HTML must not contain gAAAAA (Fernet prefix)
-    SC=$(curl -s -o "$BODY" -w "%{http_code}" \
-        -c /tmp/houndarr_smoke_cookies \
-        -b /tmp/houndarr_smoke_cookies \
-        "$HOST/settings" || true)
-    if grep -q "gAAAAA" "$BODY"; then
-        _fail "/settings HTML contains Fernet-encrypted key value (gAAAAA prefix)"
-    else
-        _pass "/settings: no Fernet token in HTML (HTTP $SC)"
-    fi
+    for path in "${KEY_PAGES[@]}"; do
+        SC=$(_signed_in "$HOST$path")
+        if [[ "$SC" != "200" ]]; then
+            _fail "GET $path -> $SC (expected 200)"
+        elif [ -n "$INSTANCE_ID" ] && ! grep -q "security-smoke-test" "$BODY"; then
+            _fail "GET $path does not show the test instance, so its key was not checked"
+        elif grep -qF "$SMOKE_KEY" "$BODY"; then
+            _fail "GET $path contains an API key in plain text"
+        elif grep -q "gAAAAA" "$BODY"; then
+            _fail "GET $path contains an encrypted API key (gAAAAA prefix)"
+        elif [[ "$path" == "/api/status" ]] && grep -q '"api_key"' "$BODY"; then
+            _fail "GET $path contains an api_key field"
+        else
+            _pass "GET $path: no API key in response"
+        fi
+    done
 else
     _warn "Authenticated checks skipped (login failed)"
 fi
 
 # -----------------------------------------------------------------------
-# 6b. Admin endpoints: CSRF + behavior gates
+# 6. Admin endpoints: CSRF, retired route, failed sign-in limit
 # -----------------------------------------------------------------------
 
-_section "6b. Admin endpoints CSRF"
+_section "6. Admin endpoints and the failed sign-in limit"
+
+# Usage: _factory_reset PHRASE [CURL_OPTION...]
+# Always sends a wrong password: with the right one, a broken check would wipe
+# the data.
+_factory_reset() {
+    _signed_in -H "X-CSRF-Token: $(awk '$6 == "houndarr_csrf" { print $7 }' "$JAR")" \
+        -d "confirm_phrase=$1&current_password=definitely-not-the-password" \
+        "${@:2}" "$HOST/settings/admin/factory-reset"
+}
 
 if [[ "$AUTHENTICATED" == "1" ]]; then
     for admin_path in /settings/admin/reset-instances /settings/admin/clear-logs /settings/admin/factory-reset; do
         # Authenticated POST without X-CSRF-Token must return 403.
-        SC=$(curl -s -o /dev/null -w "%{http_code}" \
-            -X POST \
-            --max-redirs 0 \
-            -c /tmp/houndarr_smoke_cookies \
-            -b /tmp/houndarr_smoke_cookies \
-            "$HOST$admin_path" || true)
+        SC=$(_signed_in -X POST "$HOST$admin_path")
         if [[ "$SC" == "403" ]]; then
             _pass "POST $admin_path without CSRF -> 403"
         else
@@ -270,124 +343,54 @@ if [[ "$AUTHENTICATED" == "1" ]]; then
         fi
     done
 
-    # factory-reset with valid session + CSRF but wrong password must reject.
-    # Section 5 just maxed the IP-scoped rate-limit bucket with 7 failed
-    # logins; factory-reset shares that same bucket (security fix #496),
-    # so the first attempt here returns 429 instead of the 422 a fresh-IP
-    # call would get.  Both responses prove the endpoint refused the
-    # destructive action; either is acceptable as a security-gate signal.
-    SC=$(curl -s -o "$BODY" -w "%{http_code}" \
-        -X POST \
-        --max-redirs 0 \
-        -c /tmp/houndarr_smoke_cookies \
-        -b /tmp/houndarr_smoke_cookies \
-        -H "X-CSRF-Token: ${CSRF_TOKEN}" \
-        -d "confirm_phrase=RESET&current_password=definitely-not-the-password" \
-        "$HOST/settings/admin/factory-reset" || true)
-    if [[ "$SC" == "422" || "$SC" == "429" ]]; then
-        _pass "POST /settings/admin/factory-reset with wrong password -> $SC (rejected)"
+    # Without a phrase this one can't reset anything, whatever the token check does.
+    SC=$(_signed_in -X POST -H "X-CSRF-Token: wrong" "$HOST/settings/admin/factory-reset")
+    if [[ "$SC" == "403" ]]; then
+        _pass "POST /settings/admin/factory-reset with a wrong CSRF token -> 403"
     else
-        _fail "POST /settings/admin/factory-reset with wrong password -> $SC (expected 422 or 429)"
+        _fail "POST /settings/admin/factory-reset with a wrong CSRF token -> $SC (expected 403)"
     fi
 
-    # factory-reset with wrong phrase + right password must still reject.
-    SC=$(curl -s -o "$BODY" -w "%{http_code}" \
-        -X POST \
-        --max-redirs 0 \
-        -c /tmp/houndarr_smoke_cookies \
-        -b /tmp/houndarr_smoke_cookies \
-        -H "X-CSRF-Token: ${CSRF_TOKEN}" \
-        -d "confirm_phrase=nope&current_password=${PASSWORD}" \
-        "$HOST/settings/admin/factory-reset" || true)
-    if [[ "$SC" == "422" || "$SC" == "429" ]]; then
-        _pass "POST /settings/admin/factory-reset with wrong phrase -> $SC (rejected)"
+    # The message shows that the phrase was refused, not the password.
+    SC=$(_factory_reset nope)
+    if [[ "$SC" == "422" ]] && grep -q "Type RESET" "$BODY"; then
+        _pass "Factory reset with the wrong phrase -> 422"
     else
-        _fail "POST /settings/admin/factory-reset with wrong phrase -> $SC (expected 422 or 429)"
+        _fail "Factory reset with the wrong phrase -> $SC (expected 422 and the phrase message)"
     fi
 
     # /settings/changelog/full was retired in favour of the GitHub link
     # on the Admin > Updates card; confirm the route stays removed so a
-    # future accidental re-add is caught. Authenticated routes redirect
-    # unknown paths through AuthMiddleware, so any of 302/303/404 is a
-    # valid "not a live page" signal; the test fails only if the body
-    # ever renders a recognisable Changelog heading again.
-    SC=$(curl -s -o "$BODY" -w "%{http_code}" \
-        --max-redirs 0 \
-        -c /tmp/houndarr_smoke_cookies \
-        -b /tmp/houndarr_smoke_cookies \
-        "$HOST/settings/changelog/full" || true)
-    if [[ "$SC" == "404" || "$SC" == "302" || "$SC" == "303" ]] && ! grep -qi "<h1[^>]*>.*changelog" "$BODY"; then
-        _pass "GET /settings/changelog/full -> $SC (retired route stays retired)"
+    # future accidental re-add is caught.
+    SC=$(_signed_in "$HOST/settings/changelog/full")
+    if [[ "$SC" == "404" ]]; then
+        _pass "GET /settings/changelog/full -> 404 (retired route stays retired)"
     else
-        _fail "GET /settings/changelog/full -> $SC; retired route should not render a Changelog page"
+        _fail "GET /settings/changelog/full -> $SC (expected 404)"
     fi
 
-    # Rate limit regression guard: six wrong-password factory-reset
-    # attempts must trip the shared /login IP bucket so a session-
-    # compromised attacker cannot brute-force the admin password
-    # through the destructive endpoint. The first five return 422;
-    # the sixth must return 429.
-    #
-    # Uses a dedicated cookie jar so login-attempt noise from earlier
-    # sections (Section 5's rate-limit probe) doesn't mix with the
-    # counter this section is trying to assert on.
-    rm -f /tmp/houndarr_smoke_rl2_cookies
-    curl -s -c /tmp/houndarr_smoke_rl2_cookies \
-        -b /tmp/houndarr_smoke_rl2_cookies \
-        -o /dev/null \
-        -d "username=${USERNAME}&password=${PASSWORD}" \
-        "$HOST/login" >/dev/null 2>&1 || true
-    RL2_CSRF=$(grep "houndarr_csrf" /tmp/houndarr_smoke_rl2_cookies 2>/dev/null | awk '{print $NF}' || true)
-
-    LAST_FR_SC="000"
-    for i in $(seq 1 6); do
-        LAST_FR_SC=$(curl -s -o /dev/null -w "%{http_code}" \
-            -X POST \
-            --max-redirs 0 \
-            -c /tmp/houndarr_smoke_rl2_cookies \
-            -b /tmp/houndarr_smoke_rl2_cookies \
-            -H "X-CSRF-Token: ${RL2_CSRF}" \
-            -d "confirm_phrase=RESET&current_password=definitely-not-the-password" \
-            "$HOST/settings/admin/factory-reset" || true)
+    # Factory reset and login share one limit of five failures a minute per
+    # address, and the login above cleared it.  Three failures on one and two
+    # on the other reach it only if both routes count.  Then both must refuse,
+    # login even with the right password.  Every try claims another client, so
+    # a forged address must not buy new tries.
+    CODES=""
+    for N in {1..7}; do
+        FORGED="X-Forwarded-For: 192.0.2.$N"
+        case "$N" in
+            4 | 5) SC=$(_login wrong_password_smoke_test -H "$FORGED") ;;
+            6) SC=$(_login "$PASSWORD" -H "$FORGED") ;;
+            *) SC=$(_factory_reset RESET -H "$FORGED") ;;
+        esac
+        CODES="$CODES $SC"
     done
-
-    if [[ "$LAST_FR_SC" == "429" ]]; then
-        _pass "6 rapid wrong-password factory-reset attempts -> 429"
+    if [[ "$CODES" == " 422 422 422 401 401 429 429" ]]; then
+        _pass "Failed factory resets and logins share one limit:$CODES"
     else
-        _fail "6 rapid wrong-password factory-reset attempts -> $LAST_FR_SC (expected 429)"
+        _fail "Failed factory resets and logins ->$CODES (expected 422 422 422 401 401 429 429)"
     fi
 else
-    _warn "Admin endpoint CSRF checks skipped (login failed)"
-fi
-
-# -----------------------------------------------------------------------
-# 5. Rate limiting (runs last among HTTP tests: trips the per-IP login
-# bucket, so it must not precede the factory-reset checks in 6b).
-# -----------------------------------------------------------------------
-
-_section "5. Rate limiting"
-
-# Acquire a CSRF token for login attempts (fresh jar)
-rm -f /tmp/houndarr_smoke_rl_cookies
-curl -s -c /tmp/houndarr_smoke_rl_cookies -b /tmp/houndarr_smoke_rl_cookies \
-    -o /dev/null "$HOST/login" >/dev/null 2>&1 || true
-RL_CSRF=$(grep "houndarr_csrf" /tmp/houndarr_smoke_rl_cookies 2>/dev/null | awk '{print $NF}' || true)
-
-LAST_SC="000"
-for i in $(seq 1 7); do
-    LAST_SC=$(curl -s -X POST -o /dev/null -w "%{http_code}" \
-        --max-redirs 0 \
-        -c /tmp/houndarr_smoke_rl_cookies \
-        -b /tmp/houndarr_smoke_rl_cookies \
-        -H "X-CSRF-Token: ${RL_CSRF}" \
-        -d "username=${USERNAME}&password=wrong_password_smoke_test" \
-        "$HOST/login" || true)
-done
-
-if [[ "$LAST_SC" == "429" ]]; then
-    _pass "7 rapid failed logins -> 429 (rate limit triggered)"
-else
-    _fail "7 rapid failed logins -> $LAST_SC (expected 429)"
+    _warn "Admin endpoint and sign-in limit checks skipped (login failed)"
 fi
 
 # -----------------------------------------------------------------------
@@ -396,13 +399,9 @@ fi
 
 _section "7. Container security"
 
-if [ -z "$CONTAINER" ]; then
-    _warn "CONTAINER is empty; skipping docker exec checks"
-elif ! command -v docker &>/dev/null; then
-    _warn "docker not found; skipping container checks"
-elif ! grep -qx "$CONTAINER" < <(docker ps --format '{{.Names}}' 2>/dev/null); then
-    _warn "Container '$CONTAINER' not running; skipping container checks"
-else
+# A docker call that fails leaves its value empty, which every check below
+# reports as a failure.
+if [[ "$HAVE_CONTAINER" == "1" ]]; then
     # masterkey file permissions must be 600
     KEY_PERMS=$(docker exec "$CONTAINER" stat -c '%a' /data/houndarr.masterkey 2>/dev/null || true)
     if [[ "$KEY_PERMS" == "600" ]]; then
@@ -411,30 +410,27 @@ else
         _fail "masterkey permissions: $KEY_PERMS (expected 600)"
     fi
 
-    # All encrypted_api_key values must start with gAAAAA (Fernet prefix)
-    BAD_KEYS=$(docker exec "$CONTAINER" python3 -c "
-import sqlite3, sys
-try:
-    conn = sqlite3.connect('/data/houndarr.db')
-    rows = conn.execute(
-        \"SELECT name FROM instances WHERE encrypted_api_key NOT LIKE 'gAAAAA%'\"
-    ).fetchall()
-    conn.close()
-    print(','.join(r[0] for r in rows))
-except Exception as e:
-    print('ERROR:' + str(e), file=sys.stderr)
-" 2>/dev/null || true)
-    if [ -z "$BAD_KEYS" ]; then
-        _pass "All encrypted_api_key values have Fernet gAAAAA prefix"
+    # Prints how many instances there are, then the ones whose key is not a Fernet token
+    KEYS=$(docker exec "$CONTAINER" python3 -c '
+import sqlite3
+conn = sqlite3.connect("/data/houndarr.db")
+rows = conn.execute("SELECT name, encrypted_api_key FROM instances").fetchall()
+conn.close()
+print(len(rows), *[name for name, key in rows if not key.startswith("gAAAAA")])
+' 2>/dev/null || true)
+    if [[ "$KEYS" =~ ^[1-9][0-9]*$ ]]; then
+        _pass "Stored API keys are encrypted (instances: $KEYS)"
     else
-        _fail "Instances with non-Fernet api key storage: $BAD_KEYS"
+        _fail "Stored API keys: expected a count of instances and no names, got '$KEYS'"
     fi
 
     # Application process UID: check PID 1 inside the container, not the exec'd shell
     # (docker exec starts a new root process; /proc/1/status shows the real app UID)
     CONTAINER_UID=$(docker exec "$CONTAINER" \
         awk '/^Uid:/{print $2}' /proc/1/status 2>/dev/null || true)
-    if [[ "$CONTAINER_UID" == "0" ]]; then
+    if [ -z "$CONTAINER_UID" ]; then
+        _fail "Could not read the user of the application process (PID 1)"
+    elif [[ "$CONTAINER_UID" == "0" ]]; then
         _warn "Application process (PID 1) is running as root (uid=0); consider setting PUID to a non-root value"
     else
         _pass "Application process is not running as root (uid=$CONTAINER_UID)"
@@ -443,10 +439,10 @@ except Exception as e:
     # No added capabilities
     CAPS=$(docker inspect "$CONTAINER" \
         --format '{{.HostConfig.CapAdd}}' 2>/dev/null || true)
-    if [[ "$CAPS" == "[]" || -z "$CAPS" ]]; then
+    if [[ "$CAPS" == "[]" ]]; then
         _pass "No added capabilities"
     else
-        _fail "Container has added capabilities: $CAPS"
+        _fail "Added capabilities: '$CAPS' (expected [])"
     fi
 
     # Not privileged
@@ -455,13 +451,17 @@ except Exception as e:
     if [[ "$PRIVILEGED" == "false" ]]; then
         _pass "Container is not privileged"
     else
-        _fail "Container is running in privileged mode"
+        _fail "Privileged: '$PRIVILEGED' (expected false)"
     fi
+else
+    _warn "Container checks skipped"
 fi
 
 # -----------------------------------------------------------------------
 # Summary
 # -----------------------------------------------------------------------
+
+_remove_instance
 
 echo
 echo "================================================="

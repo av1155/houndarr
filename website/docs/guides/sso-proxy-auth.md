@@ -59,6 +59,11 @@ authenticated the user. Any client that reaches port 8877 directly
 (bypassing the proxy) can forge the auth header. Do not expose
 port 8877 to the internet without the proxy in front.
 
+So can every address in `HOUNDARR_TRUSTED_PROXIES`. The examples below
+trust the whole Docker network; when other containers share it, list
+the proxy's own IP instead. See
+[Trusted proxies](/docs/guides/reverse-proxy#trusted-proxies).
+
 :::
 
 ## Provider configuration

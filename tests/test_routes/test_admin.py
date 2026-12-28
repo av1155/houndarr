@@ -491,6 +491,56 @@ def test_factory_reset_proxy_username_case_insensitive(
     assert resp.headers.get("HX-Redirect") == "/"
 
 
+@pytest.mark.parametrize("name", ["Alice", "andré", "niccolà", "用户"])
+def test_factory_reset_proxy_username_in_any_script(
+    proxy_app: TestClient, _stub_factory_reset: AsyncMock, name: str
+) -> None:
+    """The page shows the name as it is, and typing it confirms the reset (#1057)."""
+    sent = {_AUTH_HEADER.encode(): name.encode()}
+    proxy_app.headers.update({"X-CSRF-Token": _proxy_csrf(proxy_app)})
+    assert name in proxy_app.get("/settings", headers=sent).text
+
+    form = {"confirm_phrase": "RESET", "confirm_username": name + "é"}
+    resp = proxy_app.post("/settings/admin/factory-reset", data=form, headers=sent)
+    assert resp.status_code == 422
+    assert f"does not match &#39;{name}&#39;" in resp.text
+    _stub_factory_reset.assert_not_called()
+
+    form["confirm_username"] = name.upper()
+    resp = proxy_app.post("/settings/admin/factory-reset", data=form, headers=sent)
+    assert resp.status_code == 200
+    _stub_factory_reset.assert_awaited_once()
+
+
+def test_factory_reset_proxy_username_cannot_write_into_the_log(
+    proxy_app: TestClient, _stub_factory_reset: AsyncMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Byte 0x9b starts a terminal code, like ESC and a bracket."""
+    resp = proxy_app.post(
+        "/settings/admin/factory-reset",
+        data={"confirm_phrase": "RESET", "confirm_username": "al\x9bice"},
+        headers={_AUTH_HEADER: b"al\x9bice", "X-CSRF-Token": _proxy_csrf(proxy_app)},
+    )
+    assert resp.status_code == 200
+
+    [line] = [m for m in caplog.messages if m.startswith("Factory reset triggered")]
+    assert line.isprintable()
+
+
+def test_factory_reset_proxy_refuses_an_accent_typed_by_mistake(
+    proxy_app: TestClient, _stub_factory_reset: AsyncMock
+) -> None:
+    csrf = _proxy_csrf(proxy_app)
+    resp = proxy_app.post(
+        "/settings/admin/factory-reset",
+        data={"confirm_phrase": "RESET", "confirm_username": "álice"},
+        headers={_AUTH_HEADER: _AUTH_USER, "X-CSRF-Token": csrf},
+    )
+    assert resp.status_code == 422
+    assert b"does not match" in resp.content
+    _stub_factory_reset.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # Settings page rendering in proxy mode: Security sub-section hides the
 # password form and echoes the proxy identity instead.

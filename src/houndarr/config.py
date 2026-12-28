@@ -52,6 +52,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 logger = logging.getLogger(__name__)
 
+# The characters HTTP allows in a header name (RFC 9110, section 5.6.2).
+_HEADER_NAME_RE = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
 # Header names that must never be used as a proxy auth header because they
 # carry protocol-level or framework-level semantics that would conflict.
 _RESERVED_HEADERS: frozenset[str] = frozenset(
@@ -74,6 +77,30 @@ _RESERVED_HEADERS: frozenset[str] = frozenset(
 )
 
 
+def parse_address(text: str) -> IPv4Address | IPv6Address:
+    """Return the IP address in *text*, or raise :class:`ValueError`.
+
+    A proxy that listens on IPv6 and IPv4 at once writes ``::ffff:10.0.0.9``
+    for an IPv4 address, which is returned as that IPv4 address.  The zone
+    after the ``%`` of an IPv6 address is dropped: the web server leaves it
+    out, and in a header it can be made up.
+    """
+    address = ipaddress.ip_address(text)
+    if isinstance(address, IPv6Address):
+        return address.ipv4_mapped or IPv6Address(int(address))
+    return address
+
+
+def _parse_network(text: str) -> IPv4Network | IPv6Network:
+    """Return the subnet in *text*, in IPv4 form when it is written as IPv6."""
+    network = ipaddress.ip_network(text, strict=False)
+    if isinstance(network, IPv6Network) and network.prefixlen >= 96:
+        mapped = network.network_address.ipv4_mapped
+        if mapped is not None:
+            return IPv4Network((mapped, network.prefixlen - 96))
+    return network
+
+
 class TrustedProxies:
     """Parsed trusted proxy IPs and CIDR subnets with membership testing."""
 
@@ -94,7 +121,7 @@ class TrustedProxies:
         if not isinstance(ip_str, str):
             return False
         try:
-            addr = ipaddress.ip_address(ip_str)
+            addr = parse_address(ip_str)
         except ValueError:
             return False
         if addr in self._addresses:
@@ -108,22 +135,21 @@ def _parse_trusted_proxies(raw: str) -> TrustedProxies:
         return TrustedProxies(frozenset(), ())
     addresses: set[IPv4Address | IPv6Address] = set()
     networks: list[IPv4Network | IPv6Network] = []
-    for entry in raw.split(","):
+    for position, entry in enumerate(raw.split(","), start=1):
         entry = entry.strip()
         if not entry:
             continue
-        if "/" in entry:
-            try:
-                networks.append(ipaddress.ip_network(entry, strict=False))
-            except ValueError:
-                logger.warning(
-                    "HOUNDARR_TRUSTED_PROXIES contains an invalid subnet entry; skipping it"
-                )
-        else:
-            try:
-                addresses.add(ipaddress.ip_address(entry))
-            except ValueError:
-                logger.warning("HOUNDARR_TRUSTED_PROXIES contains an invalid IP entry; skipping it")
+        try:
+            if "/" in entry:
+                networks.append(_parse_network(entry))
+            else:
+                addresses.add(parse_address(entry))
+        except ValueError:
+            # The position, because code scanning takes the entry itself for a secret.
+            logger.warning(
+                "HOUNDARR_TRUSTED_PROXIES: entry %d is not an IP address or subnet; skipping it",
+                position,
+            )
     return TrustedProxies(frozenset(addresses), tuple(networks))
 
 
@@ -519,6 +545,7 @@ class AppSettings:
         base = Path(self.data_dir)
         self.db_path = base / "houndarr.db"
         self.master_key_path = base / "houndarr.masterkey"
+        self.auth_proxy_header = self.auth_proxy_header.strip()
 
     def trusted_proxy_set(self) -> TrustedProxies:
         """Return parsed trusted proxy IPs and subnets (empty = none trusted)."""
@@ -547,21 +574,29 @@ class AppSettings:
             )
             return errors
         if self.auth_mode == "proxy":
-            if not self.auth_proxy_header.strip():
+            if not self.auth_proxy_header:
                 errors.append(
                     "HOUNDARR_AUTH_PROXY_HEADER is required when HOUNDARR_AUTH_MODE=proxy"
                 )
-            else:
-                header_lower = self.auth_proxy_header.strip().lower()
-                if header_lower in _RESERVED_HEADERS:
-                    errors.append(
-                        f"HOUNDARR_AUTH_PROXY_HEADER '{self.auth_proxy_header}' "
-                        f"conflicts with a reserved HTTP header"
-                    )
+            elif not _HEADER_NAME_RE.fullmatch(self.auth_proxy_header):
+                errors.append(
+                    f"HOUNDARR_AUTH_PROXY_HEADER {self.auth_proxy_header!r} is not a valid "
+                    "header name; use one such as Remote-User, without spaces or a colon"
+                )
+            elif self.auth_proxy_header.lower() in _RESERVED_HEADERS:
+                errors.append(
+                    f"HOUNDARR_AUTH_PROXY_HEADER '{self.auth_proxy_header}' "
+                    f"conflicts with a reserved HTTP header"
+                )
             if not self.trusted_proxies.strip():
                 errors.append(
                     "HOUNDARR_TRUSTED_PROXIES is required when HOUNDARR_AUTH_MODE=proxy "
                     "(without trusted proxies, any client can forge the auth header)"
+                )
+            elif not self.trusted_proxy_set():
+                errors.append(
+                    "HOUNDARR_TRUSTED_PROXIES has no entry that can be used; list the proxy's IP "
+                    "address or subnet, such as 172.18.0.5 or 172.18.0.0/16, not its name"
                 )
         return errors
 

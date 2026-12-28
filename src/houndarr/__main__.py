@@ -286,6 +286,9 @@ def cli(
         # Without a limit one open request holds the stop until docker kills the
         # container after 10 s.  The rest of the shutdown can take 5 s of those.
         timeout_graceful_shutdown=3,
+        # uvicorn would believe X-Forwarded-For from 127.0.0.1, whatever
+        # HOUNDARR_TRUSTED_PROXIES says, and hide the proxy's own address.
+        proxy_headers=False,
         reload=dev,
         reload_dirs=reload_dirs,
         log_config=uvicorn_log_config(log_level),

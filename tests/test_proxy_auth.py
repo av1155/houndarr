@@ -19,6 +19,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 import houndarr.auth as _auth_mod
@@ -145,6 +146,28 @@ def test_validate_proxy_auth_trusted_empty_header(proxy_settings: AppSettings) -
     request.client.host = _TRUSTED_IP
     request.headers = {_AUTH_HEADER: "   "}
     assert _validate_proxy_auth(request) is None
+
+
+@pytest.mark.parametrize(
+    ("sent", "name"),
+    [
+        pytest.param("andré".encode(), "andré", id="accent"),
+        # The last byte of these is a space or a line end in Latin-1.
+        pytest.param("niccolà".encode(), "niccolà", id="ends in 0xA0"),
+        pytest.param("алех".encode(), "алех", id="ends in 0x85"),
+        pytest.param("用户".encode(), "用户", id="Chinese"),
+        pytest.param("andré".encode("latin-1"), "andré", id="proxy that sends Latin-1"),
+        pytest.param(b" alice ", "alice", id="spaces around it"),
+        pytest.param("\u00a0".encode(), None, id="nothing but a space"),
+    ],
+)
+def test_proxy_user_name_in_any_script(
+    proxy_settings: AppSettings, sent: bytes, name: str | None
+) -> None:
+    """Proxies send UTF-8, which Starlette hands over as Latin-1 (#1057)."""
+    headers = [(_AUTH_HEADER.lower().encode(), sent)]
+    request = Request({"type": "http", "client": (_TRUSTED_IP, 0), "headers": headers})
+    assert _validate_proxy_auth(request) == name
 
 
 def test_validate_proxy_auth_no_client(proxy_settings: AppSettings) -> None:

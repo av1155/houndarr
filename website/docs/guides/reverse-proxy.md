@@ -21,7 +21,7 @@ When running behind a reverse proxy with HTTPS:
 1. Set `HOUNDARR_SECURE_COOKIES=true` so session cookies require
    HTTPS.
 2. Set `HOUNDARR_TRUSTED_PROXIES` to your proxy's IP or subnet
-   (e.g. `172.18.0.1` or `172.18.0.0/16`) so the login rate limiter
+   (e.g. `172.18.0.5` or `172.18.0.0/16`) so the login rate limiter
    sees real client IPs via `X-Forwarded-For`.
 3. Proxy all traffic to `http://houndarr:8877`.
 
@@ -149,10 +149,26 @@ see [Credential Handling](/docs/security/credential-handling#cookies).
 ## Trusted proxies
 
 The `HOUNDARR_TRUSTED_PROXIES` variable accepts a comma-separated
-list of IP addresses or CIDR subnets (for example `172.18.0.1` or
-`172.18.0.0/16`). When set, Houndarr honors the `X-Forwarded-For`
-header from matching IPs to determine the real client IP for rate
-limiting.
+list of IP addresses or CIDR subnets (for example `172.18.0.5` or
+`172.18.0.0/16`), not host names. For a request from one of them, Houndarr takes the
+visitor's address from the `X-Forwarded-For` header: the last entry
+that isn't a trusted proxy itself. The limit on failed sign-ins
+counts that address.
+
+List every proxy on the way, including a CDN in front of your own
+proxy. Otherwise the CDN's address counts for everyone behind it.
+A proxy on the same machine that connects to `localhost` or
+`127.0.0.1`, without Docker in between, comes from `127.0.0.1`.
+
+Leave everyone else out. A visitor whose own address is in the list
+can claim any other address, so a proxy's IP is safer than a whole
+subnet that others share. With some Docker setups the proxy sees every
+visitor as the network's gateway, such as `172.18.0.1`, which is
+inside the subnet; list the proxy's own IP there.
+
+With [proxy sign-in](/docs/guides/sso-proxy-auth), list only the proxy
+that connects to Houndarr. Every address in the list can sign in under
+any name.
 
 When no trusted proxies are configured (the default), the
 `X-Forwarded-For` header is ignored entirely, preventing IP

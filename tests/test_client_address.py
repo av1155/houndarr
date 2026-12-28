@@ -41,7 +41,7 @@ def _seen_from(direct: str, *forwarded: str) -> str:
 def trusted(tmp_data_dir: str) -> Generator[None]:
     bootstrap_settings(
         data_dir=tmp_data_dir,
-        trusted_proxies="172.18.0.0/16,10.0.0.9,::ffff:10.0.0.8,::ffff:10.7.0.0/112",
+        trusted_proxies="172.18.0.0/16,10.0.0.9,::ffff:10.0.0.8,::ffff:10.7.0.0/112,fe80::9",
     )
     yield
     bootstrap_settings()
@@ -66,6 +66,7 @@ def trusted(tmp_data_dir: str) -> Generator[None]:
         pytest.param([f"{_VISITOR}:51234"], _VISITOR, id="with a port"),
         pytest.param(["[2001:db8::7]:51234"], "2001:db8::7", id="IPv6 with a port"),
         pytest.param(["2001:DB8:0::7"], "2001:db8::7", id="IPv6 written differently"),
+        pytest.param(["fe80::7%\x85forged\x9b31m"], "fe80::7", id="IPv6 with text after the zone"),
         pytest.param([f"{_VISITOR}, unknown"], _PROXY, id="no address at the end"),
         pytest.param(
             [f"{_VISITOR}, unknown, 10.0.0.9"], "10.0.0.9", id="no address before a proxy"
@@ -79,6 +80,11 @@ def test_trusted_proxy_names_the_visitor(
 ) -> None:
     """From the end, the first address that is no trusted proxy is the visitor."""
     assert _seen_from(_PROXY, *forwarded) == expected
+
+
+def test_trusted_proxy_on_a_link_local_address(trusted: None) -> None:
+    """The connection names the network card after the address; the list doesn't."""
+    assert _seen_from("fe80::9%eth0", _VISITOR) == _VISITOR
 
 
 @pytest.mark.parametrize("direct", [_VISITOR, "172.19.0.5", "testclient"])

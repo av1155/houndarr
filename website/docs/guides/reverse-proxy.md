@@ -157,12 +157,14 @@ counts that address.
 
 List every proxy on the way, including a CDN in front of your own
 proxy. Otherwise the CDN's address counts for everyone behind it.
-A proxy that runs on the same machine and connects to Houndarr
-without Docker in between comes from `127.0.0.1`.
+A proxy on the same machine that connects to `localhost` or
+`127.0.0.1`, without Docker in between, comes from `127.0.0.1`.
 
 Leave everyone else out. A visitor whose own address is in the list
 can claim any other address, so a proxy's IP is safer than a whole
-subnet that others share.
+subnet that others share. With some Docker setups the proxy sees every
+visitor as the network's gateway, such as `172.18.0.1`, which is
+inside the subnet; list the proxy's own IP there.
 
 When no trusted proxies are configured (the default), the
 `X-Forwarded-For` header is ignored entirely, preventing IP

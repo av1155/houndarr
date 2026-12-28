@@ -47,9 +47,9 @@ Three settings must all be set together:
 | `HOUNDARR_TRUSTED_PROXIES` | Your proxy's IP or subnet; requests from other IPs are blocked |
 
 Houndarr refuses to start if `AUTH_MODE=proxy` is set without both
-of the other two variables. The auth header name cannot be a
-reserved HTTP header (`Cookie`, `Authorization`, `Host`, and so
-on).
+of the other two variables. The auth header name cannot contain
+spaces or a colon, and cannot be a reserved HTTP header (`Cookie`,
+`Authorization`, `Host`, and so on).
 
 :::warning[Expose only the port your proxy sits in front of]
 

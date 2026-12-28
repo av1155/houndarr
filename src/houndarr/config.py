@@ -81,11 +81,12 @@ def parse_address(text: str) -> IPv4Address | IPv6Address:
     """Return the IP address in *text*, or raise :class:`ValueError`.
 
     A proxy that listens on IPv6 and IPv4 at once writes ``::ffff:10.0.0.9``
-    for an IPv4 address, which is returned as that IPv4 address.
+    for an IPv4 address, which is returned as that IPv4 address.  The zone
+    after a ``%`` can be any text and is dropped.
     """
     address = ipaddress.ip_address(text)
     if isinstance(address, IPv6Address):
-        return address.ipv4_mapped or address
+        return address.ipv4_mapped or IPv6Address(int(address))
     return address
 
 

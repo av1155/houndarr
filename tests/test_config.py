@@ -163,6 +163,17 @@ def test_validate_proxy_mode_unusable_header(header: str) -> None:
     assert "not a valid header name" in errors[0]
 
 
+def test_validate_proxy_mode_unusual_header() -> None:
+    """Rare, but requests can carry it, so it has to keep working."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header="X_Auth.User~1",
+        trusted_proxies="10.0.0.1",
+    )
+    assert settings.validate_auth_config() == []
+
+
 def test_proxy_header_ignores_spaces_around_the_name() -> None:
     """A space inside the quotes of a compose file is easy to miss (#1058)."""
     settings = AppSettings(

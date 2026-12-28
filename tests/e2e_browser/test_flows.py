@@ -1248,18 +1248,12 @@ def test_refused_password_message_stops_below_the_header(
     page = logged_in_page
     page.set_viewport_size({"width": width, "height": height})
     page.goto(f"{houndarr_url}/settings")
-    _fill_a_password_change(page, console_guard)
-
-    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
-    with page.expect_response("**/settings/account/password"):
-        page.keyboard.press("Enter")
-    _wait_for_htmx_idle(page)
-    page.wait_for_timeout(200)
+    message = _refuse_a_password_change_from_the_end_of_the_page(page, console_guard)
 
     header = page.locator("header").bounding_box()
     assert header
     for part in (
-        page.locator("#admin-security").get_by_role("alert"),
+        message,
         page.locator('label[for="current-password"]'),
         page.locator("#current-password"),
     ):
@@ -1267,6 +1261,22 @@ def test_refused_password_message_stops_below_the_header(
         box = part.bounding_box()
         assert box
         assert box["y"] >= header["y"] + header["height"]
+
+
+@pytest.mark.integration
+@pytest.mark.browser_context_args(has_touch=True)
+def test_refused_password_message_stops_below_the_header_on_a_touch_screen(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """Nothing scrolls to the field there, so the message needs its own margin (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": 375, "height": 667})
+    page.goto(f"{houndarr_url}/settings")
+    message = _refuse_a_password_change_from_the_end_of_the_page(page, console_guard)
+
+    header, box = page.locator("header").bounding_box(), message.bounding_box()
+    assert header and box
+    assert box["y"] >= header["y"] + header["height"]
 
 
 @pytest.mark.integration
@@ -1361,6 +1371,17 @@ def _refuse_a_password_change(page: Page, console_guard) -> Locator:
     with page.expect_response("**/settings/account/password"):
         form.get_by_role("button", name="Update Password").click()
     _wait_for_htmx_idle(page)
+    return page.locator("#admin-security").get_by_role("alert")
+
+
+def _refuse_a_password_change_from_the_end_of_the_page(page: Page, console_guard) -> Locator:
+    """Send the refused change with Enter while the form is above the window."""
+    _fill_a_password_change(page, console_guard)
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    with page.expect_response("**/settings/account/password"):
+        page.keyboard.press("Enter")
+    _wait_for_htmx_idle(page)
+    page.wait_for_timeout(200)
     return page.locator("#admin-security").get_by_role("alert")
 
 

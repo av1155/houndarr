@@ -165,6 +165,15 @@ def _open_admin_dropdown(page: Page) -> None:
     )
 
 
+def _open_admin_without_htmx(page: Page, houndarr_url: str, console_guard) -> None:
+    """Open Settings > Admin in a browser that could not load htmx."""
+    for p in (r"Failed to load resource", r"htmx"):
+        console_guard.allow(p)
+    page.route("**/static/js/htmx.min.js*", lambda route: route.abort())
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+
+
 # Every type-gated control in the instance form, with the types that show it.
 _TYPE_GATED_CONTROLS: tuple[tuple[str, frozenset[str]], ...] = (
     ('p:has-text("Sonarr-based, focuses on studios.")', frozenset({"whisparr_v2"})),
@@ -1054,12 +1063,8 @@ def test_password_form_works_without_htmx(
     """
     from tests.e2e_browser.conftest import ADMIN_PASS
 
-    for p in (r"Failed to load resource", r"htmx"):
-        console_guard.allow(p)
     page = logged_in_page
-    page.route("**/static/js/htmx.min.js*", lambda route: route.abort())
-    page.goto(f"{houndarr_url}/settings")
-    _open_admin_dropdown(page)
+    _open_admin_without_htmx(page, houndarr_url, console_guard)
 
     form = page.locator("#admin-security form")
     form.locator('input[name="current_password"]').fill(ADMIN_PASS)
@@ -1074,9 +1079,31 @@ def test_password_form_works_without_htmx(
     expect(message).to_be_in_viewport()
     expect(page.locator("#admin-toggle")).to_have_attribute("aria-expanded", "true")
 
-    # Only that page opens the panel by itself.
+    # Only that page opens the panel by itself, and htmx may restore it later.
+    assert page.locator("[data-start-open]").count() == 0
     page.goto(f"{houndarr_url}/settings")
     expect(page.locator("#admin-toggle")).to_have_attribute("aria-expanded", "false")
+
+
+@pytest.mark.integration
+def test_factory_reset_without_htmx_keeps_the_password_out_of_the_address(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """The dialog has no address of its own, so the page refuses the post (#1055)."""
+    from tests.e2e_browser.conftest import ADMIN_PASS
+
+    page = logged_in_page
+    _open_admin_without_htmx(page, houndarr_url, console_guard)
+
+    page.locator('[data-confirm-reset="factory"]').click()
+    form = page.locator("#confirm-form")
+    form.locator('input[name="confirm_phrase"]').fill("RESET")
+    form.locator('input[name="current_password"]').fill(ADMIN_PASS)
+    with page.expect_navigation() as navigation:
+        form.evaluate("f => f.requestSubmit()")
+
+    assert page.url == f"{houndarr_url}/settings"
+    assert navigation.value.status == 405
 
 
 # ---------------------------------------------------------------------------

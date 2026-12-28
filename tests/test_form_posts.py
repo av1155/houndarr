@@ -7,6 +7,7 @@ answer 500 fails its test here with the original exception.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 import pytest
@@ -100,6 +101,16 @@ def test_a_refused_change_without_htmx_opens_the_panel_with_the_message(
     assert "New passwords do not match." in page
     assert 'data-open="true"' in page
     assert "data-start-open" in page
+
+
+def test_no_form_with_a_password_can_put_it_in_the_address(signed_in: TestClient) -> None:
+    """A form without a method is a GET when htmx does not load, factory reset included."""
+    forms = re.findall(r"<form.*?</form>", signed_in.get("/settings").text, re.DOTALL)
+    with_password = [form for form in forms if 'type="password"' in form]
+
+    assert len(with_password) == 2
+    for form in with_password:
+        assert 'method="post"' in form[: form.index(">")]
 
 
 def test_the_password_form_works_without_htmx(signed_in: TestClient) -> None:

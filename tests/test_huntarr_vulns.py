@@ -588,7 +588,7 @@ class TestCSRFImplementation:
         compare_digest is called rather than a plain equality check.
         """
         assert "submits_csrf_token(" in inspect.getsource(getattr(_auth_module, validator))
-        assert "compare_digest" in inspect.getsource(submits_csrf_token), (
+        assert "compare_digest(" in inspect.getsource(submits_csrf_token), (
             "submits_csrf_token does not call compare_digest; "
             "replace with constant-time comparison to prevent timing attacks"
         )

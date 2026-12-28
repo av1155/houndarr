@@ -45,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A file in place of a text field, a CSRF token with a character such as `é` or an instance number past 64 bits is refused as any other bad value instead of with HTTP 500. (#1053)
 - Stopping Houndarr gives open requests 3 seconds; a connection test to an \*arr that never answers held the stop for about 30 seconds, and Docker kills a container after 10. (#1054)
 - A form post that sends its CSRF token as the `csrf_token` field keeps its other fields; the `What's new` and update check switches were saved as off when the post said on. (#1055)
-- The password form no longer puts the passwords in the page address when htmx does not load. (#1055)
+- The password form and the `Factory reset` dialog no longer put the password in the page address when htmx does not load. (#1055)
 
 ### Security
 

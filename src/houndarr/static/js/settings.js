@@ -732,7 +732,7 @@ function initSettingsPage() {
     const startOpen = panel.hasAttribute('data-start-open');
     panel.removeAttribute('data-start-open');
     setOpenAtOnce(startOpen);
-    if (startOpen) document.getElementById('admin-security').scrollIntoView({ block: 'center' });
+    if (startOpen) panel.querySelector('#admin-security .alert')?.scrollIntoView({ block: 'center' });
 
     toggle.addEventListener('click', () => {
       if (animating) return;

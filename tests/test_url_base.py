@@ -511,6 +511,24 @@ def test_factory_reset_redirect_keeps_base_path(base_app: TestClient) -> None:
     assert _cookie_paths(resp.headers.get_list("set-cookie")) == {"/"}
 
 
+def test_password_change_without_htmx_stays_under_the_base(base_app: TestClient) -> None:
+    _setup_and_login(base_app)
+    assert f' action="{_BASE}/settings/account/password"' in base_app.get(f"{_BASE}/settings").text
+
+    resp = base_app.post(
+        f"{_BASE}/settings/account/password",
+        data={
+            "current_password": _PASSWORD,
+            "new_password": "NewValidPass2!",
+            "new_password_confirm": "NewValidPass2!",
+        },
+        headers=csrf_headers(base_app),
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    assert resp.headers["location"] == f"{_BASE}/settings"
+
+
 def test_password_change_flash_cookie_stays_at_root_path(base_app: TestClient) -> None:
     _setup_and_login(base_app)
     resp = base_app.post(

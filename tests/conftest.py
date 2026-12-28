@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import socket
 import tempfile
 import time
 from collections.abc import AsyncGenerator, Generator, Iterator
@@ -71,6 +72,30 @@ def _zero_inter_search_delay(monkeypatch: pytest.MonkeyPatch) -> None:
     import houndarr.engine.search_loop as _sl
 
     monkeypatch.setattr(_sl, "_INTER_SEARCH_DELAY_SECONDS", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Know no host name but this machine's.
+
+    Saving an instance looks its host up and refuses it after a time limit,
+    so a slow DNS server would fail every test that adds one.
+    """
+    real_lookup = socket.getaddrinfo
+
+    def lookup(
+        host: str | None,
+        port: object,
+        family: int = 0,
+        type: int = 0,
+        proto: int = 0,
+        flags: int = 0,
+    ) -> list[Any]:
+        if host != "localhost":
+            flags |= socket.AI_NUMERICHOST
+        return real_lookup(host, port, family, type, proto, flags)
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
 
 
 @pytest.fixture(autouse=True)

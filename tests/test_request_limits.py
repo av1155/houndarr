@@ -183,20 +183,22 @@ print(asyncio.run(url_validation.validate_instance_url("http://sonarr:8989")))
     assert "could not be looked up" in done.stdout
 
 
-def test_sigterm_ends_process_1_after_the_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Linux ignores the signal for process 1, so the call after it has to end the process."""
-    calls: list[object] = []
-    monkeypatch.setattr(signal, "signal", lambda *args: calls.append(args))
-    monkeypatch.setattr(signal, "raise_signal", calls.append)
-    monkeypatch.setattr(os, "_exit", lambda code: calls.append(f"exit {code}"))
+def test_sigterm_ends_the_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    codes: list[int] = []
+    monkeypatch.setattr(os, "_exit", codes.append)
 
     _end_at_once(signal.SIGTERM, None)
 
-    assert calls == [(signal.SIGTERM, signal.SIG_DFL), signal.SIGTERM, "exit 0"]
+    assert codes == [0]
 
 
-def test_the_program_handles_sigterm_before_it_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("pid", "expected"), [(1, {signal.SIGTERM: "_end_at_once"}), (7, {})])
+def test_only_process_1_handles_sigterm(
+    monkeypatch: pytest.MonkeyPatch, pid: int, expected: dict[int, str]
+) -> None:
+    """Any other process dies of the signal, also while Python is busy closing."""
     installed: dict[int, str] = {}
+    monkeypatch.setattr(os, "getpid", lambda: pid)
     monkeypatch.setattr(signal, "signal", lambda sig, fn: installed.update({sig: fn.__name__}))
     monkeypatch.setattr(sys, "argv", ["houndarr", "--version"])
     monkeypatch.delitem(sys.modules, "houndarr.__main__")
@@ -204,7 +206,7 @@ def test_the_program_handles_sigterm_before_it_starts(monkeypatch: pytest.Monkey
     with pytest.raises(SystemExit):
         runpy.run_module("houndarr", run_name="__main__")
 
-    assert installed == {signal.SIGTERM: "_end_at_once"}
+    assert installed == expected
 
 
 # Forged log lines (#1061)

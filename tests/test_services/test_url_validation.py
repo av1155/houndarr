@@ -8,17 +8,6 @@ import pytest
 
 from houndarr.services.url_validation import validate_instance_url
 
-
-@pytest.fixture(autouse=True)
-def _no_real_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Know no names, because a slow DNS server would fail these tests."""
-
-    def unknown(*_args: object, **_kwargs: object) -> None:
-        raise socket.gaierror(socket.EAI_NONAME, "unknown name")
-
-    monkeypatch.setattr(socket, "getaddrinfo", unknown)
-
-
 # ---------------------------------------------------------------------------
 # Valid URLs - should return None
 # ---------------------------------------------------------------------------

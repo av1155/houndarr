@@ -248,7 +248,7 @@ async def admin_factory_reset(
         effective_user = "admin"
 
     logger.warning(
-        "Factory reset triggered by %s from %s (auth_mode=%s)",
+        "Factory reset triggered by %r from %s (auth_mode=%s)",
         effective_user,
         _client_ip(request),
         settings.auth_mode,

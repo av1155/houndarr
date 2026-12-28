@@ -133,7 +133,7 @@ def _canonical_tag_labels(raw: str, field_label: str) -> str:
     return canonical
 
 
-def _validate_form(
+async def _validate_form(
     *,
     url: str,
     allowed_time_window: str,
@@ -165,7 +165,7 @@ def _validate_form(
             form-level string the user sees in the guard banner.
         InstanceSettingsError: The first failing search setting.
     """
-    url_error = validate_instance_url(url)
+    url_error = await validate_instance_url(url)
     if url_error is not None:
         raise InstanceValidationError(url_error)
 
@@ -338,7 +338,7 @@ async def submit_create(
             the route renders into the guard banner.
     """
     instance_type = _parse_type(type)
-    canonical = _validate_form(
+    canonical = await _validate_form(
         url=url,
         allowed_time_window=allowed_time_window,
         batch_size=batch_size,
@@ -525,7 +525,7 @@ async def submit_update(
         raise InstanceNotFoundError("Instance not found.")
 
     instance_type = _parse_type(type)
-    canonical = _validate_form(
+    canonical = await _validate_form(
         url=url,
         allowed_time_window=allowed_time_window,
         batch_size=batch_size,

@@ -11,6 +11,7 @@ rejects values outside SQLite's integer range.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from html.parser import HTMLParser
 
@@ -88,14 +89,18 @@ def _baseline() -> dict[str, object]:
     return kwargs
 
 
+def _validate(form: dict[str, object]) -> None:
+    asyncio.run(instance_submit._validate_form(**form))  # type: ignore[arg-type]
+
+
 def _accepts(name: str, value: int) -> None:
-    instance_submit._validate_form(**{**_baseline(), name: value})  # type: ignore[arg-type]
+    _validate({**_baseline(), name: value})
 
 
 def _rejects(name: str, value: int) -> None:
     # A settings refusal, so the dialog keeps the tested connection and Save enabled.
     with pytest.raises(instance_submit.InstanceSettingsError):
-        instance_submit._validate_form(**{**_baseline(), name: value})  # type: ignore[arg-type]
+        _validate({**_baseline(), name: value})
 
 
 def test_every_number_input_reaches_the_server_validator() -> None:
@@ -105,7 +110,7 @@ def test_every_number_input_reaches_the_server_validator() -> None:
 
 
 def test_the_baseline_is_valid() -> None:
-    instance_submit._validate_form(**_baseline())  # type: ignore[arg-type]
+    _validate(_baseline())
 
 
 @pytest.mark.parametrize("name", sorted(_INPUTS))
@@ -125,7 +130,7 @@ def test_declared_bounds_hold_on_the_server(name: str) -> None:
 
 def _refusal(name: str, value: object) -> str:
     with pytest.raises(instance_submit.InstanceSettingsError) as refused:
-        instance_submit._validate_form(**{**_baseline(), name: value})  # type: ignore[arg-type]
+        _validate({**_baseline(), name: value})
     return refused.value.public_message
 
 

@@ -27,6 +27,7 @@ from hmac import compare_digest
 
 from fastapi import Request, Response
 
+from houndarr.auth.csrf import is_body_too_large
 from houndarr.auth.session import CSRF_COOKIE_NAME, SESSION_MAX_AGE_SECONDS
 from houndarr.config import get_settings
 
@@ -110,7 +111,9 @@ async def _validate_proxy_csrf(request: Request) -> bool:
         try:
             form = await request.form()
             submitted = form.get("csrf_token")  # type: ignore[assignment]
-        except Exception:
+        except Exception as exc:
+            if is_body_too_large(exc):
+                raise
             return False
 
     if not submitted:

@@ -23,9 +23,13 @@ match any cloud metadata service name or IP.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import re
 import socket
+import threading
+from concurrent.futures import Future
+from typing import Any
 from urllib.parse import urlparse
 
 # ---------------------------------------------------------------------------
@@ -62,12 +66,35 @@ _HOSTNAME_PATTERN = re.compile(
 )
 
 
+# A resolver asks its second server only after 5 seconds without an answer.
+_LOOKUP_TIMEOUT_SECONDS = 10.0
+
+
 def is_blocked_address(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Return whether *addr* falls into a blocked network range."""
     return addr.is_loopback or addr.is_link_local or addr.is_unspecified
 
 
-def _resolve_hostname_ips(host: str) -> set[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+def _start_lookup(host: str) -> Future[list[Any]]:
+    """Look *host* up in a thread of its own.
+
+    A daemon thread, because Python waits for the loop's own threads at exit
+    and nothing can stop a lookup that hangs.
+    """
+    future: Future[list[Any]] = Future()
+    future.set_running_or_notify_cancel()
+
+    def lookup() -> None:
+        try:
+            future.set_result(socket.getaddrinfo(host, None, type=socket.SOCK_STREAM))
+        except Exception as exc:  # noqa: BLE001
+            future.set_exception(exc)
+
+    threading.Thread(target=lookup, name="name-lookup", daemon=True).start()
+    return future
+
+
+async def _resolve_hostname_ips(host: str) -> set[ipaddress.IPv4Address | ipaddress.IPv6Address]:
     """Resolve *host* to concrete IP addresses for SSRF safety checks.
 
     Returns:
@@ -77,12 +104,14 @@ def _resolve_hostname_ips(host: str) -> set[ipaddress.IPv4Address | ipaddress.IP
 
     Raises:
         ValueError: If hostname is malformed.
+        TimeoutError: If the lookup takes longer than the limit.
     """
     if _HOSTNAME_PATTERN.fullmatch(host) is None:
         raise ValueError(f"Instance URL host '{host}' is invalid.")
 
     try:
-        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        async with asyncio.timeout(_LOOKUP_TIMEOUT_SECONDS):
+            infos = await asyncio.wrap_future(_start_lookup(host))
     except socket.gaierror:
         return set()
 
@@ -101,7 +130,7 @@ def _resolve_hostname_ips(host: str) -> set[ipaddress.IPv4Address | ipaddress.IP
 # ---------------------------------------------------------------------------
 
 
-def validate_instance_url(url: str) -> str | None:
+async def validate_instance_url(url: str) -> str | None:
     """Return an error message if *url* is unsafe or malformed, else ``None``.
 
     Checks performed:
@@ -160,9 +189,14 @@ def validate_instance_url(url: str) -> str | None:
         # Hostname: resolve and apply the same blocked-network rules to avoid
         # aliases/bypass (e.g. a hostname resolving to 127.0.0.1).
         try:
-            resolved_ips = _resolve_hostname_ips(host)
+            resolved_ips = await _resolve_hostname_ips(host)
         except ValueError:
             return f"Instance URL host '{host}' is invalid."
+        except TimeoutError:
+            return (
+                f"Instance URL host '{host}' could not be looked up within "
+                f"{_LOOKUP_TIMEOUT_SECONDS:g} seconds. Check the name and the DNS server."
+            )
 
         for resolved in resolved_ips:
             if is_blocked_address(resolved):

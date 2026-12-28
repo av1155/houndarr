@@ -166,7 +166,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # CSRF check on state-changing methods
         if request.method in _CSRF_PROTECTED_METHODS and not await validate_csrf(request):
             logger.warning(
-                "CSRF validation failed for %s %s from %s",
+                "CSRF validation failed for %s %r from %s",
                 request.method,
                 path,
                 _rate_limit._client_ip(request),
@@ -204,7 +204,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if not _proxy_auth._is_trusted_proxy(request):
             direct_ip = request.client.host if request.client else "unknown"
             logger.warning(
-                "Proxy auth: blocked request from untrusted IP %s to %s",
+                "Proxy auth: blocked request from untrusted IP %s to %r",
                 direct_ip,
                 path,
             )
@@ -222,7 +222,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if username is None:
             direct_ip = request.client.host if request.client else "unknown"
             logger.warning(
-                "Proxy auth: missing header '%s' from trusted proxy %s for %s",
+                "Proxy auth: missing header '%s' from trusted proxy %s for %r",
                 get_settings().auth_proxy_header,
                 direct_ip,
                 path,
@@ -244,7 +244,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             request
         ):
             logger.warning(
-                "CSRF validation failed (proxy mode) for %s %s from user %s",
+                "CSRF validation failed (proxy mode) for %s %r from user %r",
                 request.method,
                 path,
                 username,

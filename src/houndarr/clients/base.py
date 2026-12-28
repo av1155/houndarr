@@ -224,7 +224,7 @@ async def _redirect_guard(response: httpx.Response) -> None:
         # import late to avoid a circular import during module load.
         from houndarr.services.url_validation import validate_instance_url
 
-        error = validate_instance_url(location)
+        error = await validate_instance_url(location)
         if error is not None:
             raise ClientRedirectError(
                 f"refusing redirect to blocked target {location!r}: {error}"

@@ -44,6 +44,9 @@ def _check_python_version(version_info: tuple[int, int] | None = None) -> None:
 
 _check_python_version()
 
+import os  # noqa: E402
+import signal  # noqa: E402
+
 import click  # noqa: E402
 
 from houndarr import __version__  # noqa: E402
@@ -189,9 +192,7 @@ def cli(
     missing and cutoff-unmet media in controlled batches, keeping your
     indexers happy.
     """
-    import logging
     import logging.config
-    import os
 
     import uvicorn
 
@@ -293,5 +294,19 @@ def cli(
     )
 
 
+def _end_at_once(_signum: int, _frame: object) -> None:
+    """End process 1 of a container on SIGTERM.
+
+    uvicorn repeats the signal after a complete shutdown.  Linux ignores it for
+    process 1 when nothing handles it, and the event loop then waits for every
+    open name lookup before it closes.
+    """
+    os._exit(0)
+
+
 if __name__ == "__main__":
+    # Any other process dies of the signal, also while the event loop closes,
+    # when Python can't run a handler.
+    if os.getpid() == 1:
+        signal.signal(signal.SIGTERM, _end_at_once)
     cli()

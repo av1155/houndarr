@@ -1260,6 +1260,7 @@ def test_refused_password_message_stops_below_the_header(
     assert header
     for part in (
         page.locator("#admin-security").get_by_role("alert"),
+        page.locator('label[for="current-password"]'),
         page.locator("#current-password"),
     ):
         expect(part).to_be_in_viewport(ratio=1)

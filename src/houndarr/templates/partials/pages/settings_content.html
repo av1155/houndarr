@@ -404,10 +404,10 @@
   }
 
   /* Scrolled into view after a refused password change: clear of the
-     sticky page header, and off the bottom edge because WebKit scrolls
-     in whole pixels. */
-  #admin-security .alert,
-  #current-password { scroll-margin: 5rem 0 1rem; }
+     sticky page header, the field with its label, and off the bottom
+     edge because WebKit scrolls in whole pixels. */
+  #admin-security .alert { scroll-margin: 5rem 0 1rem; }
+  #current-password { scroll-margin: 6.5rem 0 1rem; }
 
   /* ───── Confirm dialog ─────────────────────────────────────── */
   .confirm-dialog { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; }

@@ -15,9 +15,8 @@
   call site by exposing both seams.  `prefix` is the leading
   layout helper (defaults to none); `extra` is the trailing
   typography helper (defaults to text-sm because every consumer
-  uses it).  `id` and `role` are also opt-in: only the two
-  base.html flash toasts set both, so the inline banners stay
-  attribute-free.
+  uses it).  `id` and `role` are also opt-in; the args below say
+  who sets them.
 
   Auth-card alerts (login.html, setup.html) use the bespoke
   .auth-alert class from auth.css and are intentionally NOT
@@ -51,8 +50,10 @@
                 Used by the two base.html flash toasts so the
                 JS auto-dismiss IIFE can target them.
       role:     optional role attribute.  Both flash toasts in
-                base.html set role="alert"; the inline banners
-                inherit the visible-text role and omit it. -#}
+                base.html and the refused password change in
+                admin/security.html set role="alert"; the other
+                inline banners inherit the visible-text role and
+                omit it. -#}
 {%- macro alert(variant, prefix="", extra="text-sm", id=none, role=none) -%}
 <div{% if id %} id="{{ id }}"{% endif %} class="{% if prefix %}{{ prefix }} {% endif %}alert alert-soft alert-{{ variant }}{% if extra %} {{ extra }}{% endif %}"{% if role %} role="{{ role }}"{% endif %}>
   {{ caller() }}

@@ -145,6 +145,7 @@ window.__houndarrScrollbarController = new AbortController();
 (function () {
   var INSTANCE_KEY = '__hxModalScrollbar';
   var MIN_THUMB_PX = 32;
+  var signal = window.__houndarrScrollbarController.signal;
 
   function attach(dialog, target) {
     // A history restore can bring back the bar of an earlier open, frozen.
@@ -196,7 +197,9 @@ window.__houndarrScrollbarController = new AbortController();
     }
 
     target.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule, { passive: true });
+    // With the signal, because a history restore removes an open dialog
+    // without closing it.
+    window.addEventListener('resize', schedule, { passive: true, signal: signal });
     // Form rows grow + shrink as the user edits; keep the thumb sized.
     var observer = new MutationObserver(schedule);
     observer.observe(target, { childList: true, subtree: true });
@@ -269,7 +272,6 @@ window.__houndarrScrollbarController = new AbortController();
   scan();
   // HTMX swaps can inject or replace dialog markup (e.g. add-instance
   // modal body is swapped in from the server).
-  var signal = window.__houndarrScrollbarController.signal;
   document.body.addEventListener('htmx:afterSettle', scan, { signal: signal });
   document.body.addEventListener('htmx:afterSwap', scan, { signal: signal });
 })();

@@ -646,13 +646,14 @@ function initSettingsPage() {
           // Keyboard users keep their place after a refused password
           // change.  On a touch screen a focused field keeps the keyboard
           // up, and iOS scrolls back to it, so there the message takes
-          // the focus.
+          // the focus.  preventScroll because WebKit scrolls to a focused
+          // field only after the message was scrolled into view.
           const message = document.querySelector('#admin-security .alert');
           if (message && window.matchMedia('(pointer: coarse)').matches) {
             message.tabIndex = -1;
             message.focus({ preventScroll: true });
           } else {
-            document.querySelector('#current-password')?.focus();
+            document.querySelector('#current-password')?.focus({ preventScroll: true });
           }
           // The message is below the button, out of sight in a low window.
           message?.scrollIntoView({ block: 'nearest' });

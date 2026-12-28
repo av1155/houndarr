@@ -417,14 +417,16 @@
     max-height: calc(100dvh - 2rem);
     overflow-y: auto;
     box-shadow: var(--shadow-4), 0 0 0 1px rgba(30, 38, 56, 0.8);
-    animation: confirm-in 220ms var(--ease-station);
   }
+  .confirm-dialog__panel,
+  .confirm-dialog > .hx-scrollbar { animation: confirm-in 220ms var(--ease-station); }
   @keyframes confirm-in {
     from { opacity: 0; transform: translateY(0.625rem) scale(0.985); }
     to   { opacity: 1; transform: translateY(0) scale(1); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .confirm-dialog__panel { animation: none; }
+    .confirm-dialog__panel,
+    .confirm-dialog > .hx-scrollbar { animation: none; }
   }
 
   /* ───── Admin flash toast auto-fade ────────────────────────── */

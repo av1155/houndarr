@@ -1220,6 +1220,26 @@ def test_refused_password_message_scrolls_into_view(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(("width", "height"), [(375, 667), (683, 310)])
+def test_refused_password_message_stays_in_view_the_second_time(
+    logged_in_page: Page, houndarr_url: str, console_guard, width: int, height: int
+) -> None:
+    """Some browsers scroll to a focused field only after the script has run (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"{houndarr_url}/settings")
+    _refuse_a_password_change(page, console_guard)
+
+    # With the first field above the window, a scroll back to it would hide the message.
+    button = page.locator("#admin-security").get_by_role("button", name="Update Password")
+    button.evaluate("e => scrollBy(0, e.getBoundingClientRect().top - innerHeight / 3)")
+    message = _refuse_a_password_change(page, console_guard)
+
+    page.wait_for_timeout(200)
+    expect(message).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.integration
 @pytest.mark.browser_context_args(has_touch=True)
 def test_refused_password_message_takes_the_focus_on_a_touch_screen(
     logged_in_page: Page, houndarr_url: str, console_guard
@@ -1265,7 +1285,7 @@ def _refuse_a_password_change(page: Page, console_guard) -> Locator:
     with page.expect_response("**/settings/account/password"):
         form.get_by_role("button", name="Update Password").click()
     _wait_for_htmx_idle(page)
-    return page.locator("#admin-security .alert")
+    return page.locator("#admin-security").get_by_role("alert")
 
 
 @pytest.mark.integration
@@ -1594,6 +1614,42 @@ def test_admin_factory_reset_scrolls_in_a_low_window(
     open_button.click()
     expect(phrase).to_be_focused()
     expect(title).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.integration
+def test_confirm_dialog_left_open_leaves_no_listener_behind(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """Back removes the page with the dialog open, so nothing closes it first."""
+    page = logged_in_page
+    page.add_init_script(
+        """(() => {
+            const { addEventListener: add, removeEventListener: remove } = window;
+            window.__resizeListeners = new Map();
+            window.addEventListener = function (type, listener, options) {
+                if (type === 'resize') window.__resizeListeners.set(listener, options?.signal);
+                return add.call(this, type, listener, options);
+            };
+            window.removeEventListener = function (type, listener, options) {
+                if (type === 'resize') window.__resizeListeners.delete(listener);
+                return remove.call(this, type, listener, options);
+            };
+        })()"""
+    )
+    page.goto(f"{houndarr_url}/")
+    live = "() => [...__resizeListeners.values()].filter((signal) => !signal?.aborted).length"
+    before = page.evaluate(live)
+
+    for _ in range(2):
+        _nav_to(page, "Settings", "settings")
+        _open_admin_dropdown(page)
+        page.locator('button[data-confirm-reset="logs"]').click()
+        expect(page.locator("#confirm-go")).to_be_focused()
+        assert page.evaluate(live) == before + 1
+        page.go_back()
+        expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+        # The restore loads the scripts again, a moment after the page shows.
+        page.wait_for_function(f"before => ({live})() === before", arg=before)
 
 
 # ---------------------------------------------------------------------------

@@ -732,7 +732,12 @@ function initSettingsPage() {
     const startOpen = panel.hasAttribute('data-start-open');
     panel.removeAttribute('data-start-open');
     setOpenAtOnce(startOpen);
-    if (startOpen) panel.querySelector('#admin-security .alert')?.scrollIntoView({ block: 'center' });
+    if (startOpen) {
+      panel.querySelector('#admin-security .alert')?.scrollIntoView({ block: 'center' });
+      // htmx reloads the page after a successful change, and the form's
+      // address, where this page came from, only takes posts.
+      history.replaceState(history.state, '', `${BASE_PATH}/settings`);
+    }
 
     toggle.addEventListener('click', () => {
       if (animating) return;

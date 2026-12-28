@@ -1073,7 +1073,6 @@ def test_password_form_works_without_htmx(
     with page.expect_navigation() as navigation:
         form.evaluate("f => f.requestSubmit()")
 
-    assert page.url == f"{houndarr_url}/settings/account/password"
     assert navigation.value.status == 422
     message = page.locator("#admin-security").get_by_text("New passwords do not match.")
     expect(message).to_be_in_viewport()
@@ -1081,7 +1080,13 @@ def test_password_form_works_without_htmx(
 
     # Only that page opens the panel by itself, and htmx may restore it later.
     assert page.locator("[data-start-open]").count() == 0
-    page.goto(f"{houndarr_url}/settings")
+
+    # htmx reloads the page this way after a successful change, if it loads
+    # by then.  At the form's own address that ends on an error page.
+    expect(page).to_have_url(f"{houndarr_url}/settings")
+    with page.expect_navigation() as reloaded:
+        page.evaluate("location.reload()")
+    assert reloaded.value.status == 200
     expect(page.locator("#admin-toggle")).to_have_attribute("aria-expanded", "false")
 
 

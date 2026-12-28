@@ -91,7 +91,8 @@ def test_a_refused_change_without_htmx_opens_the_panel_with_the_message(
     signed_in: TestClient,
 ) -> None:
     """The message sits in the Admin panel, which starts closed on every other page."""
-    assert 'data-open="false"' in signed_in.get("/settings").text
+    panel = re.compile(r'<section\s+id="admin-grouped"[^>]*>')
+    assert 'data-open="false"' in panel.findall(signed_in.get("/settings").text)[0]
     form = {**_PASSWORD_CHANGE, "new_password_confirm": "OtherValidPass1!"}
 
     page = signed_in.post(
@@ -99,8 +100,8 @@ def test_a_refused_change_without_htmx_opens_the_panel_with_the_message(
     ).text
 
     assert "New passwords do not match." in page
-    assert 'data-open="true"' in page
-    assert "data-start-open" in page
+    assert 'data-open="true"' in panel.findall(page)[0]
+    assert "data-start-open" in panel.findall(page)[0]
 
 
 def test_no_form_with_a_password_can_put_it_in_the_address(signed_in: TestClient) -> None:

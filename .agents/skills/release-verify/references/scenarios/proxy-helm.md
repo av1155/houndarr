@@ -8,8 +8,8 @@
 | Port offsets | 3 pass container, direct (curl only); 4 strip container, direct (curl only); 18 Traefik pass-through entrypoint (browser host `pass`, `$(rv_bhost pass 18)`); 19 Traefik strip entrypoint (browser host `strip`, `$(rv_bhost strip 19)`); 0 kind port-forward (curl only, step 10). A W-verify repro uses offset 1 or 2 while this scenario runs, and offset 3 or 4 only after step 8 freed them |
 | Network and mocks | `$(rv_n px-net)` on a free /24 picked in step 1, dynamic addresses in its upper half and Traefik fixed at `.10`; one mock, `$(rv_n px-mock)` (`--items 200 --seed 42`) under the alias `px-mock`; compose project `$(rv_n px)` with `$(rv_n px-traefik)`, `$(rv_n px-pass)` and `$(rv_n px-strip)`; kind cluster `$(rv_n kind)`, whose node container `$(rv_n kind)-control-plane` sits on kind's shared `kind` network |
 | Volumes and fixtures | `$(rv_n px-pass)` and `$(rv_n px-strip)`, new and empty; no fixture |
-| Locks | `smoke-script` around each smoke run in step 3; `chrome` around the Chrome pass in step 7, taken right before it and released right after |
-| Time | about 40 minutes: two 60 s rate-limit waits, the history walks about 3, the two browser walks about 15, Helm 2; kind adds about 2 when its node image is local. 1.14.0 run: 34 minutes, kind about 1 (cluster create 7 s) |
+| Locks | `chrome` around the Chrome pass in step 7, taken right before it and released right after |
+| Time | about 40 minutes: one 60 s rate-limit wait, the history walks about 3, the two browser walks about 15, Helm 2; kind adds about 2 when its node image is local. 1.14.0 run: 34 minutes, kind about 1 (cluster create 7 s) |
 | Stop conditions | a Houndarr container under the base that exits, restarts or never logs its startup line; a `[FAIL]` from either smoke script on a direct port, or through Traefik when a direct-port rerun repeats it (CI's required Security smoke test runs the same scripts); login or the dashboard unusable through either entrypoint (the `login`, `base-in-page` or `after-logout` rows of `proxy-variant.sh` FAIL), or a `Location` that carries a scheme, a host or a path outside the base; the widget key in any output, log or saved file under `$RV_ART`; the admin password in a Houndarr or Traefik log or another file this scenario saved (step 8: `RV_PASS` is a test value that other scenarios may quote in their evidence); in kind, a pod that never turns ready with the base set |
 | Bullet rows | bullets about the URL base (`HOUNDARR_URL_BASE`) and reverse proxies; trusted proxies and client IPs; login, logout, sessions, CSRF and rate limits behind a proxy; redirects and the HTMX shell (nav, Back and Forward, page titles); static assets and the CSS bundle, colours included; the widget API and its key; the Helm chart (values, renders, NOTES, probes, Ingress, packaging); the smoke scripts. A bullet that behaves differently at the root and under a prefix belongs here for its prefixed case even when another scenario owns the root case |
 
@@ -71,40 +71,18 @@ Expect: both waits end with uvicorn's `Application startup complete` (about 15 s
 
 ## 3. Smoke scripts
 
-Both scripts run against a container that is not set up yet: the URL-base smoke creates the admin account with `RV_PASS`. `scripts/security_smoke_test.sh` keeps its state in fixed `/tmp/houndarr_smoke_*` files, so it runs only under the `smoke-script` lock with no peer running it, and each run fills the login bucket of the container it tests for 60 s. Run them in the order the 1.14.0 run found working: strip, a 60 s wait, pass, a 60 s wait.
-
-Take the lock and look for a peer in a call of its own. The bracket keeps `pgrep` from matching this shell's own command line, which would also hold the script's name if the run were in the same call:
-
-```bash
-rv_lock smoke-script 9 && pgrep -fl 'security_smoke_tes[t]'
-```
-
-Expect: `rv_lock: took smoke-script`, and `pgrep` prints nothing. If it prints a process, `rv_unlock smoke-script`, wait and retry; after 30 minutes return NEEDS_USER.
+Both scripts run against a container that is not set up yet: the URL-base smoke creates the admin account with `RV_PASS`. `scripts/security_smoke_test.sh` fills the login bucket of the container it tests for 60 s. Each container has its own bucket, so one wait after both runs is enough.
 
 ```bash
 bash "$RV_WT/scripts/url_base_smoke_test.sh" "$(rv_url 3)" "$RV_PX_BASE" "$(rv_n px-pass)" "$RV_PASS" > "$RV_ART/logs/px-urlbase-pass.log" 2>&1; echo "url-base pass: exit $?"
 bash "$RV_WT/scripts/url_base_smoke_test.sh" "$(rv_url 4)" "$RV_PX_BASE" "$(rv_n px-strip)" "$RV_PASS" > "$RV_ART/logs/px-urlbase-strip.log" 2>&1; echo "url-base strip: exit $?"
 HOUNDARR_CONTAINER="$(rv_n px-strip)" bash "$RV_WT/scripts/security_smoke_test.sh" "$(rv_url 19)$RV_PX_BASE" "$RV_PASS" > "$RV_ART/logs/px-security-strip.log" 2>&1; echo "security strip: exit $?"
-rv_unlock smoke-script
-date -u +%s > "$RV_TMP/px-smoke-end"
-for f in px-urlbase-pass px-urlbase-strip px-security-strip; do echo "$f: PASS x$(grep -cF '[PASS]' "$RV_ART/logs/$f.log") FAIL x$(grep -cF '[FAIL]' "$RV_ART/logs/$f.log") WARN x$(grep -cF '[WARN]' "$RV_ART/logs/$f.log") | $(grep -E 'URL-base check|Security smoke test:' "$RV_ART/logs/$f.log" | tail -1)"; done
-```
-
-Then the wait, the lock and the pass run:
-
-```bash
-end=$(($(cat "$RV_TMP/px-smoke-end") + 61)); while [ "$(date -u +%s)" -lt "$end" ]; do sleep 5; done
-rv_lock smoke-script 9 && pgrep -fl 'security_smoke_tes[t]'
-```
-
-```bash
 HOUNDARR_CONTAINER="$(rv_n px-pass)" bash "$RV_WT/scripts/security_smoke_test.sh" "$(rv_url 18)$RV_PX_BASE" "$RV_PASS" > "$RV_ART/logs/px-security-pass.log" 2>&1; echo "security pass: exit $?"
-rv_unlock smoke-script
 date -u +%s > "$RV_TMP/px-smoke-end"
-echo "px-security-pass: PASS x$(grep -cF '[PASS]' "$RV_ART/logs/px-security-pass.log") FAIL x$(grep -cF '[FAIL]' "$RV_ART/logs/px-security-pass.log") WARN x$(grep -cF '[WARN]' "$RV_ART/logs/px-security-pass.log") | $(grep -F 'Security smoke test:' "$RV_ART/logs/px-security-pass.log" | tail -1)"
+for f in px-urlbase-pass px-urlbase-strip px-security-strip px-security-pass; do echo "$f: PASS x$(grep -cF '[PASS]' "$RV_ART/logs/$f.log") FAIL x$(grep -cF '[FAIL]' "$RV_ART/logs/$f.log") WARN x$(grep -cF '[WARN]' "$RV_ART/logs/$f.log") | $(grep -E 'URL-base check|Security smoke test:' "$RV_ART/logs/$f.log" | tail -1)"; done
 ```
 
-Expect: each URL-base log ends with `All URL-base checks passed`, exit 0, 0 `[FAIL]` beside a positive `[PASS]` count. Each security log's summary reads `Security smoke test: <n> passed, 0 failed, <m> warnings` with exit 0; read every `[WARN]` line and record why it holds here. The URL-base smoke runs on the direct ports because it also checks unprefixed paths that Traefik does not route; the security smoke runs through Traefik, since CI already runs it on a direct port under a base. A failure seen only through Traefik points at the proxy setup first: after 60 s, rerun that one on the direct port (`$(rv_url 4)$RV_PX_BASE` for strip, offset 3 for pass) under the lock, and call it a Houndarr defect only if the direct run fails too. The passwords never reach a log: neither script echoes its password argument, and `rv_rec` is not used here because it would save the command line.
+Expect: each URL-base log ends with `All URL-base checks passed`, exit 0, 0 `[FAIL]` beside a positive `[PASS]` count. Each security log's summary reads `Security smoke test: <n> passed, 0 failed, <m> warnings` with exit 0; read every `[WARN]` line and record why it holds here. The URL-base smoke runs on the direct ports because it also checks unprefixed paths that Traefik does not route; the security smoke runs through Traefik, since CI already runs it on a direct port under a base. A failure seen only through Traefik points at the proxy setup first: after 60 s, rerun that one on the direct port (`$(rv_url 4)$RV_PX_BASE` for strip, offset 3 for pass), and call it a Houndarr defect only if the direct run fails too. The passwords never reach a log: neither script echoes its password argument, and `rv_rec` is not used here because it would save the command line.
 
 ## 4. Per-variant checks
 

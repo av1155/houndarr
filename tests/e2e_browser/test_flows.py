@@ -1172,6 +1172,87 @@ def test_the_submit_button_works_after_the_back_button(page: Page, houndarr_url:
 
 
 @pytest.mark.integration
+def test_links_work_after_the_back_button_brings_the_page_back(logged_in_page: Page) -> None:
+    """Browsers can keep a page that is left and show it again as it was (#1068)."""
+    page = logged_in_page
+    page.evaluate(
+        """() => {
+            dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+            dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+        }"""
+    )
+
+    _nav_to(page, "Settings", "settings")
+
+
+@pytest.mark.integration
+def test_a_page_being_left_sends_no_request(logged_in_page: Page) -> None:
+    """WebKit reports a request cut off by leaving the page as an error."""
+    page = logged_in_page
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url))
+
+    page.evaluate(
+        """() => {
+            dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+            htmx.trigger(document.querySelector('.pill-nav a[href$="/settings"]'), 'click');
+        }"""
+    )
+    page.wait_for_timeout(200)
+
+    assert not [url for url in sent if url.endswith("/settings")]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("width", "height"), [(375, 667), (375, 740)])
+def test_refused_password_message_scrolls_into_view(
+    logged_in_page: Page, houndarr_url: str, console_guard, width: int, height: int
+) -> None:
+    """A phone stacks the fields, so the message lands below the window (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"{houndarr_url}/settings")
+
+    message = _refuse_a_password_change(page, console_guard)
+
+    expect(message).to_be_in_viewport(ratio=1)
+    expect(page.locator("#current-password")).to_be_focused()
+
+
+@pytest.mark.integration
+def test_refused_password_message_in_view_moves_nothing(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator("#admin-security").evaluate("e => e.scrollIntoView({block: 'center'})")
+    before = page.evaluate("scrollY")
+
+    message = _refuse_a_password_change(page, console_guard)
+
+    expect(message).to_be_in_viewport(ratio=1)
+    assert page.evaluate("scrollY") == before
+
+
+def _refuse_a_password_change(page: Page, console_guard) -> Locator:
+    """Send new passwords that differ, which uses up no sign-in, and return the message."""
+    from tests.e2e_browser.conftest import ADMIN_PASS
+
+    for p in _EXPECTED_422_CONSOLE_NOISE:
+        console_guard.allow(p)
+    _open_admin_dropdown(page)
+    form = page.locator("#admin-security form")
+    form.locator('input[name="current_password"]').fill(ADMIN_PASS)
+    form.locator('input[name="new_password"]').fill("NewValidPass1!")
+    form.locator('input[name="new_password_confirm"]').fill("OtherValidPass1!")
+    with page.expect_response("**/settings/account/password"):
+        form.get_by_role("button", name="Update Password").click()
+    _wait_for_htmx_idle(page)
+    return page.locator("#admin-security .alert")
+
+
+@pytest.mark.integration
 def test_factory_reset_without_htmx_keeps_the_password_out_of_the_address(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:
@@ -1463,6 +1544,40 @@ def test_admin_factory_reset_keeps_focus_in_the_password_field(
         })"""
     )
     assert focused == "confirm-password-input"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("width", "height"), [(844, 390), (667, 375), (320, 568)])
+def test_admin_factory_reset_scrolls_in_a_low_window(
+    logged_in_page: Page, houndarr_url: str, width: int, height: int
+) -> None:
+    """Every part can be reached, and a dialog opened again starts at its top (#1066)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    open_button = page.locator('button[data-confirm-reset="factory"]')
+    open_button.click()
+    dialog = page.locator("#confirm-dialog")
+    title = dialog.locator("#confirm-title")
+    phrase = dialog.locator("#confirm-phrase-input")
+    expect(title).to_be_in_viewport(ratio=1)
+    expect(phrase).to_be_focused()
+    bar = dialog.locator("> .hx-scrollbar--modal")
+    expect(bar).to_be_visible()
+
+    phrase.fill("RESET")
+    cancel = dialog.get_by_role("button", name="Cancel")
+    for part in (dialog.locator("#confirm-password-input"), cancel, dialog.locator("#confirm-go")):
+        part.scroll_into_view_if_needed()
+        expect(part).to_be_in_viewport(ratio=1)
+        expect(part).to_be_enabled()
+
+    cancel.click()
+    expect(bar).to_have_count(0)
+    open_button.click()
+    expect(phrase).to_be_focused()
+    expect(title).to_be_in_viewport(ratio=1)
 
 
 # ---------------------------------------------------------------------------

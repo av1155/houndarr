@@ -651,6 +651,10 @@ function initSettingsPage() {
           if (firstPwInput) {
             firstPwInput.focus();
           }
+          // The message is below the button, out of sight in a low window.
+          document
+            .querySelector('#admin-security .alert')
+            ?.scrollIntoView({ block: 'nearest' });
         }
 
         if (targetId === 'add-instance-modal-content') {
@@ -881,6 +885,12 @@ function initSettingsPage() {
       return li;
     }
 
+    function show() {
+      dialog.classList.remove('hidden');
+      // Browsers bring a hidden element back at its old scroll position.
+      dialog.querySelector('.confirm-dialog__panel').scrollTop = 0;
+    }
+
     function openFor(kind) {
       const copy = COPY[kind];
       if (!copy) return;
@@ -938,7 +948,7 @@ function initSettingsPage() {
         confirmGo.disabled = false;
       }
 
-      dialog.classList.remove('hidden');
+      show();
       setTimeout(() => {
         if (copy.requiresTyped) {
           // Taking focus back from the second field would send the rest of
@@ -981,7 +991,7 @@ function initSettingsPage() {
       confirmGo.textContent = cta;
       confirmGo.disabled = false;
       pendingCustomConfirm = onConfirm;
-      dialog.classList.remove('hidden');
+      show();
       setTimeout(() => confirmGo.focus(), 40);
     }
 

@@ -208,7 +208,7 @@ class TestConfirmDialogShell:
             ">\n"
             '  <div class="confirm-dialog__backdrop" data-dismiss-confirm></div>\n'
             '  <div class="confirm-dialog__panel rounded-container border '
-            'border-border-default bg-surface-1">\n'
+            'border-border-default bg-surface-1" data-modal-scroll>\n'
             "FORM\n"
             "  </div>\n"
             "</div>"
@@ -230,7 +230,7 @@ class TestConfirmDialogShell:
             ">\n"
             '  <div class="confirm-dialog__backdrop" data-dismiss-confirm></div>\n'
             '  <div class="confirm-dialog__panel rounded-container border '
-            'border-border-default bg-surface-1">\n'
+            'border-border-default bg-surface-1" data-modal-scroll>\n'
             "X\n"
             "  </div>\n"
             "</div>"

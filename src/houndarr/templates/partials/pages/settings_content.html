@@ -414,6 +414,8 @@
   .confirm-dialog__panel {
     position: relative;
     width: min(94vw, 30rem);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
     box-shadow: var(--shadow-4), 0 0 0 1px rgba(30, 38, 56, 0.8);
     animation: confirm-in 220ms var(--ease-station);
   }

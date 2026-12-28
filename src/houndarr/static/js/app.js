@@ -36,6 +36,10 @@ window.__houndarrAppController = new AbortController();
   window.addEventListener('pagehide', function () {
     isUnloading = true;
   }, { signal });
+  // The back button can bring this page back as it was left.
+  window.addEventListener('pageshow', function () {
+    isUnloading = false;
+  }, { signal });
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
     if (isUnloading) {
       evt.preventDefault();

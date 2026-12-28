@@ -643,18 +643,19 @@ function initSettingsPage() {
         }
 
         if (targetId === 'admin-security') {
-          // After the password-change form re-renders (success or
-          // validation error) via the /settings/account/password
-          // endpoint, return focus to the first password field so
-          // keyboard users do not lose their place.
-          const firstPwInput = document.querySelector('#current-password');
-          if (firstPwInput) {
-            firstPwInput.focus();
+          // Keyboard users keep their place after a refused password
+          // change.  On a touch screen a focused field keeps the keyboard
+          // up, and iOS scrolls back to it, so there the message takes
+          // the focus.
+          const message = document.querySelector('#admin-security .alert');
+          if (message && window.matchMedia('(pointer: coarse)').matches) {
+            message.tabIndex = -1;
+            message.focus({ preventScroll: true });
+          } else {
+            document.querySelector('#current-password')?.focus();
           }
           // The message is below the button, out of sight in a low window.
-          document
-            .querySelector('#admin-security .alert')
-            ?.scrollIntoView({ block: 'nearest' });
+          message?.scrollIntoView({ block: 'nearest' });
         }
 
         if (targetId === 'add-instance-modal-content') {

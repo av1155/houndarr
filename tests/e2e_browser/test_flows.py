@@ -1220,6 +1220,22 @@ def test_refused_password_message_scrolls_into_view(
 
 
 @pytest.mark.integration
+@pytest.mark.browser_context_args(has_touch=True)
+def test_refused_password_message_takes_the_focus_on_a_touch_screen(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """Focus in a field makes iOS scroll back to it and keep the keyboard up (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": 375, "height": 667})
+    page.goto(f"{houndarr_url}/settings")
+
+    message = _refuse_a_password_change(page, console_guard)
+
+    expect(message).to_be_focused()
+    expect(message).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.integration
 def test_refused_password_message_in_view_moves_nothing(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:

@@ -512,6 +512,21 @@ def test_factory_reset_proxy_username_in_any_script(
     _stub_factory_reset.assert_awaited_once()
 
 
+def test_factory_reset_proxy_username_cannot_write_into_the_log(
+    proxy_app: TestClient, _stub_factory_reset: AsyncMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Byte 0x9b starts a terminal code, like ESC and a bracket."""
+    resp = proxy_app.post(
+        "/settings/admin/factory-reset",
+        data={"confirm_phrase": "RESET", "confirm_username": "al\x9bice"},
+        headers={_AUTH_HEADER: b"al\x9bice", "X-CSRF-Token": _proxy_csrf(proxy_app)},
+    )
+    assert resp.status_code == 200
+
+    [line] = [m for m in caplog.messages if m.startswith("Factory reset triggered")]
+    assert line.isprintable()
+
+
 def test_factory_reset_proxy_refuses_an_accent_typed_by_mistake(
     proxy_app: TestClient, _stub_factory_reset: AsyncMock
 ) -> None:

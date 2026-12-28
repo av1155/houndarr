@@ -1302,6 +1302,30 @@ def test_refused_password_message_takes_the_focus_on_a_touch_screen(
 
 
 @pytest.mark.integration
+@pytest.mark.browser_context_args(has_touch=True)
+def test_refused_password_change_scrolls_only_to_the_message_on_a_touch_screen(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """A scroll to the field as well left the message under Safari's toolbar on iOS 18 (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": 375, "height": 667})
+    page.goto(f"{houndarr_url}/settings")
+    form = _fill_a_password_change(page, console_guard)
+
+    button = form.get_by_role("button", name="Update Password")
+    button.evaluate("e => scrollBy(0, e.getBoundingClientRect().top - innerHeight / 3)")
+    before = page.evaluate("scrollY")
+    with page.expect_response("**/settings/account/password"):
+        button.click()
+    _wait_for_htmx_idle(page)
+    page.wait_for_timeout(200)
+
+    expect(page.locator("#admin-security").get_by_role("alert")).to_be_in_viewport(ratio=1)
+    # The browser may move down by the message's height to keep what is below it in place.
+    assert page.evaluate("scrollY") >= before
+
+
+@pytest.mark.integration
 def test_refused_password_message_in_view_moves_nothing(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:

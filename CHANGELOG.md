@@ -46,11 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stopping Houndarr gives open requests 3 seconds; a connection test to an \*arr that never answers held the stop for about 30 seconds, and Docker kills a container after 10. (#1054)
 - A form post that sends its CSRF token as the `csrf_token` field keeps its other fields; the `What's new` and update check switches were saved as off when the post said on. (#1055)
 - The password form and the `Factory reset` dialog no longer put the password in the page address when htmx does not load. (#1055)
+- A slow DNS lookup during a connection test or a save no longer holds up every other page and the health check, and ends after 10 seconds with a message. (#1060)
+- `docker stop` no longer waits for a DNS lookup that hangs during a search; Docker killed the container after 10 seconds. (#1060)
 
 ### Security
 
 - `starlette` bumped to 1.11.2, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024, #1062)
 - `python-multipart` bumped to 0.0.37, clearing CVE-2026-149228, where a crafted form post costs extra CPU time. (#1024)
+- A form post over 1 MB is refused with HTTP 413; a large one to `/login` or `/setup` could fill the memory without signing in. (#1059)
+- Line breaks and terminal codes in a request's address are escaped in the container log, where a refused visitor could write lines that looked like Houndarr's own. (#1061)
 
 ---
 

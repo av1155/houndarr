@@ -574,7 +574,7 @@ async def run_connection_test(
     except ValueError:
         return ConnectionTestOutcome(ok=False, message="Invalid instance type.", status_code=422)
 
-    url_error = validate_instance_url(url)
+    url_error = await validate_instance_url(url)
     if url_error is not None:
         return ConnectionTestOutcome(ok=False, message=url_error, status_code=422)
 

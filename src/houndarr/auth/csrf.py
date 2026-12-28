@@ -23,11 +23,21 @@ __all__ = ["_CSRF_PROTECTED_METHODS", "submits_csrf_token", "validate_csrf"]
 _CSRF_PROTECTED_METHODS = frozenset(["POST", "PUT", "PATCH", "DELETE"])
 
 
+def _is_body_too_large(exc: Exception) -> bool:
+    """Return True for the error of the size limit, which has a 413 of its own.
+
+    The middlewares around this one read the body in tasks, so it can come
+    inside an exception group.
+    """
+    group = ExceptionGroup("", [exc])
+    return group.subgroup(lambda e: getattr(e, "status_code", None) == 413) is not None
+
+
 async def submits_csrf_token(request: Request, expected: str) -> bool:
     """Return True if the request submits *expected* as its CSRF token.
 
     Reads the ``X-CSRF-Token`` header first (HTMX), then the
-    ``csrf_token`` form field.
+    ``csrf_token`` form field.  A body over the size limit raises.
     """
     submitted: object = request.headers.get("X-CSRF-Token")
     if not submitted:
@@ -37,7 +47,9 @@ async def submits_csrf_token(request: Request, expected: str) -> bool:
             await request.body()
             async with request.form() as form:
                 submitted = form.get("csrf_token")
-        except Exception:
+        except Exception as exc:
+            if _is_body_too_large(exc):
+                raise
             return False
 
     # compare_digest takes text only when it is ASCII, so compare bytes.

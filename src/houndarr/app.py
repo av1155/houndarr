@@ -36,6 +36,9 @@ from houndarr.services.metrics import build_aggregate_cache
 
 logger = logging.getLogger(__name__)
 
+# Forms are the largest requests Houndarr reads, and the largest one is about 5 KB.
+_MAX_BODY_BYTES = 1024 * 1024
+
 _LOG_RETENTION_INTERVAL_SECONDS = 24 * 60 * 60
 
 
@@ -231,6 +234,7 @@ def create_app() -> FastAPI:
         docs_url="/api/docs" if settings.dev else None,
         redoc_url=None,
         lifespan=_lifespan,
+        max_body_size=_MAX_BODY_BYTES,
     )
 
     # -----------------------------------------------------------------------
@@ -262,7 +266,7 @@ def create_app() -> FastAPI:
         """
         if is_hx_request(request):
             logger.warning(
-                "HTMX validation error on %s %s: %s",
+                "HTMX validation error on %s %r: %s",
                 request.method,
                 request.url.path,
                 exc.errors(),

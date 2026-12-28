@@ -50,7 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- `starlette` bumped to 1.11.1, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024)
+- `starlette` bumped to 1.11.2, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024, #1062)
 - `python-multipart` bumped to 0.0.37, clearing CVE-2026-149228, where a crafted form post costs extra CPU time. (#1024)
 - The visitor's address comes from the end of `X-Forwarded-For`, so a visitor behind a trusted proxy that adds to the header no longer gets new sign-in tries by making up an address. (#1056)
 - `X-Forwarded-For` from `127.0.0.1` is ignored unless that address is trusted; a program on the same machine could pass as a trusted proxy and sign in under any name in proxy mode. (#1056)

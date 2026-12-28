@@ -8,7 +8,7 @@
 | Port offsets (with browser host labels) | 5, browser host label `fresh`: `$(rv_bhost fresh 5)` |
 | Network and mocks | network `$(rv_n fi-net)`; mock `$(rv_n fi-mock)` under alias `fi-mock` (`--items 200 --seed 42`), so instance URLs are `http://fi-mock:9100/<app>` |
 | Volumes and fixtures | container and volume `$(rv_n fi)` on a new volume; no fixture. No other scenario reads it (rollback builds its own fresh database); it stays until cleanup for audits and W-verify, and its instances point at `http://fi-mock:9100/<app>`, so anything that boots it again starts a mock under that alias |
-| Locks | `smoke-script` for step 6; `chrome` only for the Chrome walk, taken right before it and released right after |
+| Locks | `chrome` only for the Chrome walk, taken right before it and released right after |
 | Time | about 20 minutes, plus about 16 for the Chrome walk. 1.14.0 run: 16 (about 1.5 of them on failed Chrome screenshots); the Chrome-only rerun 20, of which the walk took 16 |
 | Stop conditions | the container fails to start or turns unhealthy; a save or test writes a `Traceback` or an `ERROR:` line; a refused save changes or adds a row; the security smoke script reports a FAIL or exits nonzero; the stop needs longer than 30 s or exits nonzero |
 | Bullet rows | first run and setup, the Add and Edit instance dialog (connection test messages and colours, type-specific fields, number limits and messages, save locking), scripted form saves and their 422 handling, two-tab and stale-row behaviour, toasts, and the root-path security promises the smoke script checks |
@@ -203,25 +203,14 @@ Expect, from the code at the commit:
 
 ## 6. Security smoke script at the root path
 
-Last before the stop: each run trips the per-IP login bucket for 60 s, and every client of the published port shares that bucket. The script keeps its state in four fixed `/tmp/houndarr_smoke_*` files, so it runs only under the lock and only when no other copy runs:
-
-```bash
-rv_lock smoke-script 9
-```
-
-```bash
-pgrep -fl 'security_smoke_tes[t].sh' || echo "no other smoke run"
-```
-
-The bracket keeps `pgrep` from matching this call's own shell. If another run shows, `rv_unlock smoke-script` and wait. Otherwise:
+Last before the stop: each run trips the per-IP login bucket for 60 s, and every client of the published port shares that bucket.
 
 ```bash
 HOUNDARR_CONTAINER="$(rv_n fi)" bash scripts/security_smoke_test.sh "$(rv_url 5)" "$RV_PASS" > "$RV_ART/logs/fi-smoke.log" 2>&1; echo "smoke exit $?"
-rv_unlock smoke-script
 grep -cF '[FAIL]' "$RV_ART/logs/fi-smoke.log"; grep -cF '[PASS]' "$RV_ART/logs/fi-smoke.log"; grep -F '[WARN]' "$RV_ART/logs/fi-smoke.log"
 ```
 
-Expect: exit 0; 0 `[FAIL]` beside a positive `[PASS]` count; every `[WARN]` line recorded with a reason that holds. The script sweeps the unauthenticated routes, the health body, path traversal, forwarded-for spoofing, API keys in `/api/status`, CSRF on admin routes, the login and factory-reset limiters (wrong passwords only, so nothing is reset), the key file's mode, the Fernet prefixes, a non-root PID 1, and no added capabilities or privileged mode. The URL-base smoke script and this script under a base run in the proxy-helm scenario.
+Expect: exit 0; 0 `[FAIL]` beside a positive `[PASS]` count; every `[WARN]` line recorded with a reason that holds. The script sweeps the unauthenticated routes, the health body, path traversal, forwarded-for spoofing, the key of an instance it adds and removes (in the dashboard, `/api/status`, Settings and the edit form), CSRF on admin routes, the limit that login and factory reset share (wrong passwords only, so nothing is reset), the key file's mode, the stored keys' Fernet prefixes, a non-root PID 1, and no added capabilities or privileged mode. The URL-base smoke script and this script under a base run in the proxy-helm scenario.
 
 ## 7. Stop
 

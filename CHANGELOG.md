@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With proxy sign-in, a `HOUNDARR_TRUSTED_PROXIES` that holds only names such as `nginx` stops the start with a message instead of refusing everyone, and the warning about a wrong entry says which one it is. (#1058)
 - A slow DNS lookup during a connection test or a save no longer holds up every other page and the health check, and ends after 10 seconds with a message. (#1060)
 - `docker stop` no longer waits for a DNS lookup that hangs during a search; Docker killed the container after 10 seconds. (#1060)
+- The `Factory reset` dialog scrolls in a low window, such as a phone held sideways, where its two buttons were out of reach. (#1066)
+- Menu links and buttons work after leaving Houndarr for another page and coming back with the browser's Back button; they did nothing until a reload. (#1068)
+- The message after a refused password change scrolls into view; on a phone it appeared below the visible part of the page. (#1069)
 
 ### Security
 

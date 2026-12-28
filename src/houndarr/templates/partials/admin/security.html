@@ -101,7 +101,7 @@
       </div>
 
       {% if account_error is defined and account_error %}
-      {% call alerts.alert("error", prefix="min-[971px]:col-span-3", extra="text-sm font-sans") %}{{ account_error }}{% endcall %}
+      {% call alerts.alert("error", prefix="min-[971px]:col-span-3", extra="text-sm font-sans", role="alert") %}{{ account_error }}{% endcall %}
       {% endif %}
       {% if account_success is defined and account_success %}
       {% call alerts.alert("success", prefix="min-[971px]:col-span-3", extra="text-sm font-sans") %}{{ account_success }}{% endcall %}

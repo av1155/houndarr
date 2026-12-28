@@ -643,14 +643,24 @@ function initSettingsPage() {
         }
 
         if (targetId === 'admin-security') {
-          // After the password-change form re-renders (success or
-          // validation error) via the /settings/account/password
-          // endpoint, return focus to the first password field so
-          // keyboard users do not lose their place.
-          const firstPwInput = document.querySelector('#current-password');
-          if (firstPwInput) {
-            firstPwInput.focus();
+          // Keyboard users keep their place after a refused password
+          // change.  On a touch screen a focused field keeps the keyboard
+          // up, and iOS scrolls back to it, so there the message takes
+          // the focus.  It is also all that scrolls there: iOS 18 loses
+          // the second of two scrolls while the keyboard closes.
+          // preventScroll because WebKit scrolls to a focused element
+          // only after this ran, and could hide the message.
+          const message = document.querySelector('#admin-security .alert');
+          if (message && window.matchMedia('(pointer: coarse)').matches) {
+            message.tabIndex = -1;
+            message.focus({ preventScroll: true });
+          } else {
+            const firstField = document.querySelector('#current-password');
+            firstField?.focus({ preventScroll: true });
+            firstField?.scrollIntoView({ block: 'nearest' });
           }
+          // The message last, because a low window has no room for both.
+          message?.scrollIntoView({ block: 'nearest' });
         }
 
         if (targetId === 'add-instance-modal-content') {
@@ -881,6 +891,12 @@ function initSettingsPage() {
       return li;
     }
 
+    function show() {
+      dialog.classList.remove('hidden');
+      // Browsers bring a hidden element back at its old scroll position.
+      dialog.querySelector('.confirm-dialog__panel').scrollTop = 0;
+    }
+
     function openFor(kind) {
       const copy = COPY[kind];
       if (!copy) return;
@@ -938,7 +954,7 @@ function initSettingsPage() {
         confirmGo.disabled = false;
       }
 
-      dialog.classList.remove('hidden');
+      show();
       setTimeout(() => {
         if (copy.requiresTyped) {
           // Taking focus back from the second field would send the rest of
@@ -981,7 +997,7 @@ function initSettingsPage() {
       confirmGo.textContent = cta;
       confirmGo.disabled = false;
       pendingCustomConfirm = onConfirm;
-      dialog.classList.remove('hidden');
+      show();
       setTimeout(() => confirmGo.focus(), 40);
     }
 

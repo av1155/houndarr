@@ -110,8 +110,8 @@ _remove_instance() {
 }
 
 # An interrupted run still removes the session cookie and the instance, also
-# when a second signal arrives.  Without the last trap, bash 5.3 skips the first
-# one after a closed pipe.
+# when a second signal arrives.  The last trap lets an add that is under way
+# finish, so its id is known.
 trap 'trap "" HUP INT PIPE QUIT TERM; rm -rf "$TMP"; _remove_instance' EXIT
 trap 'trap "" HUP INT PIPE QUIT TERM; exit 1' HUP INT PIPE QUIT TERM
 

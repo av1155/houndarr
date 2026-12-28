@@ -48,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `starlette` bumped to 1.11.2, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024, #1062)
 - `python-multipart` bumped to 0.0.37, clearing CVE-2026-149228, where a crafted form post costs extra CPU time. (#1024)
-- A request over 1 MB is refused with HTTP 413; a large form post to `/login` or `/setup` could fill the memory without signing in. (#1059)
+- A form post over 1 MB is refused with HTTP 413; a large one to `/login` or `/setup` could fill the memory without signing in. (#1059)
 - Line breaks and terminal codes in a request's address are escaped in the container log, where a refused visitor could write lines that looked like Houndarr's own. (#1061)
 
 ---

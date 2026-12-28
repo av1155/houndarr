@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import runpy
 import signal
 import socket
 import subprocess
@@ -194,6 +195,18 @@ def test_sigterm_ends_process_1_after_the_shutdown(monkeypatch: pytest.MonkeyPat
     assert calls == [(signal.SIGTERM, signal.SIG_DFL), signal.SIGTERM, "exit 0"]
 
 
+def test_the_program_handles_sigterm_before_it_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed: dict[int, str] = {}
+    monkeypatch.setattr(signal, "signal", lambda sig, fn: installed.update({sig: fn.__name__}))
+    monkeypatch.setattr(sys, "argv", ["houndarr", "--version"])
+    monkeypatch.delitem(sys.modules, "houndarr.__main__")
+
+    with pytest.raises(SystemExit):
+        runpy.run_module("houndarr", run_name="__main__")
+
+    assert installed == {signal.SIGTERM: "_end_at_once"}
+
+
 # Forged log lines (#1061)
 
 _FORGED = "/%0a2026-01-01%20ERROR%20forged%1b[31m"
@@ -219,13 +232,28 @@ def test_a_path_cannot_forge_a_log_line_at_the_token_check(
     _assert_one_plain_line(_logged(caplog, "CSRF validation failed"))
 
 
+def test_a_path_cannot_forge_a_log_line_at_a_refused_value(
+    app: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An htmx request with a bad instance number gets a line of its own."""
+    _sign_in(app)
+    headers = {**csrf_headers(app), "HX-Request": "true"}
+    with caplog.at_level(logging.WARNING):
+        assert app.delete(f"/settings/instances{_FORGED}", headers=headers).status_code == 422
+
+    _assert_one_plain_line(_logged(caplog, "HTMX validation error"))
+
+
 @pytest.mark.parametrize(
     ("trusted", "headers", "start"),
     [
         pytest.param("10.0.0.1", {}, "Proxy auth: blocked request", id="not the proxy"),
         pytest.param("127.0.0.1", {}, "Proxy auth: missing header", id="no user name"),
         pytest.param(
-            "127.0.0.1", {"Remote-User": "alice"}, "CSRF validation failed", id="no token"
+            "127.0.0.1",
+            {"Remote-User": b"al\x9bice"},
+            "CSRF validation failed",
+            id="no token, and a terminal code in the user name",
         ),
     ],
 )
@@ -233,7 +261,7 @@ def test_a_path_cannot_forge_a_log_line_in_proxy_mode(
     tmp_data_dir: str,
     caplog: pytest.LogCaptureFixture,
     trusted: str,
-    headers: dict[str, str],
+    headers: dict[str, bytes],
     start: str,
 ) -> None:
     with _behind_a_proxy(tmp_data_dir, trusted) as client:

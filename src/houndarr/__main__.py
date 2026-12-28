@@ -283,6 +283,9 @@ def cli(
         # Every worker runs the lifespan, so a second one would search each
         # instance twice.  Naming the count stops uvicorn reading WEB_CONCURRENCY.
         workers=1,
+        # Without a limit one open request holds the stop until docker kills the
+        # container after 10 s.  The rest of the shutdown can take 5 s of those.
+        timeout_graceful_shutdown=3,
         # uvicorn would believe X-Forwarded-For from 127.0.0.1, whatever
         # HOUNDARR_TRUSTED_PROXIES says, and hide the proxy's own address.
         proxy_headers=False,

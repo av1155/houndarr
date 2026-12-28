@@ -13,6 +13,14 @@ import bcrypt
 
 BCRYPT_COST = 12
 
+# bcrypt refuses anything longer, and it counts bytes: "é" takes two.
+PASSWORD_MAX_BYTES = 72
+
+
+def is_password_too_long(password: str) -> bool:
+    """Return True when bcrypt cannot hash *password*."""
+    return len(password.encode()) > PASSWORD_MAX_BYTES
+
 
 def hash_password(password: str) -> str:
     """Hash a plain-text password with bcrypt cost 12."""

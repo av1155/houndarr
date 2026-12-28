@@ -28,6 +28,7 @@ from houndarr.auth import (
     SESSION_COOKIE_NAME,
     SESSION_MAX_AGE_SECONDS,
 )
+from houndarr.auth.csrf import submits_csrf_token
 from houndarr.clients._wire_models import SystemStatus
 from houndarr.clients.base import ArrClient
 from tests.conftest import csrf_headers
@@ -578,16 +579,17 @@ class TestCSRFImplementation:
         )
         assert resp.headers["location"] == "/setup"
 
-    def test_validate_csrf_uses_compare_digest(self) -> None:
-        """validate_csrf must use hmac.compare_digest for constant-time comparison.
+    @pytest.mark.parametrize("validator", ["validate_csrf", "_validate_proxy_csrf"])
+    def test_validate_csrf_uses_compare_digest(self, validator: str) -> None:
+        """Both sign-in modes must use hmac.compare_digest for constant-time comparison.
 
         Non-constant-time comparison (==) can leak token length via timing.
-        This test inspects the source of validate_csrf to assert compare_digest
-        is called rather than a plain equality check.
+        This test inspects the source of the shared check to assert
+        compare_digest is called rather than a plain equality check.
         """
-        source = inspect.getsource(_auth_module.validate_csrf)
-        assert "compare_digest" in source, (
-            "validate_csrf does not call compare_digest; "
+        assert "submits_csrf_token(" in inspect.getsource(getattr(_auth_module, validator))
+        assert "compare_digest(" in inspect.getsource(submits_csrf_token), (
+            "submits_csrf_token does not call compare_digest; "
             "replace with constant-time comparison to prevent timing attacks"
         )
 

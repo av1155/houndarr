@@ -20,6 +20,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from houndarr.repositories.instances import is_possible_id
 from houndarr.routes._templates import get_templates
 from houndarr.services.log_query import (
     LIMIT_DEFAULT,
@@ -57,7 +58,7 @@ def parse_instance_ids(raw: list[str] | None) -> tuple[int, ...]:
         no meaningful value was supplied.
 
     Raises:
-        HTTPException: If any non-empty value is not an integer.
+        HTTPException: If any non-empty value is not an integer an id can be.
     """
     if not raw:
         return ()
@@ -70,6 +71,8 @@ def parse_instance_ids(raw: list[str] | None) -> tuple[int, ...]:
             parsed = int(value)
         except ValueError as exc:  # pragma: no cover - defensive path
             raise HTTPException(status_code=422, detail="instance_id must be an integer") from exc
+        if not is_possible_id(parsed):
+            raise HTTPException(status_code=422, detail="instance_id is out of range")
         if parsed not in seen:
             seen.add(parsed)
             ordered.append(parsed)

@@ -7,6 +7,8 @@
     - factory:   danger, typed RESET + (password | proxy username)
   The <form> inside is what actually POSTs on confirm; hx-post is set
   dynamically by the JS so the same dialog serves all three actions.
+  Without htmx the browser submits it to this page, which refuses a
+  post; as a GET the password would end up in the address.
 #}
 {%- import "_macros/forms.html" as forms -%}
 {%- import "_macros/buttons.html" as buttons -%}
@@ -14,6 +16,7 @@
 {% call modals.confirm_dialog_shell() %}
     <form
       id="confirm-form"
+      method="post"
       data-confirm-form
       hx-target="#admin-flash"
       hx-swap="innerHTML"

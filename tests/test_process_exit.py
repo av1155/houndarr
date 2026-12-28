@@ -11,7 +11,9 @@ import asyncio
 import logging
 import os
 import queue
+import re
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -605,11 +607,29 @@ def _read_until(
                 return
 
 
-def _run_cli_and_interrupt(data_dir: Path, *, twice: bool = False) -> tuple[int, str]:
+def _open_unfinished_post(address: str) -> socket.socket:
+    """Send half a login form to *address*, the line in which uvicorn names its port."""
+    port = re.search(r"http://127\.0\.0\.1:(\d+)", address)
+    assert port is not None, address
+    client = socket.create_connection(("127.0.0.1", int(port[1])), timeout=30)
+    client.sendall(
+        b"POST /login HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 1000\r\n"
+        b"Content-Type: application/x-www-form-urlencoded\r\n\r\n"
+    )
+    # The server asks for the body only once the app is waiting for it.
+    assert b"100 Continue" in client.recv(1024)
+    client.sendall(b"username=a")
+    return client
+
+
+def _run_cli_and_interrupt(
+    data_dir: Path, *, twice: bool = False, unfinished_post: bool = False
+) -> tuple[int, str]:
     """Run the CLI until uvicorn reports startup, stop it with SIGINT, return its exit and output.
 
     With *twice*, a second SIGINT follows once uvicorn logs ``Shutting down``,
     which leaves it at least the 0.1 s it sleeps before the lifespan shutdown.
+    With *unfinished_post*, a client is in the middle of sending a form.
     """
     lines: queue.Queue[str] = queue.Queue()
     output: list[str] = []
@@ -625,9 +645,13 @@ def _run_cli_and_interrupt(data_dir: Path, *, twice: bool = False) -> tuple[int,
         reader = threading.Thread(target=_pump, args=(proc.stdout, lines), daemon=True)
         reader.start()
         started = False
+        client: socket.socket | None = None
         try:
             _read_until("Application startup complete.", lines, output, reader)
             started = True
+            if unfinished_post:
+                _read_until("Uvicorn running on", lines, output, reader)
+                client = _open_unfinished_post(output[-1])
         finally:
             proc.send_signal(signal.SIGINT)
             if twice and started:
@@ -639,6 +663,9 @@ def _run_cli_and_interrupt(data_dir: Path, *, twice: bool = False) -> tuple[int,
                 proc.kill()
                 proc.wait()
                 pytest.fail("houndarr was still running 30 s after SIGINT")
+            finally:
+                if client is not None:
+                    client.close()
         reader.join(timeout=5)
     while not lines.empty():
         output.append(lines.get_nowait())
@@ -694,6 +721,15 @@ def test_cli_ends_quietly_on_a_second_ctrl_c(tmp_path: Path) -> None:
     assert returncode == 0, output
     assert "Traceback" not in output
     assert "Houndarr shutting down" in output
+
+
+def test_cli_ends_while_a_client_is_still_sending_a_form(tmp_path: Path) -> None:
+    returncode, output = _run_cli_and_interrupt(tmp_path, unfinished_post=True)
+
+    assert returncode == 0, output
+    assert "timeout graceful shutdown exceeded" in output
+    assert "Application shutdown complete." in output
+    assert not (tmp_path / "houndarr.db-wal").exists()
 
 
 def test_cli_exits_when_the_master_key_file_is_damaged(tmp_path: Path) -> None:

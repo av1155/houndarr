@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -275,7 +276,7 @@ def create_app() -> FastAPI:
                 status_code=422,
                 headers={"HX-Reswap": "none"},
             )
-        return JSONResponse(status_code=422, content={"detail": exc.errors()})
+        return await request_validation_exception_handler(request, exc)
 
     # -----------------------------------------------------------------------
     # Middleware (order matters: outermost = first to receive request)

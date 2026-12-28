@@ -146,6 +146,16 @@ def test_dev_reload_child_logs_houndarr_debug(
     assert logging.getLogger("aiosqlite").getEffectiveLevel() == logging.INFO
 
 
+def test_cli_leaves_the_shutdown_enough_of_dockers_ten_seconds(
+    uvicorn_kwargs: dict[str, Any], tmp_path: Path
+) -> None:
+    """Open requests get their time first, and the rest can take 5 seconds (#1054)."""
+    result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert 0 < uvicorn_kwargs["timeout_graceful_shutdown"] < 10 - 5
+
+
 @pytest.mark.parametrize(
     ("value", "warns"),
     [

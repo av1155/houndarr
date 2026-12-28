@@ -17,13 +17,13 @@ from fastapi import Request
 
 from houndarr.auth.session import get_session_csrf_token
 
-__all__ = ["_CSRF_PROTECTED_METHODS", "is_body_too_large", "validate_csrf"]
+__all__ = ["_CSRF_PROTECTED_METHODS", "submits_csrf_token", "validate_csrf"]
 
 # HTTP methods that mutate state and require CSRF protection.
 _CSRF_PROTECTED_METHODS = frozenset(["POST", "PUT", "PATCH", "DELETE"])
 
 
-def is_body_too_large(exc: Exception) -> bool:
+def _is_body_too_large(exc: Exception) -> bool:
     """Return True for the error of the size limit, which has a 413 of its own.
 
     The middlewares around this one read the body in tasks, so it can come
@@ -31,6 +31,29 @@ def is_body_too_large(exc: Exception) -> bool:
     """
     group = ExceptionGroup("", [exc])
     return group.subgroup(lambda e: getattr(e, "status_code", None) == 413) is not None
+
+
+async def submits_csrf_token(request: Request, expected: str) -> bool:
+    """Return True if the request submits *expected* as its CSRF token.
+
+    Reads the ``X-CSRF-Token`` header first (HTMX), then the
+    ``csrf_token`` form field.  A body over the size limit raises.
+    """
+    submitted: object = request.headers.get("X-CSRF-Token")
+    if not submitted:
+        try:
+            # The middleware hands the route a body only if body() read it;
+            # after form() alone the route would get an empty form.
+            await request.body()
+            async with request.form() as form:
+                submitted = form.get("csrf_token")
+        except Exception as exc:
+            if _is_body_too_large(exc):
+                raise
+            return False
+
+    # compare_digest takes text only when it is ASCII, so compare bytes.
+    return isinstance(submitted, str) and compare_digest(submitted.encode(), expected.encode())
 
 
 async def validate_csrf(request: Request) -> bool:
@@ -53,20 +76,4 @@ async def validate_csrf(request: Request) -> bool:
     expected = await get_session_csrf_token(request)
     if not expected:
         return False
-
-    # Try header first (HTMX), then form body
-    submitted = request.headers.get("X-CSRF-Token")
-    if not submitted:
-        # Form data requires us to peek at the body; HTMX always uses the header
-        try:
-            form = await request.form()
-            submitted = form.get("csrf_token")  # type: ignore[assignment]
-        except Exception as exc:
-            if is_body_too_large(exc):
-                raise
-            return False
-
-    if not submitted:
-        return False
-
-    return compare_digest(str(submitted), expected)
+    return await submits_csrf_token(request, expected)

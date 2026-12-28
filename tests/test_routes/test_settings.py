@@ -1276,7 +1276,7 @@ def test_password_change_success(app: TestClient) -> None:
             "new_password": "BetterPass2!",
             "new_password_confirm": "BetterPass2!",
         },
-        headers=csrf_headers(app),
+        headers={**csrf_headers(app), "HX-Request": "true"},
     )
     assert resp.status_code == 200
     assert b"Password updated successfully" in resp.content
@@ -1354,7 +1354,7 @@ def test_password_change_sets_hx_refresh_header(app: TestClient) -> None:
             "new_password": "BetterPass2!",
             "new_password_confirm": "BetterPass2!",
         },
-        headers=csrf_headers(app),
+        headers={**csrf_headers(app), "HX-Request": "true"},
     )
     assert resp.status_code == 200
     assert resp.headers.get("HX-Refresh") == "true"

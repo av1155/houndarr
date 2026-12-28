@@ -9,11 +9,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from houndarr import __version__
 from houndarr.auth import (
+    PASSWORD_MAX_BYTES,
     check_credentials,
     check_login_rate_limit,
     clear_login_attempts,
     clear_session,
     create_session,
+    is_password_too_long,
     is_setup_complete,
     normalize_username,
     record_failed_login,
@@ -95,6 +97,18 @@ async def setup_post(
             status_code=422,
             show_nav=False,
             error="Password must be at least 8 characters.",
+        )
+
+    if is_password_too_long(password):
+        return _render(
+            request,
+            "setup.html",
+            status_code=422,
+            show_nav=False,
+            error=(
+                f"Password must be at most {PASSWORD_MAX_BYTES} characters. "
+                "Accented letters and emoji count as more than one."
+            ),
         )
 
     if password != password_confirm:

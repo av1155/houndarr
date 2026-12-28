@@ -38,7 +38,13 @@ from houndarr.auth.csrf import _CSRF_PROTECTED_METHODS, validate_csrf
 from houndarr.auth.houndarr_api_key import generate_api_key, hash_api_key, verify_api_key
 from houndarr.auth.identity import resolve_signed_in_as
 from houndarr.auth.middleware import _API_KEY_PATHS, _LOGOUT_PATH, _PUBLIC_PATHS, AuthMiddleware
-from houndarr.auth.password import BCRYPT_COST, hash_password, verify_password
+from houndarr.auth.password import (
+    BCRYPT_COST,
+    PASSWORD_MAX_BYTES,
+    hash_password,
+    is_password_too_long,
+    verify_password,
+)
 from houndarr.auth.proxy_auth import (
     _PROXY_DEAD_PATHS,
     _ensure_proxy_csrf_cookie,
@@ -94,6 +100,7 @@ from houndarr.auth.setup import (
 __all__ = [
     "BCRYPT_COST",
     "CSRF_COOKIE_NAME",
+    "PASSWORD_MAX_BYTES",
     "SESSION_COOKIE_NAME",
     "SESSION_MAX_AGE_SECONDS",
     "USERNAME_MAX_LENGTH",
@@ -131,6 +138,7 @@ __all__ = [
     "get_username",
     "hash_api_key",
     "hash_password",
+    "is_password_too_long",
     "is_setup_complete",
     "normalize_username",
     "periodic_rate_limit_sweep",

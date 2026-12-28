@@ -722,17 +722,22 @@ function initSettingsPage() {
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let animating = false;
 
-    // Always start collapsed. No persistence: refresh, re-login, and
-    // HTMX navigation away-and-back all reset to closed so the page
-    // leads with Instances. A stale localStorage flag from an earlier
-    // build could still be around on returning users; clear it so the
-    // key does not linger.
+    // Start collapsed. No persistence: refresh, re-login, and HTMX
+    // navigation away-and-back all reset to closed so the page leads
+    // with Instances. Only a refused password change posted without
+    // htmx comes back open, once, to show its message. A stale
+    // localStorage flag from an earlier build could still be around on
+    // returning users; clear it so the key does not linger.
     try { localStorage.removeItem('houndarr.adminOpen'); } catch { /* ignore */ }
-    panel.setAttribute('data-open', 'false');
-    toggle.setAttribute('aria-expanded', 'false');
-    body.style.transition = '';
-    body.style.height = '0px';
-    body.style.opacity = '0';
+    const startOpen = panel.hasAttribute('data-start-open');
+    panel.removeAttribute('data-start-open');
+    setOpenAtOnce(startOpen);
+    if (startOpen) {
+      panel.querySelector('#admin-security .alert')?.scrollIntoView({ block: 'center' });
+      // htmx reloads the page after a successful change, and the form's
+      // address, where this page came from, only takes posts.
+      history.replaceState(history.state, '', `${BASE_PATH}/settings`);
+    }
 
     toggle.addEventListener('click', () => {
       if (animating) return;
@@ -740,13 +745,17 @@ function initSettingsPage() {
       setOpen(!isOpen);
     }, { signal });
 
+    function setOpenAtOnce(shouldOpen) {
+      panel.setAttribute('data-open', String(shouldOpen));
+      toggle.setAttribute('aria-expanded', String(shouldOpen));
+      body.style.transition = '';
+      body.style.height = shouldOpen ? 'auto' : '0px';
+      body.style.opacity = shouldOpen ? '1' : '0';
+    }
+
     function setOpen(shouldOpen) {
       if (prefersReduced) {
-        panel.setAttribute('data-open', String(shouldOpen));
-        toggle.setAttribute('aria-expanded', String(shouldOpen));
-        body.style.transition = '';
-        body.style.height = shouldOpen ? 'auto' : '0px';
-        body.style.opacity = shouldOpen ? '1' : '0';
+        setOpenAtOnce(shouldOpen);
         return;
       }
 

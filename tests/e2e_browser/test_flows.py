@@ -165,6 +165,15 @@ def _open_admin_dropdown(page: Page) -> None:
     )
 
 
+def _open_admin_without_htmx(page: Page, houndarr_url: str, console_guard) -> None:
+    """Open Settings > Admin in a browser that could not load htmx."""
+    for p in (r"Failed to load resource", r"htmx"):
+        console_guard.allow(p)
+    page.route("**/static/js/htmx.min.js*", lambda route: route.abort())
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+
+
 # Every type-gated control in the instance form, with the types that show it.
 _TYPE_GATED_CONTROLS: tuple[tuple[str, frozenset[str]], ...] = (
     ('p:has-text("Sonarr-based, focuses on studios.")', frozenset({"whisparr_v2"})),
@@ -1040,6 +1049,147 @@ def test_password_change_4xx_renders_error(
     # Focus is restored to the first password input so keyboard users do
     # not land on document.body after the submit button is replaced.
     expect(page.locator("#current-password")).to_be_focused(timeout=5_000)
+
+
+@pytest.mark.integration
+def test_password_button_stays_usable_when_the_request_is_lost(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """The submit lock skips forms htmx sends: no page load follows to unlock them."""
+    for p in (r"Failed to load resource", r"htmx"):
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.route("**/settings/account/password", lambda route: route.abort())
+
+    form = page.locator("#admin-security form")
+    form.locator('input[name="current_password"]').fill("WrongOldPass1!")
+    form.locator('input[name="new_password"]').fill("NewValidPass1!")
+    form.locator('input[name="new_password_confirm"]').fill("NewValidPass1!")
+    button = form.get_by_role("button", name="Update Password")
+    with page.expect_event("requestfailed", lambda r: r.url.endswith("/settings/account/password")):
+        button.click()
+    _wait_for_htmx_idle(page)
+
+    expect(button).to_be_enabled()
+
+
+@pytest.mark.integration
+def test_password_form_works_without_htmx(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """When htmx does not load, the browser submits the form itself (#1055).
+
+    The passwords have to stay out of the address, the route has to get
+    them, and the answer has to be visible.  New passwords that differ
+    change nothing and use up no sign-in.
+    """
+    from tests.e2e_browser.conftest import ADMIN_PASS
+
+    page = logged_in_page
+    _open_admin_without_htmx(page, houndarr_url, console_guard)
+
+    form = page.locator("#admin-security form")
+    form.locator('input[name="current_password"]').fill(ADMIN_PASS)
+    form.locator('input[name="new_password"]').fill("NewValidPass1!")
+    form.locator('input[name="new_password_confirm"]').fill("OtherValidPass1!")
+    posts: list[str] = []
+    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+    with page.expect_navigation() as navigation:
+        # Chromium merges two clicks without a delay into one post.
+        form.get_by_role("button", name="Update Password").dblclick(delay=60)
+
+    # A second post would check the old password against the new one, and its
+    # answer is the one the browser shows.
+    assert posts == [f"{houndarr_url}/settings/account/password"]
+    assert navigation.value.status == 422
+    message = page.locator("#admin-security").get_by_text("New passwords do not match.")
+    expect(message).to_be_in_viewport()
+    expect(page.locator("#admin-toggle")).to_have_attribute("aria-expanded", "true")
+
+    # Only that page opens the panel by itself, and htmx may restore it later.
+    assert page.locator("[data-start-open]").count() == 0
+
+    # htmx reloads the page this way after a successful change, if it loads
+    # by then.  At the form's own address that ends on an error page.
+    expect(page).to_have_url(f"{houndarr_url}/settings")
+    with page.expect_navigation() as reloaded:
+        page.evaluate("location.reload()")
+    assert reloaded.value.status == 200
+    expect(page.locator("#admin-toggle")).to_have_attribute("aria-expanded", "false")
+
+
+@pytest.mark.integration
+def test_password_form_is_sent_once_while_htmx_still_loads(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """The browser sends the form itself until htmx is there."""
+    for p in (r"Failed to load resource", r"htmx"):
+        console_guard.allow(p)
+    page = logged_in_page
+    loading: list[Route] = []
+    page.route("**/static/js/htmx.min.js*", loading.append)
+    page.goto(f"{houndarr_url}/settings", wait_until="commit")
+    _open_admin_dropdown(page)
+    posts: list[str] = []
+    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+
+    form = page.locator("#admin-security form")
+    form.locator('input[name="current_password"]').fill("WrongOldPass1!")
+    form.locator('input[name="new_password"]').fill("NewValidPass1!")
+    form.locator('input[name="new_password_confirm"]').fill("OtherValidPass1!")
+    form.get_by_role("button", name="Update Password").dblclick(delay=60)
+    expect(page.get_by_text("Current password is incorrect.")).to_be_visible()
+
+    assert posts == [f"{houndarr_url}/settings/account/password"]
+    for route in loading:
+        route.abort()
+
+
+@pytest.mark.integration
+def test_the_submit_button_works_after_the_back_button(page: Page, houndarr_url: str) -> None:
+    """Browsers can bring a page back the way its submit left it."""
+    page.goto(f"{houndarr_url}/login")
+    page.get_by_role("textbox", name="Username").fill("nobody")
+    page.get_by_role("textbox", name="Password").fill("WrongPass1!")
+    page.route("**/login", lambda route: route.abort())
+
+    # In one step, because Playwright can't look at a page that is being left.
+    disabled = page.evaluate(
+        """() => {
+            const button = document.querySelector('form button[type="submit"]');
+            const shown = (persisted) => {
+                dispatchEvent(new PageTransitionEvent('pageshow', {persisted}));
+                return button.disabled;
+            };
+            button.click();
+            return [button.disabled, shown(false), shown(true)];
+        }"""
+    )
+
+    assert disabled == [True, True, False]
+
+
+@pytest.mark.integration
+def test_factory_reset_without_htmx_keeps_the_password_out_of_the_address(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """The dialog has no address of its own, so the page refuses the post (#1055)."""
+    from tests.e2e_browser.conftest import ADMIN_PASS
+
+    page = logged_in_page
+    _open_admin_without_htmx(page, houndarr_url, console_guard)
+
+    page.locator('[data-confirm-reset="factory"]').click()
+    form = page.locator("#confirm-form")
+    form.locator('input[name="confirm_phrase"]').fill("RESET")
+    form.locator('input[name="current_password"]').fill(ADMIN_PASS)
+    with page.expect_navigation() as navigation:
+        form.evaluate("f => f.requestSubmit()")
+
+    assert page.url == f"{houndarr_url}/settings"
+    assert navigation.value.status == 405
 
 
 # ---------------------------------------------------------------------------

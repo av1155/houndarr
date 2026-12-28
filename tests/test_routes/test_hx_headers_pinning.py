@@ -51,7 +51,7 @@ class TestAccountPasswordHeaders:
                 "new_password": "BrandNew2@",
                 "new_password_confirm": "BrandNew2@",
             },
-            headers=csrf_headers(logged_in_client),
+            headers={**csrf_headers(logged_in_client), "HX-Request": "true"},
         )
         assert resp.headers.get("HX-Refresh") == "true"
 

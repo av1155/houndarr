@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Proxy sign-in works with a proxy on `127.0.0.1` that sends `X-Forwarded-For`; Houndarr took the visitor for the proxy and answered 403. (#1056)
 - A proxy user name with accents or in another script shows correctly in Settings and can confirm a factory reset, which gave HTTP 500 for any typed name. (#1057)
 - Spaces around the name in `HOUNDARR_AUTH_PROXY_HEADER` are ignored, and a name no request can carry, such as `Remote User`, stops the start with a message; it let Houndarr start and refuse everyone. (#1058)
+- With proxy sign-in, a `HOUNDARR_TRUSTED_PROXIES` that holds only names such as `nginx` stops the start with a message instead of refusing everyone, and the warning about a wrong entry says which one it is. (#1058)
 
 ### Security
 

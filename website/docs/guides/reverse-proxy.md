@@ -21,7 +21,7 @@ When running behind a reverse proxy with HTTPS:
 1. Set `HOUNDARR_SECURE_COOKIES=true` so session cookies require
    HTTPS.
 2. Set `HOUNDARR_TRUSTED_PROXIES` to your proxy's IP or subnet
-   (e.g. `172.18.0.1` or `172.18.0.0/16`) so the login rate limiter
+   (e.g. `172.18.0.5` or `172.18.0.0/16`) so the login rate limiter
    sees real client IPs via `X-Forwarded-For`.
 3. Proxy all traffic to `http://houndarr:8877`.
 
@@ -149,8 +149,8 @@ see [Credential Handling](/docs/security/credential-handling#cookies).
 ## Trusted proxies
 
 The `HOUNDARR_TRUSTED_PROXIES` variable accepts a comma-separated
-list of IP addresses or CIDR subnets (for example `172.18.0.1` or
-`172.18.0.0/16`). For a request from one of them, Houndarr takes the
+list of IP addresses or CIDR subnets (for example `172.18.0.5` or
+`172.18.0.0/16`), not host names. For a request from one of them, Houndarr takes the
 visitor's address from the `X-Forwarded-For` header: the last entry
 that isn't a trusted proxy itself. The limit on failed sign-ins
 counts that address.

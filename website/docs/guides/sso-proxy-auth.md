@@ -47,9 +47,10 @@ Three settings must all be set together:
 | `HOUNDARR_TRUSTED_PROXIES` | Your proxy's IP or subnet; requests from other IPs are blocked |
 
 Houndarr refuses to start if `AUTH_MODE=proxy` is set without both
-of the other two variables. The auth header name cannot contain
-spaces or a colon, and cannot be a reserved HTTP header (`Cookie`,
-`Authorization`, `Host`, and so on).
+of the other two variables, or when no trusted proxy is an IP address
+or subnet. The auth header name cannot contain spaces or a colon, and
+cannot be a reserved HTTP header (`Cookie`, `Authorization`, `Host`,
+and so on).
 
 :::warning[Expose only the port your proxy sits in front of]
 
@@ -213,7 +214,7 @@ services:
 | `/api/health` | Still public, no auth required |
 | `/api/v1/widget` | Requires `X-Api-Key`; proxy sessions and proxy-auth headers do not authorize it |
 | CSRF | Still enforced on mutations via double-submit cookie |
-| Startup | Logs the configured auth mode and trusted proxy range |
+| Startup | Logs the configured auth mode |
 
 See [Admin actions](/docs/guides/admin-actions) for what each button in
 Settings > Admin does and when to use it.

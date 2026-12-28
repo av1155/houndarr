@@ -91,6 +91,37 @@ def test_validate_proxy_mode_missing_trusted_proxies() -> None:
     assert any("HOUNDARR_TRUSTED_PROXIES" in e for e in errors)
 
 
+@pytest.mark.parametrize("trusted", ["nginx", "nginx, 10.0.0", "http://10.0.0.1", " , "])
+def test_validate_proxy_mode_unusable_trusted_proxies(trusted: str) -> None:
+    """Without one usable address every request would be refused (#1058)."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header="Remote-User",
+        trusted_proxies=trusted,
+    )
+    errors = settings.validate_auth_config()
+    assert len(errors) == 1
+    assert "HOUNDARR_TRUSTED_PROXIES" in errors[0]
+    assert "not its name" in errors[0]
+
+
+def test_warning_names_the_unusable_trusted_proxy(caplog: pytest.LogCaptureFixture) -> None:
+    """One wrong entry leaves the rest of the list working."""
+    settings = AppSettings(
+        data_dir="/tmp/test",
+        auth_mode="proxy",
+        auth_proxy_header="Remote-User",
+        trusted_proxies="10.0.0.1, nginx, 172.18.0.0/99",
+    )
+    assert settings.validate_auth_config() == []
+
+    assert [r.getMessage() for r in caplog.records] == [
+        f"HOUNDARR_TRUSTED_PROXIES: entry {n} is not an IP address or subnet; skipping it"
+        for n in (2, 3)
+    ]
+
+
 def test_validate_proxy_mode_missing_both() -> None:
     """Proxy mode without both header and trusted proxies returns two errors."""
     settings = AppSettings(

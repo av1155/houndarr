@@ -81,12 +81,11 @@ def parse_address(text: str) -> IPv4Address | IPv6Address:
     """Return the IP address in *text*, or raise :class:`ValueError`.
 
     A proxy that listens on IPv6 and IPv4 at once writes ``::ffff:10.0.0.9``
-    for an IPv4 address, which is returned as that IPv4 address.  The zone
-    after a ``%`` can be any text and is dropped.
+    for an IPv4 address, which is returned as that IPv4 address.
     """
     address = ipaddress.ip_address(text)
     if isinstance(address, IPv6Address):
-        return address.ipv4_mapped or IPv6Address(int(address))
+        return address.ipv4_mapped or address
     return address
 
 
@@ -134,22 +133,21 @@ def _parse_trusted_proxies(raw: str) -> TrustedProxies:
         return TrustedProxies(frozenset(), ())
     addresses: set[IPv4Address | IPv6Address] = set()
     networks: list[IPv4Network | IPv6Network] = []
-    for entry in raw.split(","):
+    for position, entry in enumerate(raw.split(","), start=1):
         entry = entry.strip()
         if not entry:
             continue
-        if "/" in entry:
-            try:
+        try:
+            if "/" in entry:
                 networks.append(_parse_network(entry))
-            except ValueError:
-                logger.warning(
-                    "HOUNDARR_TRUSTED_PROXIES contains an invalid subnet entry; skipping it"
-                )
-        else:
-            try:
+            else:
                 addresses.add(parse_address(entry))
-            except ValueError:
-                logger.warning("HOUNDARR_TRUSTED_PROXIES contains an invalid IP entry; skipping it")
+        except ValueError:
+            # The position, because code scanning takes the entry itself for a secret.
+            logger.warning(
+                "HOUNDARR_TRUSTED_PROXIES: entry %d is not an IP address or subnet; skipping it",
+                position,
+            )
     return TrustedProxies(frozenset(addresses), tuple(networks))
 
 
@@ -592,6 +590,11 @@ class AppSettings:
                 errors.append(
                     "HOUNDARR_TRUSTED_PROXIES is required when HOUNDARR_AUTH_MODE=proxy "
                     "(without trusted proxies, any client can forge the auth header)"
+                )
+            elif not self.trusted_proxy_set():
+                errors.append(
+                    "HOUNDARR_TRUSTED_PROXIES has no entry that can be used; list the proxy's IP "
+                    "address or subnet, such as 172.18.0.5 or 172.18.0.0/16, not its name"
                 )
         return errors
 

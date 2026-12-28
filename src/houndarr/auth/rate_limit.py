@@ -32,7 +32,8 @@ _RATE_LIMIT_SWEEP_INTERVAL_SECONDS = 5 * 60
 def _forwarded_address(entry: str) -> str | None:
     """Return the address in one ``X-Forwarded-For`` entry, or ``None``.
 
-    Some proxies add the port, which changes with every connection.
+    Some proxies add the port, which changes with every connection.  The zone
+    after the ``%`` of an IPv6 address can be any text.
     """
     text = entry.strip()
     if text.startswith("["):
@@ -40,7 +41,7 @@ def _forwarded_address(entry: str) -> str | None:
     elif text.count(":") == 1:
         text = text.partition(":")[0]
     try:
-        return str(parse_address(text))
+        return str(parse_address(text.partition("%")[0]))
     except ValueError:
         return None
 

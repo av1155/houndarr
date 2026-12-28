@@ -41,7 +41,7 @@ def _seen_from(direct: str, *forwarded: str) -> str:
 def trusted(tmp_data_dir: str) -> Generator[None]:
     bootstrap_settings(
         data_dir=tmp_data_dir,
-        trusted_proxies="172.18.0.0/16,10.0.0.9,::ffff:10.0.0.8,::ffff:10.7.0.0/112,fe80::9",
+        trusted_proxies="172.18.0.0/16,10.0.0.9,::ffff:10.0.0.8,::ffff:10.7.0.0/112,fe80::9%eth0",
     )
     yield
     bootstrap_settings()
@@ -82,9 +82,12 @@ def test_trusted_proxy_names_the_visitor(
     assert _seen_from(_PROXY, *forwarded) == expected
 
 
-def test_trusted_proxy_on_a_link_local_address(trusted: None) -> None:
-    """The connection names the network card after the address; the list doesn't."""
-    assert _seen_from("fe80::9%eth0", _VISITOR) == _VISITOR
+@pytest.mark.parametrize(
+    ("direct", "expected"), [("fe80::9%eth0", _VISITOR), ("fe80::9%eth1", "fe80::9%eth1")]
+)
+def test_listed_network_card_counts(trusted: None, direct: str, expected: str) -> None:
+    """Another machine can hold the same link-local address on another network."""
+    assert _seen_from(direct, _VISITOR) == expected
 
 
 @pytest.mark.parametrize("direct", [_VISITOR, "172.19.0.5", "testclient"])

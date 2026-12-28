@@ -1240,6 +1240,51 @@ def test_refused_password_message_stays_in_view_the_second_time(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(("width", "height"), [(375, 667), (1280, 720)])
+def test_refused_password_message_stops_below_the_header(
+    logged_in_page: Page, houndarr_url: str, console_guard, width: int, height: int
+) -> None:
+    """The page can be scrolled past the form when the answer comes (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"{houndarr_url}/settings")
+    _fill_a_password_change(page, console_guard)
+
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    with page.expect_response("**/settings/account/password"):
+        page.keyboard.press("Enter")
+    _wait_for_htmx_idle(page)
+    page.wait_for_timeout(200)
+
+    header = page.locator("header").bounding_box()
+    assert header
+    for part in (
+        page.locator("#admin-security").get_by_role("alert"),
+        page.locator("#current-password"),
+    ):
+        expect(part).to_be_in_viewport(ratio=1)
+        box = part.bounding_box()
+        assert box
+        assert box["y"] >= header["y"] + header["height"]
+
+
+@pytest.mark.integration
+def test_refused_password_message_does_not_come_back_with_the_page(
+    logged_in_page: Page, console_guard
+) -> None:
+    """Back would announce it again, inside a closed panel."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    expect(_refuse_a_password_change(page, console_guard)).to_be_visible()
+
+    _nav_to(page, "Logs", "logs")
+    page.go_back()
+
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#admin-security .alert")).to_have_count(0)
+
+
+@pytest.mark.integration
 @pytest.mark.browser_context_args(has_touch=True)
 def test_refused_password_message_takes_the_focus_on_a_touch_screen(
     logged_in_page: Page, houndarr_url: str, console_guard
@@ -1271,8 +1316,8 @@ def test_refused_password_message_in_view_moves_nothing(
     assert page.evaluate("scrollY") == before
 
 
-def _refuse_a_password_change(page: Page, console_guard) -> Locator:
-    """Send new passwords that differ, which uses up no sign-in, and return the message."""
+def _fill_a_password_change(page: Page, console_guard) -> Locator:
+    """Fill in new passwords that differ, which uses up no sign-in, and return the form."""
     from tests.e2e_browser.conftest import ADMIN_PASS
 
     for p in _EXPECTED_422_CONSOLE_NOISE:
@@ -1282,6 +1327,12 @@ def _refuse_a_password_change(page: Page, console_guard) -> Locator:
     form.locator('input[name="current_password"]').fill(ADMIN_PASS)
     form.locator('input[name="new_password"]').fill("NewValidPass1!")
     form.locator('input[name="new_password_confirm"]').fill("OtherValidPass1!")
+    return form
+
+
+def _refuse_a_password_change(page: Page, console_guard) -> Locator:
+    """Send a password change that is refused and return the message."""
+    form = _fill_a_password_change(page, console_guard)
     with page.expect_response("**/settings/account/password"):
         form.get_by_role("button", name="Update Password").click()
     _wait_for_htmx_idle(page)
@@ -1650,6 +1701,13 @@ def test_confirm_dialog_left_open_leaves_no_listener_behind(
         expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
         # The restore loads the scripts again, a moment after the page shows.
         page.wait_for_function(f"before => ({live})() === before", arg=before)
+
+    # Two restores in a row can run the script twice on the same page.
+    _nav_to(page, "Settings", "settings")
+    page.add_script_tag(url=f"{houndarr_url}/static/js/hx-scrollbar.js")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    assert page.evaluate(live) == before + 1
 
 
 # ---------------------------------------------------------------------------

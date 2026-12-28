@@ -647,15 +647,17 @@ function initSettingsPage() {
           // change.  On a touch screen a focused field keeps the keyboard
           // up, and iOS scrolls back to it, so there the message takes
           // the focus.  preventScroll because WebKit scrolls to a focused
-          // field only after the message was scrolled into view.
+          // element only after this ran, and could hide the message.
           const message = document.querySelector('#admin-security .alert');
+          const firstField = document.querySelector('#current-password');
           if (message && window.matchMedia('(pointer: coarse)').matches) {
             message.tabIndex = -1;
             message.focus({ preventScroll: true });
           } else {
-            document.querySelector('#current-password')?.focus({ preventScroll: true });
+            firstField?.focus({ preventScroll: true });
           }
-          // The message is below the button, out of sight in a low window.
+          // The message last, because a low window has no room for both.
+          firstField?.scrollIntoView({ block: 'nearest' });
           message?.scrollIntoView({ block: 'nearest' });
         }
 

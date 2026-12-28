@@ -403,6 +403,12 @@
     .danger-row > button { align-self: flex-end; margin-left: 0; }
   }
 
+  /* Scrolled into view after a refused password change: clear of the
+     sticky page header, and off the bottom edge because WebKit scrolls
+     in whole pixels. */
+  #admin-security .alert,
+  #current-password { scroll-margin: 5rem 0 1rem; }
+
   /* ───── Confirm dialog ─────────────────────────────────────── */
   .confirm-dialog { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; }
   .confirm-dialog.hidden { display: none; }

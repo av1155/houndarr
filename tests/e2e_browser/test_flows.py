@@ -1070,9 +1070,15 @@ def test_password_form_works_without_htmx(
     form.locator('input[name="current_password"]').fill(ADMIN_PASS)
     form.locator('input[name="new_password"]').fill("NewValidPass1!")
     form.locator('input[name="new_password_confirm"]').fill("OtherValidPass1!")
+    posts: list[str] = []
+    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
     with page.expect_navigation() as navigation:
-        form.evaluate("f => f.requestSubmit()")
+        # Chromium merges two clicks without a delay into one post.
+        form.get_by_role("button", name="Update Password").dblclick(delay=60)
 
+    # A second post would check the old password against the new one, and its
+    # answer is the one the browser shows.
+    assert posts == [f"{houndarr_url}/settings/account/password"]
     assert navigation.value.status == 422
     message = page.locator("#admin-security").get_by_text("New passwords do not match.")
     expect(message).to_be_in_viewport()

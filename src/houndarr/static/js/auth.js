@@ -159,7 +159,9 @@
 
   function initSubmitLoading(form) {
     form.addEventListener('submit', function () {
-      var btn = form.querySelector('.station-button');
+      // htmx answers in place, so the button has to stay usable.
+      if (window.htmx && form.hasAttribute('hx-post')) return;
+      var btn = form.querySelector('button[type="submit"]');
       if (!btn) return;
       btn.classList.add('is-loading');
       btn.disabled = true;

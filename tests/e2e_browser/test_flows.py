@@ -1052,6 +1052,30 @@ def test_password_change_4xx_renders_error(
 
 
 @pytest.mark.integration
+def test_password_button_stays_usable_when_the_request_is_lost(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """The submit lock skips forms htmx sends: no page load follows to unlock them."""
+    for p in (r"Failed to load resource", r"htmx"):
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.route("**/settings/account/password", lambda route: route.abort())
+
+    form = page.locator("#admin-security form")
+    form.locator('input[name="current_password"]').fill("WrongOldPass1!")
+    form.locator('input[name="new_password"]').fill("NewValidPass1!")
+    form.locator('input[name="new_password_confirm"]').fill("NewValidPass1!")
+    button = form.get_by_role("button", name="Update Password")
+    with page.expect_event("requestfailed", lambda r: r.url.endswith("/settings/account/password")):
+        button.click()
+    _wait_for_htmx_idle(page)
+
+    expect(button).to_be_enabled()
+
+
+@pytest.mark.integration
 def test_password_form_works_without_htmx(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:

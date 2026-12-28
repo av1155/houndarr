@@ -41,11 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In `Chronological` order, the upgrade pass no longer goes many cycles without a search when a tag filter skips most of the library. (#1042)
 - On Sonarr and Whisparr v2, a cycle stopped by `Upgrade Hourly Cap` no longer makes the upgrade pass miss a group of series; at the defaults that was every second cycle. (#1043)
 - On Sonarr and Whisparr v2 in `Chronological` order, the upgrade pass takes never-searched episodes first, then the ones searched longest ago; it could leave some out for good. (#1043)
+- A slow DNS lookup during a connection test or a save no longer holds up every other page and the health check, and ends after 10 seconds with a message. (#1060)
+- `docker stop` no longer waits for a DNS lookup that hangs during a search; Docker killed the container after 10 seconds. (#1060)
 
 ### Security
 
 - `starlette` bumped to 1.11.2, clearing CVE-2026-155725: one crafted form post to `/login` or `/setup`, sent without signing in, could freeze Houndarr for seconds or minutes. (#1024, #1062)
 - `python-multipart` bumped to 0.0.37, clearing CVE-2026-149228, where a crafted form post costs extra CPU time. (#1024)
+- A request over 1 MB is refused with HTTP 413; a large form post to `/login` or `/setup` could fill the memory without signing in. (#1059)
+- Line breaks and terminal codes in a request's address are escaped in the container log, where a refused visitor could write lines that looked like Houndarr's own. (#1061)
 
 ---
 

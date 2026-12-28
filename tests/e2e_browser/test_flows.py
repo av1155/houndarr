@@ -1703,7 +1703,8 @@ def test_admin_factory_reset_scrolls_in_a_low_window(
     cancel = dialog.get_by_role("button", name="Cancel")
     for part in (dialog.locator("#confirm-password-input"), cancel, dialog.locator("#confirm-go")):
         part.scroll_into_view_if_needed()
-        expect(part).to_be_in_viewport(ratio=1)
+        # WebKit scrolls in whole pixels, so a fraction of one can stay cut off.
+        expect(part).to_be_in_viewport(ratio=0.95)
         expect(part).to_be_enabled()
 
     cancel.click()

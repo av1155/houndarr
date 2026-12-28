@@ -7,6 +7,7 @@ everything before that is only what the visitor claims.
 from __future__ import annotations
 
 import os
+import tracemalloc
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from pathlib import Path
@@ -31,10 +32,15 @@ _PASSWORD = "ValidPass1!"
 ClientFactory = Callable[..., TestClient]
 
 
-def _seen_from(direct: str, *forwarded: str) -> str:
-    """Return the address Houndarr counts; each *forwarded* is one header line."""
+def _request(direct: str, *forwarded: str) -> Request:
+    """Return a request from *direct*; each *forwarded* is one header line."""
     headers = [(b"x-forwarded-for", line.encode("latin-1")) for line in forwarded]
-    return _client_ip(Request({"type": "http", "client": (direct, 50000), "headers": headers}))
+    return Request({"type": "http", "client": (direct, 50000), "headers": headers})
+
+
+def _seen_from(direct: str, *forwarded: str) -> str:
+    """Return the address Houndarr counts."""
+    return _client_ip(_request(direct, *forwarded))
 
 
 @pytest.fixture()
@@ -82,17 +88,28 @@ def test_trusted_proxy_names_the_visitor(
     assert _seen_from(_PROXY, *forwarded) == expected
 
 
-@pytest.mark.parametrize(
-    ("direct", "expected"), [("fe80::9%eth0", _VISITOR), ("fe80::9%eth1", "fe80::9%eth1")]
-)
-def test_listed_network_card_counts(trusted: None, direct: str, expected: str) -> None:
-    """Another machine can hold the same link-local address on another network."""
-    assert _seen_from(direct, _VISITOR) == expected
+def test_proxy_listed_with_its_network_card(trusted: None) -> None:
+    """The web server gives the address without the card, so the list has to match without it."""
+    assert _seen_from("fe80::9", _VISITOR) == _VISITOR
 
 
 @pytest.mark.parametrize("direct", [_VISITOR, "172.19.0.5", "testclient"])
 def test_header_from_anyone_else_is_ignored(trusted: None, direct: str) -> None:
     assert _seen_from(direct, "192.0.2.1") == direct
+
+
+def test_header_from_anyone_else_costs_no_memory(trusted: None) -> None:
+    """Many short entries take about 20 times their size once they are split."""
+    request = _request(_VISITOR, "ab," * 500_000)
+
+    tracemalloc.start()
+    try:
+        _client_ip(request)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 100_000
 
 
 @pytest.fixture()

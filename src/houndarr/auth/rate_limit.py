@@ -32,8 +32,7 @@ _RATE_LIMIT_SWEEP_INTERVAL_SECONDS = 5 * 60
 def _forwarded_address(entry: str) -> str | None:
     """Return the address in one ``X-Forwarded-For`` entry, or ``None``.
 
-    Some proxies add the port, which changes with every connection.  The zone
-    after the ``%`` of an IPv6 address can be any text.
+    Some proxies add the port, which changes with every connection.
     """
     text = entry.strip()
     if text.startswith("["):
@@ -41,7 +40,7 @@ def _forwarded_address(entry: str) -> str | None:
     elif text.count(":") == 1:
         text = text.partition(":")[0]
     try:
-        return str(parse_address(text.partition("%")[0]))
+        return str(parse_address(text))
     except ValueError:
         return None
 
@@ -67,6 +66,9 @@ def _client_ip(request: Request) -> str:
     """
     client_ip = request.client.host if request.client else "unknown"
     trusted = get_settings().trusted_proxy_set()
+    if client_ip not in trusted:
+        # Splitting a huge header takes many times its size in memory.
+        return client_ip
     entries = ",".join(request.headers.getlist("X-Forwarded-For")).split(",")
     while client_ip in trusted and entries:
         address = _forwarded_address(entries.pop())

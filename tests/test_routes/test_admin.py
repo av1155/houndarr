@@ -491,7 +491,7 @@ def test_factory_reset_proxy_username_case_insensitive(
     assert resp.headers.get("HX-Redirect") == "/"
 
 
-@pytest.mark.parametrize("name", ["andré", "niccolà", "用户"])
+@pytest.mark.parametrize("name", ["Alice", "andré", "niccolà", "用户"])
 def test_factory_reset_proxy_username_in_any_script(
     proxy_app: TestClient, _stub_factory_reset: AsyncMock, name: str
 ) -> None:

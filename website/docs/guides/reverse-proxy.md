@@ -166,6 +166,10 @@ subnet that others share. With some Docker setups the proxy sees every
 visitor as the network's gateway, such as `172.18.0.1`, which is
 inside the subnet; list the proxy's own IP there.
 
+With [proxy sign-in](/docs/guides/sso-proxy-auth), list only the proxy
+that connects to Houndarr. Every address in the list can sign in under
+any name.
+
 When no trusted proxies are configured (the default), the
 `X-Forwarded-For` header is ignored entirely, preventing IP
 spoofing.

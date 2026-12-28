@@ -59,7 +59,7 @@ rv_wait "$(rv_n px-pass)" 'Application startup complete' 120
 rv_wait "$(rv_n px-strip)" 'Application startup complete' 120
 for c in px-pass px-strip; do
   n="$(rv_n "$c")"
-  echo "$c: base x$(rv_count "$n" "URL base: $RV_PX_BASE") bad-proxy x$(rv_count "$n" 'HOUNDARR_TRUSTED_PROXIES contains an invalid') errors x$(docker logs "$n" 2>&1 | grep -cE '^(ERROR|CRITICAL):|Traceback') started x$(rv_count "$n" 'Application startup complete')"
+  echo "$c: base x$(rv_count "$n" "URL base: $RV_PX_BASE") bad-proxy x$(rv_count "$n" 'is not an IP address or subnet; skipping it') errors x$(docker logs "$n" 2>&1 | grep -cE '^(ERROR|CRITICAL):|Traceback') started x$(rv_count "$n" 'Application startup complete')"
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$n" | grep -F HOUNDARR_TRUSTED_PROXIES
 done
 t="$(rv_n px-traefik)"
@@ -67,7 +67,7 @@ echo "traefik at $(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAd
 echo "traefik: version x$(rv_count "$t" 'Traefik version') errors x$(docker logs "$t" 2>&1 | grep -ciE ' ERR |level=error')"
 ```
 
-Expect: both waits end with uvicorn's `Application startup complete` (about 15 s in the 1.14.0 run). In each Houndarr log, `"URL base: "` followed by the base once, 0 `"HOUNDARR_TRUSTED_PROXIES contains an invalid"` lines and 0 `ERROR:`, `CRITICAL:` or `Traceback` lines, beside the startup line as the positive control; a container with no instances logs its no-instance lines at WARNING level, which is expected. Each container's env holds `HOUNDARR_TRUSTED_PROXIES=<RV_PX_TRAEFIK_IP>/32`. Traefik sits at `RV_PX_TRAEFIK_IP`, logged its version line (control) and 0 error lines; its docker provider sees only containers labelled `rv.proxy=<RV_PX_PROJECT>`, so another session's labels cannot add routers here.
+Expect: both waits end with uvicorn's `Application startup complete` (about 15 s in the 1.14.0 run). In each Houndarr log, `"URL base: "` followed by the base once, 0 `"is not an IP address or subnet; skipping it"` lines and 0 `ERROR:`, `CRITICAL:` or `Traceback` lines, beside the startup line as the positive control; a container with no instances logs its no-instance lines at WARNING level, which is expected. Each container's env holds `HOUNDARR_TRUSTED_PROXIES=<RV_PX_TRAEFIK_IP>/32`. Traefik sits at `RV_PX_TRAEFIK_IP`, logged its version line (control) and 0 error lines; its docker provider sees only containers labelled `rv.proxy=<RV_PX_PROJECT>`, so another session's labels cannot add routers here.
 
 ## 3. Smoke scripts
 

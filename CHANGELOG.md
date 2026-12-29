@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The cutoff search can now look for a whole season, artist or author at once on Sonarr, Lidarr and Readarr. Turn it on with Cutoff Search Mode in the instance's settings. (#1002)
+- On Sonarr, Lidarr and Readarr, cutoff search can now look for a whole season, artist or author at once, just like missing and upgrade search. Turn it on with Cutoff Search Mode in the instance's settings. (#1002)
 
 ### Changed
 
@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - With upgrade search on, Houndarr no longer passes over some Sonarr and Whisparr v2 series for weeks. (#1043)
 - In Chronological order, upgrade searches no longer stall when a tag filter skips most of the library. (#1042)
-- Upgrade search now waits for its cooldown, 90 days by default, before it searches a freshly imported item again. If missing search works by season, artist or author, this needs the same mode for upgrade search. (#1040)
+- Upgrade search now waits for its cooldown, 90 days by default, before it searches a freshly imported item again. This only works when upgrade search uses the same mode, such as season or artist, as the search that found the item. (#1040)
 - Switching to season, artist or author search while Houndarr is refreshing its data no longer makes it send the same search twice. (#1041)
 - On Readarr, tag filters now work for upgrade searches. An include filter skipped every book, and an exclude filter skipped none. (#1026)
 - On Whisparr v3, missing and cutoff searches in Chronological order now go oldest to newest, and scenes without a date no longer use up searches. (#1027, #1037)
@@ -46,8 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - A visitor who isn't signed in can no longer freeze Houndarr or fill its memory by sending a specially made or very large form. Update soon if strangers can reach your sign-in page. [CVE-2026-155725](https://osv.dev/vulnerability/CVE-2026-155725), [CVE-2026-149228](https://osv.dev/vulnerability/CVE-2026-149228) (#1024, #1059)
-- Behind a reverse proxy, a visitor can no longer get unlimited sign-in tries by faking their IP address. For full protection, list only your proxies in `HOUNDARR_TRUSTED_PROXIES`, not a network that other devices share. (#1056)
-- With proxy sign-in, another program on the same machine can no longer sign in under any name it likes, unless you list `127.0.0.1` as trusted. This affected installs without Docker, with host networking, or sharing another container's network. (#1056)
+- Behind a reverse proxy, a visitor can no longer get unlimited sign-in tries by faking their IP address. For full protection, list only your proxies in `HOUNDARR_TRUSTED_PROXIES`, not a whole Docker or home network. (#1056)
+- With proxy sign-in, another program on the same machine can no longer sign in under any name, unless you trust its address, such as `127.0.0.1`. This affected installs without Docker, with host networking, or sharing another container's network. (#1056)
 - With proxy sign-in, a visitor who is turned away can no longer write fake lines into the container log. (#1061)
 
 ---

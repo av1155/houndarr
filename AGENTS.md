@@ -237,9 +237,10 @@ Run the release verification before merging a PR that touches risky
 paths and before every version bump. The quick tier (about 15 minutes)
 picks its checks from the paths the PR changes: probes, the browser
 suite, a fresh boot, an upgrade dry run on a database built by the
-previous tag, exit codes, credential masking, debug-level log content
-and the What's-new render. The full tier reruns every recurring
-scenario plus checks built from the `[Unreleased]` block and ends in
+previous tag, exit codes, credential masking, debug-level log content,
+the browser's Back button and the What's-new render. The full tier
+reruns every recurring scenario, on a simulated iPhone too when pages
+changed, plus checks built from the `[Unreleased]` block, and ends in
 GO, GO WITH NOTES or NO-GO, which `/bump` asks for.
 
 Tiers, triggers, helper scripts, safety rules, and the release bar that

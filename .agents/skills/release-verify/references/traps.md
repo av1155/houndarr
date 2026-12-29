@@ -157,6 +157,23 @@ Every browser opens a server at `rv_bhost <label> <offset>`, its own host name: 
 - Polling the database through `docker exec` takes about 0.1 s a query, fast enough to act about a second after a cycle's first searched row.
 - Full-page screenshots draw the fixed nav bar over the content. PIL is not in the e2e group; crop with macOS `sips --cropToHeightWidth`.
 
+- The browser suite can't see what a page does after Back: Playwright switches the page cache off, and its WebKit has none. `page-cache.py` switches it back on in Chromium and Firefox and uses the real Safari. Playwright loses hold of a page that came back, so the page has to act by itself.
+- Run now is disabled while an instance fails, so a check that presses it needs a reachable mock.
+
+## Phone
+
+`phone.sh`, `phone-proxy.py` and `phone.py` already handle these; know them before a check of your own.
+
+- A first fix for a message off screen passed in three test browsers and failed on an iPhone, because none of them has an on-screen keyboard. A scripted click raises no keyboard either, and safaridriver's taps land too high by the page's scroll distance. Use real taps through AXe.
+- `axe type` counts as a hardware keyboard, and iOS then hides its own until the two `com.apple.keyboard.preferences` values are 0 again and the phone has restarted. Tap the keys instead. An immediate restart loses the values: wait about 4 s.
+- iOS offers to save passwords ("Not Now"): once in place of the keyboard, at any password field, and iOS 18 again after a sign-in, on top of the page.
+- Safari keeps `/static/js/*.js?v=<version>` for good, and two builds share a version, so give each build its own port.
+- Safari counts positions from the corner of the page's visible part, also with the keyboard up and the page zoomed, which it does by 1.04 as soon as a field is tapped.
+- A finger that scrolls makes Safari's address bar small and the page 70 points taller, which can hide a bug; a page scrolled by a script keeps the full bar.
+- AXe turns a phone once per start (`axe rotate left` can report a failure the page did follow). After that its taps and the keys count from the upright phone's corner, and the bar above the keys from the turned one's. Turned through the Simulator app's menu, AXe loses track as well.
+- A new phone keeps the Mac busy for its first minutes (a load of 100 to 270 on 16 cores), and three at once took it to 700. Boot one at a time, and none beside a check that measures time.
+- The simulator shares the Mac's network, so the phone reaches Houndarr at `http://127.0.0.1:<port>`, as curl does.
+
 ## Helm, kind and Trivy
 
 - `helm` must be on PATH, or `test_chart_passes_strict_lint` skips, and a skip is no pass. Helm 4 accepts `helm install --dry-run=client` with no kube context, so the chart's NOTES render offline.

@@ -85,11 +85,13 @@ Each file in [scenarios/](scenarios/) has a header with its offsets, network and
 | [midcycle](scenarios/midcycle.md) | when `select.sh` prints `midcycle` | none | 14 | 35 |
 | [real-sonarr](scenarios/real-sonarr.md) | when `select.sh` prints `real-sonarr` | the user's yes for real *arr containers | 17 | 19 |
 
+| [phone](scenarios/phone.md) | when `select.sh` prints `phone` | Xcode's simulator and the AXe CLI, else NOT RUN | 20, 21 | not in that run; about 6 |
+
 A conditional scenario that `select.sh` leaves quiet still runs when the matrix gives it a P0 row, or runs only the steps for its P1 and P2 rows when no passing test covers them ([release-matrix.md](release-matrix.md), section 5). Otherwise it is NOT RUN with the reason "not triggered".
 
 ## 5. Lanes
 
-A lane is a list of scenarios run one after another, each by a fresh agent briefed by [roles.md](roles.md). Lanes run at the same time because their port offsets and networks are disjoint: every scenario holds only the offsets in [setup.md](setup.md)'s port table and its own network and mock. Machine-wide resources go through locks: `chrome` per walk, `e2e-stack` for g0's browser suite. Scenarios with P0 rows go first, so the evidence that decides GO or NO-GO exists early.
+A lane is a list of scenarios run one after another, each by a fresh agent briefed by [roles.md](roles.md). Lanes run at the same time because their port offsets and networks are disjoint: every scenario holds only the offsets in [setup.md](setup.md)'s port table and its own network and mock. Machine-wide resources go through locks: `chrome` per walk, `e2e-stack` for g0's browser suite, `simulator` for phone. Scenarios with P0 rows go first, so the evidence that decides GO or NO-GO exists early.
 
 Suggested layout, with the 1.14.0 run's minutes and every conditional scenario firing (a quiet one drops out of its lane):
 
@@ -97,7 +99,7 @@ Suggested layout, with the 1.14.0 run's minutes and every conditional scenario f
 |---|---|---|
 | A, upgrade path | upgrade, rollback, whatsnew | about 75 to 90 |
 | B, install and keys | fresh-install, key-loss, exit-codes, midcycle | about 75; about 110 with midcycle; 20 more with fresh-install's Chrome walk |
-| C, logs and Settings | outages-masking, debug-level, admin, real-sonarr | about 65, counting about 10 for outages-masking's new step 14; about 105 with admin and real-sonarr |
+| C, logs and Settings | outages-masking, debug-level, admin, phone, real-sonarr | about 65, counting about 10 for outages-masking's new step 14; about 110 with admin, phone and real-sonarr |
 | D, proxy and engine | proxy-helm, long-jump, engine | about 40 with long-jump's steps 1 to 3 alone; about 115 with all three |
 
 This splits the 1.14.0 run's serial tail (outages and masking, admin, engine and real Sonarr, which ran from 20:20 to 22:47Z on one port against one shared mock) across lanes C and D. Taking the Chrome lock per walk lets the walks of lanes B, C and D interleave; in 1.14.0 one scenario held the lock for 36 minutes while it used Chrome for less than 2 of them.

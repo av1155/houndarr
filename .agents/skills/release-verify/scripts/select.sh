@@ -70,7 +70,7 @@ for check in $checks; do
 done
 
 case " $quick " in
-  *" fresh-boot "* | *" upgrade-dry "* | *" exit-codes "* | *" masking "* | *" debug-values "* | *" whatsnew-render "*)
+  *" fresh-boot "* | *" upgrade-dry "* | *" exit-codes "* | *" masking "* | *" debug-values "* | *" whatsnew-render "* | *" page-cache "*)
     quick="image$quick"
     ;;
 esac

@@ -10,7 +10,7 @@ Every command below is a script call, `bash ~/houndarr-verify/<run>/bin/<script>
 bash ~/houndarr-verify/<run>/bin/select.sh
 ```
 
-With no argument it diffs `RV_RANGE` from `run.env` (`origin/main...<RV_SHA>` for a PR) in the run's worktree. It prints which checks the diff fires (`fires`) and which it does not (`quiet`), then `QUICK:`, `FULL:` and `TESTS:` lines. Run every check on the `QUICK:` line, in the order below. A check the diff does not fire is NOT RUN with the reason "not triggered". `FULL:` names the conditional full-tier scenarios the same paths would fire before a bump; the quick tier does not run them.
+With no argument it diffs `RV_RANGE` from `run.env` (`origin/main...<RV_SHA>` for a PR) in the run's worktree. It prints which checks the diff fires (`fires`) and which it does not (`quiet`), then `QUICK:`, `FULL:` and `TESTS:` lines. Run every check on the `QUICK:` line, in the order below. A check the diff does not fire is NOT RUN with the reason "not triggered". `FULL:` names the conditional full-tier scenarios the same paths would fire before a bump; the quick tier does not run them, with one exception: when it names `phone` and the diff changes focus, scrolling, a dialog or a field, run [scenarios/phone.md](scenarios/phone.md) too (about 5 minutes). No test browser has an on-screen keyboard, and a first fix for #1069 passed in all three and still failed on an iPhone.
 
 ## 2. Run them
 
@@ -27,8 +27,9 @@ Build the image first, in the foreground. Pytest and the probes write `__pycache
 | 5 | `exit-codes` | `bash ~/houndarr-verify/<run>/bin/exit-codes.sh` | 2 |
 | 6 | `masking` | `bash ~/houndarr-verify/<run>/bin/masking.sh` | 4 |
 | 7 | `debug-values` | `bash ~/houndarr-verify/<run>/bin/debug-values.sh` | 1.5 |
-| 8 | `whatsnew-render` | `bash ~/houndarr-verify/<run>/bin/whatsnew-render.sh` | under 1 |
-| 9 | `chart` | `bash ~/houndarr-verify/<run>/bin/chart-check.sh` | under 1 |
+| 8 | `page-cache` | `bash ~/houndarr-verify/<run>/bin/page-cache.sh` | under 1 |
+| 9 | `whatsnew-render` | `bash ~/houndarr-verify/<run>/bin/whatsnew-render.sh` | under 1 |
+| 10 | `chart` | `bash ~/houndarr-verify/<run>/bin/chart-check.sh` | under 1 |
 
 `upgrade-dry` and the exit-3 case of `exit-codes` need the previous tag's fixture; build it first if `~/houndarr-fixtures/<RV_PREV_TAG>-lived.json` is missing ([setup.md](setup.md), Fixtures), and record that time apart from the check's. If the browser suite reports the lock held (exit 5), go on with the rest and retry it every few minutes; after 30 minutes return NEEDS_USER. `browser-suite.sh` releases its lock on any exit and a failed `fixture-build.sh start` releases its own; a lock this run still holds after a call died is released with `RV_AGENT_ID=<id that took it> bash ~/houndarr-verify/<run>/bin/unlock.sh <lock>`, which needs no prefix ([setup.md](setup.md), Locks).
 
@@ -55,6 +56,8 @@ A check that fails the way an open issue describes is KNOWN #<n> while `gh issue
 `masking`: the controls hold (the sentinel is stored in `instances.url` for both instances; a `"Could not reach "` row for both instances; httpx lines show `[secure]`; the Logs page and `/api/logs` show the `Could not reach` rows; `/api/status` answers 200 and names `Mask A`; `/settings` names `Mask A`), and the sentinel counts 0 (`grep -cF`) in the container log, the `search_log` rows, `/api/status`, `/logs?hide_system=false`, `/api/logs` and `/settings`. Rows an older release stored in clear are the full tier's to check (outages-masking, step 14): the fixture's outage rows carry no password.
 
 `debug-values`: at `HOUNDARR_LOG_LEVEL=debug`, after setup, a password change, an instance add and an edit (the script checks the edit saved), 0 lines of aiosqlite's statement form `executing functools.partial(`, 0 `DEBUG:` lines carrying SQL statement text in any wording (`INSERT INTO`, `UPDATE ... SET`, `DELETE FROM`, `SELECT ... FROM`), and a nonzero count of Houndarr's other `DEBUG:` lines from the same log. The SQL-text count is the one that survives a driver changing its wording: on the 1.13.4 image, before #961's fix, it read 88 beside 266 statement lines. Counts only: never print, save or attach the log.
+
+`page-cache`: in Chromium and Firefox, with their page cache on, and in this Mac's Safari, a page that is left for another one and brought back with Back still works: a menu link from the dashboard and from Logs, a refused password change, Run now, and Disable and Enable on an instance (six lines per engine, each `works`). `dead` fails: Houndarr 1.14.0 reads `dead` on all six (#1068). `reloaded` means the browser did not keep the page, which proves nothing and ends the check INCONCLUSIVE: find what stops the page from being kept before a rerun. Safari opens a window of its own on the screen for about 10 seconds; where its remote automation is off, its line says NOT RUN and the check passes on the other two with that note.
 
 `whatsnew-render`: with `[Unreleased]` promoted to the next version in a copy, inside the image with no network: one release shown, `rendered_with_backslash=0`, and the modal's `<li>` count equal to the parsed bullets and to the block's `- ` lines. While #953 (markdown escapes in the modal) is open, a nonzero `rendered_with_backslash` is KNOWN #953; once it is closed, it fails. N/A when `[Unreleased]` has no bullets. With `RV_TARGET_VERSION` blank the modal labels the block as the next patch version; only the label depends on it.
 

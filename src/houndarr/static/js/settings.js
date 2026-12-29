@@ -1036,6 +1036,15 @@ function initSettingsPage() {
       }
     }, { signal });
 
+    // A closing prompt hands the focus back to its opener, so an Enter key
+    // held down would open it again and confirm, also after Cancel.
+    document.body.addEventListener('keydown', (event) => {
+      if (!event.repeat || event.key !== 'Enter') return;
+      if (event.target.closest('#confirm-dialog, [data-confirm-reset], [hx-confirm]')) {
+        event.preventDefault();
+      }
+    }, { signal });
+
     /* Route `hx-confirm` through the shared dialog so every destructive
        HTMX action (Delete instance, etc.) gets the Station confirm UI
        instead of the native browser prompt. The { signal } options

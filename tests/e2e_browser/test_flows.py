@@ -4912,6 +4912,34 @@ def test_a_prompt_closed_with_escape_leaves_no_action_behind(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("button", ["#confirm-go", "[data-dismiss-confirm][type=button]"])
+def test_enter_held_down_answers_the_prompt_once(
+    logged_in_page: Page, houndarr_url: str, button: str
+) -> None:
+    """The focus goes back to the opener, so each repeat opened and confirmed it again (#1078)."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _wait_for_load_triggers(page)
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    expect(page.locator("#confirm-go")).to_be_focused()
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    page.locator("#confirm-dialog").locator(button).focus()
+
+    page.keyboard.down("Enter")
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    for _ in range(5):
+        page.wait_for_timeout(80)
+        page.keyboard.down("Enter")
+    page.keyboard.up("Enter")
+    _wait_for_htmx_idle(page)
+
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    assert len(sent) == (1 if button == "#confirm-go" else 0)
+
+
+@pytest.mark.integration
 def test_page_brought_back_shows_no_message_from_before(
     logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
 ) -> None:
@@ -4927,7 +4955,16 @@ def test_page_brought_back_shows_no_message_from_before(
 
     _leave_and_come_back(page)
 
-    expect(toast).to_be_hidden(timeout=500)
+    # The button says Running… for 700 ms at least, and only then what came of it.
+    labels = button.evaluate(
+        """(button) => new Promise((resolve) => {
+          const seen = new Set();
+          const look = setInterval(() => seen.add(button.textContent.trim()), 20);
+          setTimeout(() => { clearInterval(look); resolve([...seen]); }, 900);
+        })"""
+    )
+    assert labels == ["Run now"]
+    expect(toast).to_be_hidden()
 
 
 _PAST_THE_EDGE = """(selectors) => {
@@ -4969,6 +5006,8 @@ def test_admin_cards_hold_their_text_and_buttons(
 
     assert past == []
     assert message.evaluate("e => e.scrollWidth <= e.clientWidth")
+    toggle = page.locator("#admin-toggle")
+    _expect_text_to_end_before(toggle.locator("p"), toggle.locator(".admin-chevron"))
 
 
 @pytest.mark.integration
@@ -5090,5 +5129,9 @@ def test_fields_are_large_enough_for_ios_on_a_touch_screen(
     page.goto(f"{houndarr_url}/settings")
     _open_add_instance_dialog(page)
 
-    assert page.locator(".station-input").count() > 10
+    fields = page.locator(".station-input")
+    assert fields.count() > 10
     assert page.evaluate(sizes) == []
+    # A larger text size set in the browser still counts.
+    page.evaluate("() => { document.documentElement.style.fontSize = '24px'; }")
+    assert fields.first.evaluate("e => getComputedStyle(e).fontSize") == "21px"

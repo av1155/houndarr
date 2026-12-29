@@ -33,12 +33,18 @@ window.__houndarrAppController = new AbortController();
   // browser-e2e suite.
   const { signal } = window.__houndarrAppController;
   let isUnloading = false;
+  let isRedirected = false;
+  document.body.addEventListener('htmx:beforeOnLoad', function (evt) {
+    if (evt.detail.xhr.getResponseHeader('HX-Redirect')) isRedirected = true;
+  }, { signal });
   window.addEventListener('pagehide', function () {
     isUnloading = true;
   }, { signal });
   // The back button can bring this page back as it was left.
   window.addEventListener('pageshow', function () {
     isUnloading = false;
+    // htmx never finishes the request that led away: the page is still dimmed, its button off.
+    if (isRedirected) window.location.reload();
   }, { signal });
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
     if (isUnloading) {
@@ -217,11 +223,18 @@ window.__houndarrAppController = new AbortController();
     try { msg = decodeURIComponent(raw); } catch { msg = raw; }
     if (msg) showToast(msg);
   }
+  function hideToasts() {
+    document.querySelectorAll('#toast, dialog > .toast').forEach((toast) => {
+      setToastShown(toast, false);
+    });
+  }
+
   // A history restore can bring back a toast that was showing, the page's or a
   // dialog's copy; no timer of this run would ever hide it.
-  document.querySelectorAll('#toast, dialog > .toast').forEach((toast) => {
-    toast.setAttribute('hidden', '');
-  });
+  hideToasts();
+  // Safari ends a request when the page is left and reports it as failed, and the
+  // back button would bring that message back although Houndarr took the request.
+  window.addEventListener('pagehide', hideToasts, { signal });
   consumeFlashCookie();
 })();
 

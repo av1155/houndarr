@@ -306,6 +306,59 @@ def test_redirect_to_setup_when_not_configured(app: TestClient) -> None:
     assert response.headers["location"] in ("/setup", "http://testserver/setup")
 
 
+def _set_up(client: TestClient) -> None:
+    client.post(
+        "/setup",
+        data={
+            "username": "admin",
+            "password": "ValidPass1!",
+            "password_confirm": "ValidPass1!",
+        },
+    )
+
+
+_HX_REQUESTS = [
+    pytest.param("GET", "/settings", id="menu-link"),
+    pytest.param("GET", "/api/status?v=2", id="dashboard-poll"),
+    pytest.param("POST", "/settings/account/password", id="password-change"),
+    pytest.param("POST", "/settings/instances/1/toggle-enabled", id="disable"),
+    pytest.param("DELETE", "/settings/instances/1", id="delete"),
+]
+
+
+@pytest.mark.parametrize(("method", "path"), _HX_REQUESTS)
+@pytest.mark.parametrize("is_set_up", [True, False], ids=["signed-out", "not-set-up"])
+def test_signed_out_htmx_request_moves_the_whole_page(
+    app: TestClient, method: str, path: str, is_set_up: bool
+) -> None:
+    """htmx would follow a 302 and swap the sign-in form into the page."""
+    if is_set_up:
+        _set_up(app)
+
+    response = app.request(method, path, headers={"HX-Request": "true"}, follow_redirects=False)
+
+    assert response.status_code == 204
+    assert response.headers["hx-redirect"] == ("/login" if is_set_up else "/setup")
+    assert response.headers["cache-control"] == "no-store"
+    assert "location" not in response.headers
+    assert response.content == b""
+
+
+def test_signed_out_history_restore_gets_the_sign_in_page(app: TestClient) -> None:
+    """htmx ignores HX-Redirect there and swaps the answer into the whole body."""
+    _set_up(app)
+
+    response = app.get(
+        "/logs",
+        headers={"HX-Request": "true", "HX-History-Restore-Request": "true"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 302
+    assert response.headers["location"] == "/login"
+    assert "hx-redirect" not in response.headers
+
+
 def test_setup_page_renders(app: TestClient) -> None:
     """Setup page should render without errors."""
     response = app.get("/setup")

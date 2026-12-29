@@ -1583,10 +1583,10 @@ def test_admin_clear_logs_flash(logged_in_page: Page, houndarr_url: str) -> None
     page.goto(f"{houndarr_url}/settings")
     _open_admin_dropdown(page)
     page.locator('button[data-confirm-reset="logs"]').click()
-    expect(page.locator("#confirm-dialog")).not_to_have_class(re.compile(r"hidden"))
+    expect(page.locator("#confirm-dialog")).to_be_visible()
     page.locator("#confirm-go").click()
     # Dialog closes and a toast lands in the flash slot.
-    expect(page.locator("#confirm-dialog")).to_have_class(re.compile(r"hidden"), timeout=4_000)
+    expect(page.locator("#confirm-dialog")).to_be_hidden(timeout=4_000)
     flash = page.locator("#admin-flash")
     expect(flash).to_contain_text(re.compile(r"Cleared|already empty", re.I), timeout=4_000)
 
@@ -1629,7 +1629,7 @@ def test_admin_factory_reset_phrase_gates_submit(logged_in_page: Page, houndarr_
     # centre is occluded by the panel in grid-centred layouts, so
     # .first.click() lands on the panel and gets intercepted.
     page.locator("button[data-dismiss-confirm]").click()
-    expect(page.locator("#confirm-dialog")).to_have_class(re.compile(r"hidden"))
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
 
 
 @pytest.mark.integration
@@ -1838,7 +1838,7 @@ def test_password_change_hx_refresh_recovers_csrf(logged_in_page: Page, houndarr
         page.goto(f"{houndarr_url}/settings")
         _open_admin_dropdown(page)
         page.locator('button[data-confirm-reset="logs"]').click()
-        expect(page.locator("#confirm-dialog")).not_to_have_class(re.compile(r"hidden"))
+        expect(page.locator("#confirm-dialog")).to_be_visible()
         with page.expect_response(
             lambda r: "/settings/admin/clear-logs" in r.url and r.request.method == "POST"
         ) as clear_resp:
@@ -1984,7 +1984,7 @@ def test_instance_toggle_and_delete_keeps_layout_stable(
     # shared danger-tone dialog instead of window.confirm(); confirm via
     # the dialog's primary button.
     delete_btn.click()
-    expect(page.locator("#confirm-dialog")).not_to_have_class(re.compile(r"hidden"))
+    expect(page.locator("#confirm-dialog")).to_be_visible()
     page.locator("#confirm-go").click()
     expect(row).to_have_count(0, timeout=5_000)
 
@@ -3222,7 +3222,29 @@ def test_restore_drops_a_stale_toast_and_confirm_prompt(logged_in_page: Page) ->
     _nav_to(page, "Settings", "settings")
     _open_admin_dropdown(page)
     page.locator('button[data-confirm-reset="logs"]').click()
-    expect(page.locator("#confirm-dialog")).not_to_have_class(re.compile(r"\bhidden\b"))
+    expect(page.locator("#confirm-dialog")).to_be_visible()
+    page.evaluate(
+        "() => document.body.dispatchEvent(new CustomEvent('houndarr-toast', { detail: 'Saved' }))"
+    )
+    toast = page.locator("#confirm-dialog > .toast")
+    expect(toast).to_be_visible()
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    page.go_forward()
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    expect(toast).to_be_hidden()
+    # A copy left showing would come up again with the next prompt.
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    expect(page.locator("#confirm-dialog")).to_be_visible()
+    expect(toast).to_be_hidden()
+
+
+@pytest.mark.integration
+def test_restore_drops_a_stale_toast_on_the_page(logged_in_page: Page) -> None:
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
     page.evaluate(
         "() => document.body.dispatchEvent(new CustomEvent('houndarr-toast', { detail: 'Saved' }))"
     )
@@ -3231,8 +3253,7 @@ def test_restore_drops_a_stale_toast_and_confirm_prompt(logged_in_page: Page) ->
     expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
     page.go_forward()
     expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
-    expect(page.locator("#confirm-dialog")).to_have_class(re.compile(r"\bhidden\b"))
-    expect(page.locator("#toast")).to_be_hidden()
+    expect(page.locator("#toast")).to_be_hidden(timeout=500)
 
 
 @pytest.mark.integration
@@ -3421,14 +3442,17 @@ def _active_error(message: str, unreachable: bool | None) -> dict[str, Any]:
 
 
 def _render_dashboard_from_stub(
-    page: Page, houndarr_url: str, instances: list[dict[str, Any]]
+    page: Page,
+    houndarr_url: str,
+    instances: list[dict[str, Any]],
+    recent_searches: list[dict[str, Any]] | None = None,
 ) -> None:
     """Load the dashboard, then refresh the grid from a stubbed ``/api/status``.
 
     ``htmx.ajax`` on ``#instance-grid`` goes through the same beforeSwap path
     as the 30-second poll.  The caller unroutes ``_STATUS_PATTERN``.
     """
-    envelope = json.dumps({"instances": instances, "recent_searches": []})
+    envelope = json.dumps({"instances": instances, "recent_searches": recent_searches or []})
     page.route(
         _STATUS_PATTERN,
         lambda route: route.fulfill(status=200, content_type="application/json", body=envelope),
@@ -3883,7 +3907,7 @@ def test_delete_confirmed_after_its_row_refreshed_still_deletes(
     try:
         row, save = _hold_closed_edit_save(page, mock_sonarr_url, name)
         row.locator("button[hx-delete]").click()
-        expect(page.locator("#confirm-dialog")).not_to_have_class(re.compile(r"\bhidden\b"))
+        expect(page.locator("#confirm-dialog")).to_be_visible()
         _release(save)
         expect(row.locator('[data-col="name"]')).to_have_text(f"{name} renamed")
     finally:
@@ -4679,3 +4703,459 @@ def test_back_shows_an_updates_switch_flipped_before_leaving(logged_in_page: Pag
         expect(switch).to_be_checked(checked=not was)
     finally:
         _set_changelog_popups(page, was)
+
+
+# ---------------------------------------------------------------------------
+# Signed-out pages, confirm prompts and phone layout (#1078)
+# ---------------------------------------------------------------------------
+
+
+def _expect_only_the_sign_in_page(page: Page, houndarr_url: str) -> None:
+    page.wait_for_url(f"{houndarr_url}/login")
+    expect(page.get_by_role("button", name="Sign In")).to_be_visible()
+    expect(page.locator("#app-content [data-page-key]")).to_have_count(0)
+    expect(page.locator(".pill-nav")).to_have_count(0)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("action", ["menu link", "password change", "admin prompt"])
+def test_signed_out_elsewhere_leads_to_the_sign_in_page(
+    logged_in_page: Page, houndarr_url: str, console_guard, action: str
+) -> None:
+    """htmx put the sign-in form inside the page, or emptied the section (#1078)."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    form = _fill_a_password_change(page, console_guard)
+    # Signed out, the page's own checks lead to the sign-in page too, before the click.
+    _wait_for_load_triggers(page)
+
+    page.context.clear_cookies()
+    if action == "menu link":
+        page.locator('.pill-nav a[data-shell-route="/logs"]').click()
+    elif action == "password change":
+        form.get_by_role("button", name="Update Password").click()
+    else:
+        page.locator('button[data-confirm-reset="logs"]').click()
+        page.locator("#confirm-go").click()
+
+    _expect_only_the_sign_in_page(page, houndarr_url)
+
+
+@pytest.mark.integration
+def test_run_now_signed_out_elsewhere_leads_to_the_sign_in_page(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str
+) -> None:
+    page = logged_in_page
+    name = f"E2E Signed Out {uuid.uuid4().hex[:8]}"
+    button = _add_instance_and_open_its_card(page, houndarr_url, mock_sonarr_url, name)
+
+    page.context.clear_cookies()
+    # The dashboard's own poll would lead there too, within 30 seconds.
+    with page.expect_response(re.compile(r"/run-now$")) as answer:
+        button.click()
+
+    assert answer.value.headers["hx-redirect"] == "/login"
+    _expect_only_the_sign_in_page(page, houndarr_url)
+
+
+def _leave_and_come_back(page: Page) -> None:
+    """Tell the page it was left and brought back, as a browser's page cache would."""
+    page.evaluate(
+        """() => {
+          dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+          dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+        }"""
+    )
+
+
+@pytest.mark.integration
+def test_page_left_for_the_sign_in_page_is_loaded_again_on_return(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """Back brought it back as htmx had left it, dimmed (#1078)."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _wait_for_load_triggers(page)
+    page.context.clear_cookies()
+    # Playwright's browsers keep no page to come back to: a 204 leaves this one in place.
+    page.route("**/login", lambda route: route.fulfill(status=204))
+    with page.expect_request("**/login"):
+        page.locator('.pill-nav a[data-shell-route="/logs"]').click()
+    expect(page.locator("#app-content")).to_have_class(re.compile("is-shell-loading"))
+    page.unroute("**/login")
+
+    _leave_and_come_back(page)
+
+    _expect_only_the_sign_in_page(page, houndarr_url)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("key", ["Tab", "Shift+Tab"])
+def test_tab_stays_in_the_confirm_prompt(logged_in_page: Page, houndarr_url: str, key: str) -> None:
+    """Tab went on to the page behind the prompt (#1078)."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="factory"]').click()
+    expect(page.locator("#confirm-phrase-input")).to_be_focused()
+
+    for _ in range(8):
+        page.keyboard.press(key)
+        # Between two rounds the focus can sit on the browser's own controls, seen as <body>.
+        behind = page.evaluate(
+            """() => {
+              const el = document.activeElement;
+              return el !== document.body && !el.closest('#confirm-dialog') && el.outerHTML;
+            }"""
+        )
+        assert not behind
+
+
+@pytest.mark.integration
+def test_closing_the_confirm_prompt_returns_to_its_button(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    opener = page.locator('button[data-confirm-reset="logs"]')
+    opener.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#confirm-go")).to_be_focused()
+
+    page.keyboard.press("Escape")
+
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    expect(opener).to_be_focused()
+
+
+@pytest.mark.integration
+def test_late_password_answer_leaves_the_confirm_prompt_alone(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """The answer moved the cursor to the page behind, so RESET was typed there (#1078)."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    form = _fill_a_password_change(page, console_guard)
+    held = _hold_requests(page, re.compile(r"/settings/account/password$"), restore=False)
+    form.get_by_role("button", name="Update Password").click()
+    route = _wait_for_held(page, held)
+    page.locator('button[data-confirm-reset="factory"]').click()
+    phrase = page.locator("#confirm-phrase-input")
+    expect(phrase).to_be_focused()
+
+    _release(route)
+    expect(page.locator("#admin-security .alert")).to_have_count(1)
+    _wait_for_htmx_idle(page)
+    page.keyboard.type("RESET")
+
+    expect(phrase).to_have_value("RESET")
+    expect(page.locator("#current-password")).to_have_value("")
+
+
+@pytest.mark.integration
+def test_whats_new_does_not_open_over_the_confirm_prompt(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _wait_for_load_triggers(page)
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    expect(page.locator("#confirm-go")).to_be_focused()
+
+    with page.expect_response(_FORCED_POPUP):
+        page.evaluate(
+            """() => {
+              const button = [...document.querySelectorAll('#admin-updates button')]
+                .find((b) => (b.getAttribute('hx-get') || '').includes('changelog/popup'));
+              htmx.ajax('GET', button.getAttribute('hx-get'), {
+                target: '#changelog-slot', swap: 'outerHTML',
+              });
+            }"""
+        )
+    _wait_for_htmx_idle(page)
+
+    expect(page.locator("#changelog-modal")).to_have_count(0)
+    expect(page.locator("#confirm-dialog")).to_be_visible()
+    # The slot is still there for a later click.
+    page.keyboard.press("Escape")
+    _open_whats_new_from_settings(page)
+
+
+@pytest.mark.integration
+def test_a_prompt_closed_with_escape_leaves_no_action_behind(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str
+) -> None:
+    """The next prompt's button must not run what the one before it asked for."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    name = f"E2E Kept {uuid.uuid4().hex[:8]}"
+    _submit_form(_open_tested_add_form(page, mock_sonarr_url, name))
+    row = page.locator("#instance-tbody tr", has_text=name)
+    expect(row).to_have_count(1)
+    expect(page.locator("#add-instance-modal")).to_be_hidden()
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(f"{r.method} {r.url}"))
+
+    row.get_by_role("button", name="Delete").click()
+    expect(page.locator("#confirm-title")).to_have_text("Delete this item?")
+    page.keyboard.press("Escape")
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    with page.expect_response("**/settings/admin/clear-logs"):
+        page.locator("#confirm-go").click()
+
+    assert not [entry for entry in sent if entry.startswith("DELETE")]
+    expect(row).to_have_count(1)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("button", ["#confirm-go", "[data-dismiss-confirm][type=button]"])
+def test_enter_held_down_answers_the_prompt_once(
+    logged_in_page: Page, houndarr_url: str, button: str
+) -> None:
+    """The focus goes back to the opener, so each repeat opened and confirmed it again (#1078)."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _wait_for_load_triggers(page)
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    expect(page.locator("#confirm-go")).to_be_focused()
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    page.locator("#confirm-dialog").locator(button).focus()
+
+    page.keyboard.down("Enter")
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    for _ in range(5):
+        page.wait_for_timeout(80)
+        page.keyboard.down("Enter")
+    page.keyboard.up("Enter")
+    _wait_for_htmx_idle(page)
+
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    assert len(sent) == (1 if button == "#confirm-go" else 0)
+
+
+@pytest.mark.integration
+def test_page_brought_back_shows_no_message_from_before(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """Safari fails a request as the page is left, although Houndarr took it (#1078)."""
+    console_guard.allow(r"^Failed to load resource: net::ERR_FAILED$")
+    page = logged_in_page
+    name = f"E2E Left {uuid.uuid4().hex[:8]}"
+    button = _add_instance_and_open_its_card(page, houndarr_url, mock_sonarr_url, name)
+    page.route(re.compile(r"/run-now$"), lambda route: route.abort())
+    button.click()
+    toast = page.locator("#toast")
+    expect(toast).to_contain_text("Could not reach Houndarr")
+
+    _leave_and_come_back(page)
+
+    # A toast hides itself after about three seconds, so waiting longer proves nothing.
+    expect(toast).to_be_hidden(timeout=500)
+    # The button says Running… for 700 ms at least, and only then what came of it.
+    labels = button.evaluate(
+        """(button) => new Promise((resolve) => {
+          const seen = new Set();
+          const look = setInterval(() => seen.add(button.textContent.trim()), 20);
+          setTimeout(() => { clearInterval(look); resolve([...seen]); }, 900);
+        })"""
+    )
+    assert labels == ["Run now"]
+
+
+_PAST_THE_EDGE = """(selectors) => {
+  const past = [];
+  document.querySelectorAll(selectors).forEach((box) => {
+    const edge = box.getBoundingClientRect();
+    box.querySelectorAll('*').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width && (r.right > edge.right + 0.5 || r.left < edge.left - 0.5)) {
+        past.push(`${el.tagName} ${el.textContent.trim().slice(0, 30)}`);
+      }
+    });
+    if (edge.right > document.documentElement.clientWidth + 0.5) past.push(box.className);
+  });
+  return past;
+}"""
+
+
+_SPLIT_WORDS = """(selectors) => {
+  const split = [];
+  document.querySelectorAll(selectors).forEach((box) => {
+    const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (texts.nextNode()) {
+      for (const word of texts.currentNode.data.matchAll(/(?<![a-z])[a-z]{2,14}(?![a-z])/gi)) {
+        range.setStart(texts.currentNode, word.index);
+        range.setEnd(texts.currentNode, word.index + word[0].length);
+        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+        if (lines.size > 1) split.push(word[0]);
+      }
+    }
+  });
+  return split;
+}"""
+
+
+@pytest.mark.integration
+# 188 is a 375 px wide phone at 200 percent page zoom.
+@pytest.mark.parametrize("width", [375, 320, 188])
+def test_admin_cards_hold_their_text_and_buttons(
+    logged_in_page: Page, houndarr_url: str, console_guard, width: int
+) -> None:
+    """Text and buttons stuck out of the cards on phones (#1078)."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    # With a key, its card also shows two timestamps, each one long word.
+    _open_api_key_reveal(page)
+    page.set_viewport_size({"width": width, "height": 700})
+    reveal = "#api-key-reveal-modal"
+    # Without the key itself, which breaks anywhere.
+    assert page.evaluate(_SPLIT_WORDS, f"{reveal} :is(h2, p, .alert, button)") == []
+    assert page.evaluate(_PAST_THE_EDGE, reveal) == []
+    page.goto(f"{houndarr_url}/settings")
+    message = _refuse_a_password_change(page, console_guard)
+    message.evaluate("e => { e.textContent = 'incomprehensibilities'.repeat(4); }")
+
+    past = page.evaluate(
+        _PAST_THE_EDGE,
+        "#admin-body .rounded-container, #admin-security form, .neutral-row, .danger-row",
+    )
+
+    assert past == []
+    assert message.evaluate("e => e.scrollWidth <= e.clientWidth")
+    toggle = page.locator("#admin-toggle")
+    _expect_text_to_end_before(toggle.locator("p"), toggle.locator(".admin-chevron"))
+    assert page.evaluate(_SPLIT_WORDS, "#admin-toggle, #admin-body") == []
+
+
+@pytest.mark.integration
+def test_confirm_prompt_holds_its_buttons_at_200_percent_zoom(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    page = logged_in_page
+    page.set_viewport_size({"width": 188, "height": 700})
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="factory"]').click()
+    expect(page.locator("#confirm-phrase-input")).to_be_focused()
+
+    assert page.evaluate(_PAST_THE_EDGE, "#confirm-form") == []
+
+
+@pytest.mark.integration
+def test_confirm_prompt_that_gets_lower_keeps_its_field_whole(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """The keyboard of a phone held sideways left the field cut off (#1078)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": 667, "height": 375})
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="factory"]').click()
+    expect(page.locator("#confirm-phrase-input")).to_be_focused()
+
+    page.set_viewport_size({"width": 667, "height": 235})
+
+    page.wait_for_function(
+        """() => {
+          const field = document.activeElement.getBoundingClientRect();
+          const panel = document.querySelector('.confirm-dialog__panel').getBoundingClientRect();
+          return panel.height < 235 && field.top >= panel.top && field.bottom <= panel.bottom;
+        }""",
+        timeout=3000,
+    )
+
+
+def _expect_text_to_end_before(text: Locator, neighbour: Locator) -> None:
+    end = text.evaluate(
+        "e => { const r = document.createRange(); r.selectNodeContents(e);"
+        " return Math.max(...[...r.getClientRects()].map((c) => c.right)); }"
+    )
+    box = neighbour.bounding_box()
+    assert box
+    assert end <= box["x"]
+
+
+@pytest.mark.integration
+def test_long_instance_name_fits_settings_on_a_phone(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str
+) -> None:
+    page = logged_in_page
+    page.set_viewport_size({"width": 375, "height": 700})
+    page.goto(f"{houndarr_url}/settings")
+    name = "Sonarr" + "x" * 42 + uuid.uuid4().hex[:8]
+    _submit_form(_open_tested_add_form(page, mock_sonarr_url, name))
+    row = page.locator("#instance-tbody tr", has_text=name)
+    expect(row).to_have_count(1)
+
+    _expect_text_to_end_before(
+        row.locator('[data-col="name"]'), row.locator('[data-col="type"] > *')
+    )
+    _open_edit(page, row)
+    expect(page.locator("#add-instance-modal-subtitle")).to_contain_text(name)
+    assert page.locator("#add-instance-modal").evaluate("e => e.scrollWidth <= e.clientWidth")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("width", [375, 320])
+def test_long_instance_name_fits_the_dashboard_on_a_phone(
+    logged_in_page: Page, houndarr_url: str, width: int
+) -> None:
+    """The card, the headline and the recent hunts each made the page wider (#1078)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": 700})
+    name = "Sonarr" + "x" * 50
+    error = _active_error(_UNAUTHORIZED, False)
+    hunt = {
+        "instance_name": name,
+        "instance_type": "sonarr",
+        "item_label": "A Show - S01E01",
+        "search_kind": "missing",
+        "timestamp": error["timestamp"],
+    }
+    try:
+        _render_dashboard_from_stub(
+            page, houndarr_url, [_status_instance(9001, name, error=error)], [hunt]
+        )
+        expect(page.locator(".dash-sub__sentence")).to_contain_text(f"{name} needs attention.")
+
+        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+        _expect_text_to_end_before(
+            page.locator(".dash-trail__inst"), page.locator(".dash-trail__when")
+        )
+    finally:
+        page.unroute(_STATUS_PATTERN)
+
+
+@pytest.mark.integration
+@pytest.mark.browser_context_args(has_touch=True)
+def test_fields_are_large_enough_for_ios_on_a_touch_screen(
+    page: Page, houndarr_url: str, console_guard
+) -> None:
+    """iOS zooms in on a field below 16 px and stays zoomed (#1078)."""
+    from tests.e2e_browser.conftest import ADMIN_PASS, ADMIN_USER
+
+    sizes = """() => [...document.querySelectorAll('.station-input')]
+      .map((e) => parseFloat(getComputedStyle(e).fontSize)).filter((size) => size < 16)"""
+    page.goto(f"{houndarr_url}/login")
+    assert page.evaluate(sizes) == []
+    page.get_by_role("textbox", name="Username").fill(ADMIN_USER)
+    page.get_by_role("textbox", name="Password").fill(ADMIN_PASS)
+    page.get_by_role("button", name="Sign In").click()
+    page.wait_for_url(f"{houndarr_url}/")
+
+    page.goto(f"{houndarr_url}/settings")
+    _open_add_instance_dialog(page)
+
+    fields = page.locator(".station-input")
+    assert fields.count() > 10
+    assert page.evaluate(sizes) == []
+    # A larger text size set in the browser still counts.
+    page.evaluate("() => { document.documentElement.style.fontSize = '24px'; }")
+    assert fields.first.evaluate("e => getComputedStyle(e).fontSize") == "21px"

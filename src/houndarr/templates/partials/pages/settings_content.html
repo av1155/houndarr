@@ -403,6 +403,12 @@
     .danger-row > button { align-self: flex-end; margin-left: 0; }
   }
 
+  /* Scrolled into view after a refused password change: clear of the
+     sticky page header, the field with its label, and off the bottom
+     edge because WebKit scrolls in whole pixels. */
+  #admin-security .alert { scroll-margin: 5rem 0 1rem; }
+  #current-password { scroll-margin: 6rem 0 1rem; }
+
   /* ───── Confirm dialog ─────────────────────────────────────── */
   .confirm-dialog { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; }
   .confirm-dialog.hidden { display: none; }
@@ -414,15 +420,20 @@
   .confirm-dialog__panel {
     position: relative;
     width: min(94vw, 30rem);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
     box-shadow: var(--shadow-4), 0 0 0 1px rgba(30, 38, 56, 0.8);
-    animation: confirm-in 220ms var(--ease-station);
   }
+  .confirm-dialog__panel,
+  .confirm-dialog > .hx-scrollbar { animation: confirm-in 220ms var(--ease-station); }
   @keyframes confirm-in {
     from { opacity: 0; transform: translateY(0.625rem) scale(0.985); }
     to   { opacity: 1; transform: translateY(0) scale(1); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .confirm-dialog__panel { animation: none; }
+    .confirm-dialog__panel,
+    .confirm-dialog > .hx-scrollbar { animation: none; }
   }
 
   /* ───── Admin flash toast auto-fade ────────────────────────── */

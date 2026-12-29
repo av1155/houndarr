@@ -36,6 +36,10 @@ window.__houndarrAppController = new AbortController();
   window.addEventListener('pagehide', function () {
     isUnloading = true;
   }, { signal });
+  // The back button can bring this page back as it was left.
+  window.addEventListener('pageshow', function () {
+    isUnloading = false;
+  }, { signal });
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
     if (isUnloading) {
       evt.preventDefault();
@@ -466,6 +470,8 @@ window.__houndarrAppController = new AbortController();
         el.remove();
       });
     releaseOrphanedModalState();
+    // A refused password change is over; its message would be announced again on Back.
+    document.querySelector('#admin-security .alert')?.remove();
     // The Updates switches save on change and are never re-rendered, while htmx's
     // copy keeps only the checked attribute they loaded with.
     document.querySelectorAll('#admin-updates input[type="checkbox"]').forEach((input) => {

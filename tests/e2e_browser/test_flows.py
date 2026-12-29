@@ -1172,6 +1172,220 @@ def test_the_submit_button_works_after_the_back_button(page: Page, houndarr_url:
 
 
 @pytest.mark.integration
+def test_links_work_after_the_back_button_brings_the_page_back(logged_in_page: Page) -> None:
+    """Browsers can keep a page that is left and show it again as it was (#1068)."""
+    page = logged_in_page
+    page.evaluate(
+        """() => {
+            dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+            dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+        }"""
+    )
+
+    _nav_to(page, "Settings", "settings")
+
+
+@pytest.mark.integration
+def test_a_page_being_left_sends_no_request(logged_in_page: Page) -> None:
+    """WebKit reports a request cut off by leaving the page as an error."""
+    page = logged_in_page
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url))
+
+    page.evaluate(
+        """() => {
+            dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+            htmx.trigger(document.querySelector('.pill-nav a[href$="/settings"]'), 'click');
+        }"""
+    )
+    page.wait_for_timeout(200)
+
+    assert not [url for url in sent if url.endswith("/settings")]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("width", "height"), [(375, 667), (375, 740)])
+def test_refused_password_message_scrolls_into_view(
+    logged_in_page: Page, houndarr_url: str, console_guard, width: int, height: int
+) -> None:
+    """A phone stacks the fields, so the message lands below the window (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"{houndarr_url}/settings")
+
+    message = _refuse_a_password_change(page, console_guard)
+
+    expect(message).to_be_in_viewport(ratio=1)
+    expect(page.locator("#current-password")).to_be_focused()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("width", "height"), [(375, 667), (683, 310)])
+def test_refused_password_message_stays_in_view_the_second_time(
+    logged_in_page: Page, houndarr_url: str, console_guard, width: int, height: int
+) -> None:
+    """Some browsers scroll to a focused field only after the script has run (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"{houndarr_url}/settings")
+    _refuse_a_password_change(page, console_guard)
+
+    # With the first field above the window, a scroll back to it would hide the message.
+    button = page.locator("#admin-security").get_by_role("button", name="Update Password")
+    button.evaluate("e => scrollBy(0, e.getBoundingClientRect().top - innerHeight / 3)")
+    message = _refuse_a_password_change(page, console_guard)
+
+    page.wait_for_timeout(200)
+    expect(message).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("width", "height"), [(375, 667), (1280, 720)])
+def test_refused_password_message_stops_below_the_header(
+    logged_in_page: Page, houndarr_url: str, console_guard, width: int, height: int
+) -> None:
+    """The page can be scrolled past the form when the answer comes (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"{houndarr_url}/settings")
+    message = _refuse_a_password_change_from_the_end_of_the_page(page, console_guard)
+
+    header = page.locator("header").bounding_box()
+    assert header
+    for part in (
+        message,
+        page.locator('label[for="current-password"]'),
+        page.locator("#current-password"),
+    ):
+        expect(part).to_be_in_viewport(ratio=1)
+        box = part.bounding_box()
+        assert box
+        assert box["y"] >= header["y"] + header["height"]
+
+
+@pytest.mark.integration
+@pytest.mark.browser_context_args(has_touch=True)
+def test_refused_password_message_stops_below_the_header_on_a_touch_screen(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """Nothing scrolls to the field there, so the message needs its own margin (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": 375, "height": 667})
+    page.goto(f"{houndarr_url}/settings")
+    message = _refuse_a_password_change_from_the_end_of_the_page(page, console_guard)
+
+    header, box = page.locator("header").bounding_box(), message.bounding_box()
+    assert header and box
+    assert box["y"] >= header["y"] + header["height"]
+
+
+@pytest.mark.integration
+def test_refused_password_message_does_not_come_back_with_the_page(
+    logged_in_page: Page, console_guard
+) -> None:
+    """Back would announce it again, inside a closed panel."""
+    page = logged_in_page
+    _nav_to(page, "Settings", "settings")
+    expect(_refuse_a_password_change(page, console_guard)).to_be_visible()
+
+    _nav_to(page, "Logs", "logs")
+    page.go_back()
+
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
+    expect(page.locator("#admin-security .alert")).to_have_count(0)
+
+
+@pytest.mark.integration
+@pytest.mark.browser_context_args(has_touch=True)
+def test_refused_password_message_takes_the_focus_on_a_touch_screen(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """Focus in a field makes iOS scroll back to it and keep the keyboard up (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": 375, "height": 667})
+    page.goto(f"{houndarr_url}/settings")
+
+    message = _refuse_a_password_change(page, console_guard)
+
+    expect(message).to_be_focused()
+    expect(message).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.integration
+@pytest.mark.browser_context_args(has_touch=True)
+def test_refused_password_change_scrolls_only_to_the_message_on_a_touch_screen(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """A scroll to the field as well left the message under Safari's toolbar on iOS 18 (#1069)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": 375, "height": 667})
+    page.goto(f"{houndarr_url}/settings")
+    form = _fill_a_password_change(page, console_guard)
+
+    button = form.get_by_role("button", name="Update Password")
+    button.evaluate("e => scrollBy(0, e.getBoundingClientRect().top - innerHeight / 3)")
+    before = page.evaluate("scrollY")
+    with page.expect_response("**/settings/account/password"):
+        button.click()
+    _wait_for_htmx_idle(page)
+    page.wait_for_timeout(200)
+
+    expect(page.locator("#admin-security").get_by_role("alert")).to_be_in_viewport(ratio=1)
+    # The browser may move down by the message's height to keep what is below it in place.
+    assert page.evaluate("scrollY") >= before
+
+
+@pytest.mark.integration
+def test_refused_password_message_in_view_moves_nothing(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator("#admin-security").evaluate("e => e.scrollIntoView({block: 'center'})")
+    before = page.evaluate("scrollY")
+
+    message = _refuse_a_password_change(page, console_guard)
+
+    expect(message).to_be_in_viewport(ratio=1)
+    assert page.evaluate("scrollY") == before
+
+
+def _fill_a_password_change(page: Page, console_guard) -> Locator:
+    """Fill in new passwords that differ, which uses up no sign-in, and return the form."""
+    from tests.e2e_browser.conftest import ADMIN_PASS
+
+    for p in _EXPECTED_422_CONSOLE_NOISE:
+        console_guard.allow(p)
+    _open_admin_dropdown(page)
+    form = page.locator("#admin-security form")
+    form.locator('input[name="current_password"]').fill(ADMIN_PASS)
+    form.locator('input[name="new_password"]').fill("NewValidPass1!")
+    form.locator('input[name="new_password_confirm"]').fill("OtherValidPass1!")
+    return form
+
+
+def _refuse_a_password_change(page: Page, console_guard) -> Locator:
+    """Send a password change that is refused and return the message."""
+    form = _fill_a_password_change(page, console_guard)
+    with page.expect_response("**/settings/account/password"):
+        form.get_by_role("button", name="Update Password").click()
+    _wait_for_htmx_idle(page)
+    return page.locator("#admin-security").get_by_role("alert")
+
+
+def _refuse_a_password_change_from_the_end_of_the_page(page: Page, console_guard) -> Locator:
+    """Send the refused change with Enter while the form is above the window."""
+    _fill_a_password_change(page, console_guard)
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    with page.expect_response("**/settings/account/password"):
+        page.keyboard.press("Enter")
+    _wait_for_htmx_idle(page)
+    page.wait_for_timeout(200)
+    return page.locator("#admin-security").get_by_role("alert")
+
+
+@pytest.mark.integration
 def test_factory_reset_without_htmx_keeps_the_password_out_of_the_address(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:
@@ -1463,6 +1677,99 @@ def test_admin_factory_reset_keeps_focus_in_the_password_field(
         })"""
     )
     assert focused == "confirm-password-input"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("width", "height"), [(844, 390), (667, 375), (320, 568)])
+def test_admin_factory_reset_scrolls_in_a_low_window(
+    logged_in_page: Page, houndarr_url: str, width: int, height: int
+) -> None:
+    """Every part can be reached, and a dialog opened again starts at its top (#1066)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    open_button = page.locator('button[data-confirm-reset="factory"]')
+    open_button.click()
+    dialog = page.locator("#confirm-dialog")
+    title = dialog.locator("#confirm-title")
+    phrase = dialog.locator("#confirm-phrase-input")
+    expect(title).to_be_in_viewport(ratio=1)
+    expect(phrase).to_be_focused()
+    bar = dialog.locator("> .hx-scrollbar--modal")
+    expect(bar).to_be_visible()
+
+    phrase.fill("RESET")
+    cancel = dialog.get_by_role("button", name="Cancel")
+    for part in (dialog.locator("#confirm-password-input"), cancel, dialog.locator("#confirm-go")):
+        part.scroll_into_view_if_needed()
+        # WebKit scrolls in whole pixels, so a fraction of one can stay cut off.
+        expect(part).to_be_in_viewport(ratio=0.95)
+        expect(part).to_be_enabled()
+
+    cancel.click()
+    expect(bar).to_have_count(0)
+    open_button.click()
+    expect(phrase).to_be_focused()
+    expect(title).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.integration
+def test_confirm_dialog_wraps_a_long_name(logged_in_page: Page, houndarr_url: str) -> None:
+    """The Delete prompt quotes the instance name, which can be one long word."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    expect(page.locator("#confirm-go")).to_be_focused()
+
+    page.locator("#confirm-body").evaluate("e => { e.textContent = 'n'.repeat(120); }")
+
+    cut_off = page.locator(".confirm-dialog__panel").evaluate("e => e.scrollWidth - e.clientWidth")
+    assert cut_off == 0
+
+
+@pytest.mark.integration
+def test_confirm_dialog_left_open_leaves_no_listener_behind(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """Back removes the page with the dialog open, so nothing closes it first."""
+    page = logged_in_page
+    page.add_init_script(
+        """(() => {
+            const { addEventListener: add, removeEventListener: remove } = window;
+            window.__resizeListeners = new Map();
+            window.addEventListener = function (type, listener, options) {
+                if (type === 'resize') window.__resizeListeners.set(listener, options?.signal);
+                return add.call(this, type, listener, options);
+            };
+            window.removeEventListener = function (type, listener, options) {
+                if (type === 'resize') window.__resizeListeners.delete(listener);
+                return remove.call(this, type, listener, options);
+            };
+        })()"""
+    )
+    page.goto(f"{houndarr_url}/")
+    live = "() => [...__resizeListeners.values()].filter((signal) => !signal?.aborted).length"
+    before = page.evaluate(live)
+
+    for _ in range(2):
+        _nav_to(page, "Settings", "settings")
+        _open_admin_dropdown(page)
+        page.locator('button[data-confirm-reset="logs"]').click()
+        expect(page.locator("#confirm-go")).to_be_focused()
+        assert page.evaluate(live) == before + 1
+        page.go_back()
+        expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+        # The restore loads the scripts again, a moment after the page shows.
+        page.wait_for_function(f"before => ({live})() === before", arg=before)
+
+    # Two restores in a row can run the script twice on the same page.
+    _nav_to(page, "Settings", "settings")
+    page.add_script_tag(url=f"{houndarr_url}/static/js/hx-scrollbar.js")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="logs"]').click()
+    assert page.evaluate(live) == before + 1
 
 
 # ---------------------------------------------------------------------------

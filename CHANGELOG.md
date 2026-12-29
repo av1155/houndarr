@@ -58,6 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `Factory reset` dialog scrolls in a low window, such as a phone held sideways, where its two buttons were out of reach. (#1066)
 - Menu links and buttons work after leaving Houndarr for another page and coming back with the browser's Back button; they did nothing until a reload. (#1068)
 - The message after a refused password change scrolls into view; on a phone it appeared below the visible part of the page. (#1069)
+- After a sign-out in another tab or a password change on another device, a menu link or a button leads to the sign-in page; the sign-in form appeared inside the page, and a password change emptied the Security section. (#1078)
+- The confirm prompts in Settings keep Tab and the cursor inside, and `What's new` no longer opens on top of them. (#1078)
+- On phones, the `Settings` > `Admin` cards hold their text and buttons, long instance names no longer run over the type badge or widen the dashboard, and iPhones don't zoom in on a text field. (#1078)
+- Coming back in Safari after leaving right after `Run now` no longer shows `Could not reach Houndarr`; the search had been sent. (#1078)
 
 ### Security
 

@@ -817,7 +817,7 @@ function initSettingsPage() {
     // A history restore can bring the prompt back open from the snapshot,
     // with no pending action behind it: a generic hx-confirm prompt's button
     // would then submit the form natively.
-    dialog.classList.add('hidden');
+    dialog.close();
 
     const titleEl = document.getElementById('confirm-title');
     const bodyEl = document.getElementById('confirm-body');
@@ -828,6 +828,7 @@ function initSettingsPage() {
     const confirmGo = document.getElementById('confirm-go');
     const iconEl = document.getElementById('confirm-icon');
     const FACTORY_PHRASE = 'RESET';
+    let pendingCustomConfirm = null;
 
     // Kind-specific copy + endpoints.  The factory variant is the only
     // one that surfaces the typed-phrase + second-factor fields; neutral
@@ -892,14 +893,16 @@ function initSettingsPage() {
     }
 
     function show() {
-      dialog.classList.remove('hidden');
-      // Browsers bring a hidden element back at its old scroll position.
+      dialog.showModal();
+      // Browsers bring a closed dialog back at its old scroll position.
       dialog.querySelector('.confirm-dialog__panel').scrollTop = 0;
     }
 
     function openFor(kind) {
       const copy = COPY[kind];
       if (!copy) return;
+      // A prompt closed with Cancel, Esc or a click beside it leaves its action behind.
+      pendingCustomConfirm = null;
       form.setAttribute('hx-post', copy.endpoint);
       if (window.htmx && typeof window.htmx.process === 'function') {
         window.htmx.process(form);
@@ -966,19 +969,11 @@ function initSettingsPage() {
       }, 40);
     }
 
-    function close() {
-      dialog.classList.add('hidden');
-      confirmGo.disabled = false;
-      pendingCustomConfirm = null;
-    }
-
     /* Generic confirm path: any HTMX button with `hx-confirm="..."` is
        routed through this shared dialog instead of the native
        window.confirm(). Optional data-confirm-title / -body / -cta /
        -tone attributes customize copy; falling back to the hx-confirm
        string for the body keeps existing markup working unchanged. */
-    let pendingCustomConfirm = null;
-
     function openForCustom({ title, body, cta, tone, onConfirm }) {
       form.removeAttribute('hx-post');
       if (window.htmx && typeof window.htmx.process === 'function') {
@@ -1014,7 +1009,7 @@ function initSettingsPage() {
       event.preventDefault();
       const cb = pendingCustomConfirm;
       pendingCustomConfirm = null;
-      close();
+      dialog.close();
       cb();
     }, { signal });
 
@@ -1026,7 +1021,7 @@ function initSettingsPage() {
       }
       const dismissBtn = event.target.closest('[data-dismiss-confirm]');
       if (dismissBtn) {
-        close();
+        dialog.close();
       }
     }, { signal });
 
@@ -1084,18 +1079,12 @@ function initSettingsPage() {
       }, { signal });
     }
 
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !dialog.classList.contains('hidden')) {
-        close();
-      }
-    }, { signal });
-
     // Close the dialog on any server response (success or flash-rendering
     // error) so the #admin-flash slot is visible to the user.
     document.body.addEventListener('htmx:afterRequest', (evt) => {
       if (!evt.detail || !evt.detail.elt) return;
       if (evt.detail.elt.closest('#confirm-dialog')) {
-        close();
+        dialog.close();
       }
     }, { signal });
   })();

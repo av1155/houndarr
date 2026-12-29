@@ -74,11 +74,6 @@ ROWS = """
 }))
 """
 
-CONFIRM_OPEN = (
-    "() => { const d = document.getElementById('confirm-dialog');"
-    " return !!d && !d.classList.contains('hidden'); }"
-)
-
 
 def _utc() -> str:
     return datetime.now(UTC).strftime("%H:%M:%S.%f")[:-3]
@@ -201,7 +196,7 @@ def _run(
     name = row.locator('td[data-col="name"]').inner_text().strip()
     events.append(f"{_utc()} click Delete on instance {args.delete_id}, then the in-page confirm")
     row.get_by_role("button", name="Delete", exact=True).click(timeout=5000)
-    page.wait_for_function(CONFIRM_OPEN, timeout=5000)
+    page.locator("#confirm-dialog").wait_for(state="visible", timeout=5000)
     page.wait_for_timeout(400)
     body = page.locator("#confirm-body").inner_text().strip()
     out["delete_panel"] = body

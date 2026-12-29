@@ -378,6 +378,8 @@ def test_unauthenticated_redirect_keeps_base_path(base_app: TestClient) -> None:
     for path in (f"{_BASE}/settings", "/settings"):
         resp = base_app.get(path, follow_redirects=False)
         assert resp.headers["location"] == f"{_BASE}/login"
+        resp = base_app.get(path, headers={"HX-Request": "true"}, follow_redirects=False)
+        assert resp.headers["hx-redirect"] == f"{_BASE}/login"
 
 
 def test_setup_login_logout_redirects_keep_base_path(base_app: TestClient) -> None:

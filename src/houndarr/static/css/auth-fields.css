@@ -52,7 +52,6 @@
 .is-auth .auth-form .station-input {
   width: 100%;
   padding: 0.6875rem 0.75rem 0.6875rem 2.375rem;
-  font-size: 0.875rem;
   line-height: 1.4;
   font-family: var(--font-sans);
   color: var(--color-text-primary);

@@ -217,11 +217,18 @@ window.__houndarrAppController = new AbortController();
     try { msg = decodeURIComponent(raw); } catch { msg = raw; }
     if (msg) showToast(msg);
   }
+  function hideToasts() {
+    document.querySelectorAll('#toast, dialog > .toast').forEach((toast) => {
+      setToastShown(toast, false);
+    });
+  }
+
   // A history restore can bring back a toast that was showing, the page's or a
   // dialog's copy; no timer of this run would ever hide it.
-  document.querySelectorAll('#toast, dialog > .toast').forEach((toast) => {
-    toast.setAttribute('hidden', '');
-  });
+  hideToasts();
+  // Safari ends a request when the page is left and reports it as failed, and the
+  // back button would bring that message back although Houndarr took the request.
+  window.addEventListener('pagehide', hideToasts, { signal });
   consumeFlashCookie();
 })();
 

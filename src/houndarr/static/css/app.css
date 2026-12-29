@@ -726,6 +726,12 @@ body > nav {
     0 2px 20px rgba(6, 182, 212, 0.065);
 }
 
+:root { --field-font-size: 0.875rem; }
+/* iOS zooms in on a focused field below 16px and leaves the page zoomed. */
+@media (pointer: coarse) {
+  :root { --field-font-size: 16px; }
+}
+
 /* ── Shared form / button primitives ─────────────────────────────────────
    Used across auth (login, setup), changelog modal, and the instance
    form. Keeps dashboard's precision-instrument look consistent with
@@ -735,7 +741,7 @@ body > nav {
 .station-input {
   width: 100%;
   padding: 0.625rem 0.75rem;
-  font-size: 0.875rem;
+  font-size: var(--field-font-size);
   line-height: 1.4;
   color: var(--color-text-primary);
   /* Use background-color (not the shorthand) so the rule does not

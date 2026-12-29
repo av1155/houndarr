@@ -176,6 +176,7 @@
       font-weight: 600;
       align-self: center;
       padding-right: 0.25rem;
+      overflow-wrap: anywhere;
     }
 
     tr[id^='instance-row-'] td[data-col='type'] {
@@ -388,7 +389,7 @@
   }
   .danger-row h4 { color: #fee2e2; }
   .neutral-row > .min-w-0,
-  .danger-row > .min-w-0 { flex: 1 1 0; min-width: 13.75rem; }
+  .danger-row > .min-w-0 { flex: 1 1 0; min-width: min(13.75rem, 100%); }
   .neutral-row > button,
   .danger-row > button { flex-shrink: 0; margin-left: auto; }
 
@@ -401,6 +402,14 @@
     }
     .neutral-row > button,
     .danger-row > button { align-self: flex-end; margin-left: 0; }
+    #admin-body { overflow-wrap: anywhere; }
+  }
+  /* Phones at 200 percent page zoom. */
+  @media (max-width: 319px) {
+    #admin-body > div,
+    #admin-body .rounded-container,
+    .neutral-row, .danger-row { padding-inline: 0.5rem; }
+    .toggle-row { flex-wrap: wrap; }
   }
 
   /* Scrolled into view after a refused password change: clear of the
@@ -410,8 +419,15 @@
   #current-password { scroll-margin: 6rem 0 1rem; }
 
   /* ───── Confirm dialog ─────────────────────────────────────── */
-  .confirm-dialog { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; }
-  .confirm-dialog.hidden { display: none; }
+  .confirm-dialog {
+    width: 100%; height: 100%;
+    max-width: none; max-height: none;
+    overflow: hidden;
+    background: none;
+    color: inherit;
+  }
+  .confirm-dialog[open] { display: grid; place-items: center; }
+  .confirm-dialog::backdrop { background: none; }
   .confirm-dialog__backdrop {
     position: absolute; inset: 0;
     background: rgba(2, 6, 23, 0.72);
@@ -423,6 +439,7 @@
     max-height: calc(100dvh - 2rem);
     overflow-y: auto;
     overflow-wrap: anywhere;
+    outline: none;
     box-shadow: var(--shadow-4), 0 0 0 1px rgba(30, 38, 56, 0.8);
   }
   .confirm-dialog__panel,

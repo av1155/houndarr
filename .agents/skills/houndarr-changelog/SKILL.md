@@ -21,7 +21,7 @@ before every number below.
 
 1. **One short sentence.** Aim for 10 to 20 words and never go over 25,
    without the reference. Add a second sentence only to say who is
-   affected or what to do. There is no minimum.
+   affected, how they noticed, or what to do. There is no minimum.
 2. **Say what the reader sees or can do**, in the present tense and as a
    full sentence: `X no longer ...`, `X now ...`, `You can now ...`.
 3. **For a fix, name the symptom.** `no longer` often says all of it, and
@@ -62,8 +62,9 @@ the previous version afterwards. Say that, and nothing about schemas.
 
 Say what someone could do and who is at risk, then give the CVE number
 with a link to its public page (`https://osv.dev/vulnerability/CVE-...`).
-Add `Update soon` when it works without signing in. Don't explain the
-attack. The number stays in the entry even when the linked page has it.
+When the most serious one works without signing in, add `Update soon` to
+it. Don't explain the attack. The number stays in the entry even when the
+linked page has it.
 
 ## What to leave out
 
@@ -75,6 +76,7 @@ attack. The number stays in the entry even when the linked page has it.
 - An error that only a hand-made request can cause, unless it is a
   security fix.
 - More than one entry about log wording per release.
+- A rare slip with a small effect, such as an odd message after a typo.
 
 ## Words to avoid
 
@@ -142,9 +144,9 @@ release.
 - Links are written `[text](url)`. Bold and backticks work.
 - The app drops or garbles everything else without a warning: `* `
   bullets, bullets under bullets, `####` headings, a summary under the
-  version heading, a second line that isn't indented, bare `#N` and bare
-  URLs. Text after the date in a version heading hides the whole release
-  from the dialog.
+  version heading, or a second line that isn't indented. A bare `#N` or a
+  bare URL stays plain text there. Text after the date in a version
+  heading hides the whole release from the dialog.
 - A block ends with `---` between blank lines. A `---` inside a block
   cuts the GitHub release notes off there.
 - Escape the star in `\*arr`.

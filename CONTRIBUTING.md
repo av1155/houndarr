@@ -23,8 +23,8 @@ uv sync
    `priority:*` label before starting work.
 2. Create a short-lived branch from `main` (for example `feat/<slug>` or `fix/<slug>`).
 3. Implement your change with tests. If users will notice it, add one short sentence
-   in everyday words under `## [Unreleased]` in `CHANGELOG.md`, ending in the issue
-   number.
+   in everyday words to `CHANGELOG.md`: a line such as `- What changed. (#123)` under
+   `### Added`, `### Changed` or `### Fixed` in the `## [Unreleased]` block.
 4. Run all quality gates locally.
 5. Commit using Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, etc.).
 6. Push and open a PR that links the issue (`Closes #<number>` when appropriate).

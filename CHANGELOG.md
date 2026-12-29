@@ -13,18 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Action needed for some reverse proxies:** list your proxy in `HOUNDARR_TRUSTED_PROXIES`, or signing in can fail. You're affected if it connects from `127.0.0.1`, if you set `FORWARDED_ALLOW_IPS` (now ignored), or if you use several proxies (list all) with Houndarr's own sign-in. Everyone else can skip this, and the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#trusted-proxies) has the details. (#1056)
+- **Action needed for some reverse proxies:** list your proxy's IP address in `HOUNDARR_TRUSTED_PROXIES`, or signing in can fail. You're affected if it connects from `127.0.0.1`, if you set `FORWARDED_ALLOW_IPS` (now ignored), or if you use several proxies (list all) with Houndarr's own sign-in. Everyone else can skip this, and the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#trusted-proxies) shows how to fill in the list. (#1056)
 - The container log now sums up each type of search, and the total at the end counts all of them. If you use a tool that reads this log, check that it still works. (#992, #993)
 
 ### Fixed
 
-- With upgrade search on, Sonarr and Whisparr v2 no longer pass over some series for weeks. (#1043)
+- With upgrade search on, Houndarr no longer passes over some Sonarr and Whisparr v2 series for weeks. (#1043)
 - In Chronological order, upgrade searches no longer stall when a tag filter skips most of the library. (#1042)
-- Upgrade search no longer repeats a search right after an item is imported. It now waits for the upgrade cooldown first, 90 days by default. (#1040)
-- Changing a search mode no longer makes Houndarr repeat a season, artist or author search it just sent. (#1041)
+- Upgrade search now waits for its cooldown, 90 days by default, before it searches a freshly imported item again. If missing search works by season, artist or author, this needs the same mode for upgrade search. (#1040)
+- Switching to season, artist or author search while Houndarr is refreshing its data no longer makes it send the same search twice. (#1041)
 - On Readarr, tag filters now work for upgrade searches. An include filter skipped every book, and an exclude filter skipped none. (#1026)
-- On Whisparr v3, Chronological order now goes from oldest to newest, and scenes without a date no longer use up searches. (#1027, #1037)
-- On Whisparr v3, the Wanted number on the dashboard now matches Whisparr's own lists, so it may go down. (#1037)
+- On Whisparr v3, missing and cutoff searches in Chronological order now go oldest to newest, and scenes without a date no longer use up searches. (#1027, #1037)
+- On Whisparr v3, missing search now leaves out items without a year, as Whisparr does, so Wanted on the dashboard may go down. (#1037)
 - Coming back to Houndarr with the browser's Back button no longer leaves buttons dead or, in Safari, shows a false connection error. (#1068, #1078)
 - After you've been signed out, the next click now opens the sign-in page instead of squeezing the form into the current one. (#1078)
 - On phones, dialogs and buttons in Settings and long instance names now fit the screen, and iPhones no longer zoom in on text fields. (#1066, #1078)
@@ -46,8 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - A visitor who isn't signed in can no longer freeze Houndarr or fill its memory by sending a specially made or very large form. Update soon if strangers can reach your sign-in page. [CVE-2026-155725](https://osv.dev/vulnerability/CVE-2026-155725), [CVE-2026-149228](https://osv.dev/vulnerability/CVE-2026-149228) (#1024, #1059)
-- Behind a reverse proxy, a visitor can no longer get unlimited sign-in tries by faking their IP address. For full protection, list only your proxy's own address in `HOUNDARR_TRUSTED_PROXIES`, not a whole network. (#1056)
-- With proxy sign-in, another program on the same machine can no longer pose as your proxy and sign in as anyone. This affected installs without Docker or with host networking. (#1056)
+- Behind a reverse proxy, a visitor can no longer get unlimited sign-in tries by faking their IP address. For full protection, list only your proxies in `HOUNDARR_TRUSTED_PROXIES`, not a network that other devices share. (#1056)
+- With proxy sign-in, another program on the same machine can no longer sign in under any name it likes, unless you list `127.0.0.1` as trusted. This affected installs without Docker, with host networking, or sharing another container's network. (#1056)
 - With proxy sign-in, a visitor who is turned away can no longer write fake lines into the container log. (#1061)
 
 ---

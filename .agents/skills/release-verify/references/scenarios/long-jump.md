@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Id | `long-jump` |
-| Runs | steps 1 to 3 (the fixture and the direct dry run) every full run; steps 4 to 9 when the `full:long-jump` trigger fires (`select.sh "$RV_RANGE"` prints `long-jump` on its `FULL:` line: `database.py` or `bootstrap.py` changed since the previous tag) or the `[Unreleased]` block names a migration, rebuild or repair |
+| Runs | steps 1 to 3 (the fixture and the direct dry run) every full run; steps 4 to 9 when the `full:long-jump` trigger fires (`select.sh "$RV_RANGE"` prints `long-jump` on its `FULL:` line: `database.py` or `bootstrap.py` changed since the previous tag) or a matrix row covers a migration, rebuild or repair |
 | Inputs from other scenarios | none. Needs `$RV_FIXTURES/$RV_LONG_TAG-lived.json` and the previous tag's image |
 | Port offsets (with browser host labels) | 8, one container at a time: `longold` (the previous tag on the hop copy, step 4, and on the delete copy, step 5), then `longup` (the release on the jumped copy, step 7). A missing fixture builds on offset 3, in setup |
 | Network and mocks | network `$(rv_n lj-net)`; mock `$(rv_n lj-mock)` under the alias `fixture-mock` with `--items 200 --seed 42`, for steps 4, 5 and 7 only (dry runs need no network) |

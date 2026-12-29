@@ -356,15 +356,17 @@ in `CHANGELOG.md`.
 
 ### Changelog rules
 
-Voice (noun-led, present tense), length targets, vocabulary do's and
-don'ts, banned phrasings, the bullet-justification protocol that
-prevents drafting from PR titles or memory, separator rules, allowed
-`###` headers, and CI-enforced validation all live in the
-`houndarr-changelog` skill (loads on `CHANGELOG.md`, `VERSION`).
+Write each entry for someone who copied a compose file and doesn't read
+code: one short sentence in everyday words that says what they will
+notice. Name a variable, file or address only when the reader has to
+change or look for it, put required actions first, and leave the detail
+to the linked issue or pull request.
 
-Project-wide reminder: changelog bullets are written for self-hoster
-operators (env vars, log lines, schema versions), not for Python
-contributors (class names, private helpers, file paths under `src/`).
+The full rules live in the `houndarr-changelog` skill (loads on
+`CHANGELOG.md`, `VERSION`): length, grouping, required actions, security
+fixes, what to leave out, the format the app can show, and how to prove
+an entry. Read it before drafting one, and don't copy the style of older
+releases.
 
 ---
 
@@ -392,7 +394,9 @@ someone comments, so reporters get immediate feedback.
 
 ### What not to change casually
 
-- `VERSION` and `CHANGELOG.md`: only in dedicated version bump PRs
+- `VERSION` and the released blocks of `CHANGELOG.md`: only in dedicated
+  version bump PRs. An entry under `## [Unreleased]` comes with the PR
+  that ships the change
 - `pyproject.toml` tool config (ruff rules, mypy strictness, pytest settings)
 - `.github/workflows/`: changes trigger workflow-lint and may affect required checks
 - `src/houndarr/database.py` schema migrations: requires `SCHEMA_VERSION` bump
@@ -566,7 +570,9 @@ include:
 
 ### Required voice
 
-- Write as the maintainer would: concise, direct, technical.
+- Write as the maintainer would: concise, direct, technical. Changelog
+  entries and release notes are the exception: plain words for people
+  who don't read code (see Changelog rules).
 - Issue bodies: state the problem and what needs to change. A few
   sentences for routine issues, more detail for complex ones.
 - PR bodies: say what changed and why. Use the PR template. Do not add

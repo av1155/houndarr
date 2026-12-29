@@ -32,7 +32,7 @@ Write into `$RV_ART/evidence/rollback.md`, before any container starts, what the
 - Which of its own self-heal steps can act on the release's tables. A rebuild that looks for CHECK text the release changed would rebuild the table without the release's new columns; the snapshot compares below catch it as `columns_removed`.
 - Whether each column the release adds has a default the previous tag's `INSERT` can rely on (a `NOT NULL` column without one breaks its instance add), and which of its saves a new CHECK could refuse.
 - The one-time markers the release writes (the grep above), and the one-time migration and repair lines the release logs, read from `database.py` at `RV_SHA` (`grep -n -E 'logger\.(info|warning)\(' "$RV_WT/src/houndarr/database.py"` and the message text each call passes), for step 4.
-- The errors the previous tag logs against the mock that the release fixed: list each from the upgrade scenario's A side and the `[Unreleased]` block's Fixed bullets, with its cause. Step 3 pairs every ERROR line the previous tag logs with one of these; an ERROR this list does not explain is a rollback failure.
+- The errors the previous tag logs against the mock that the release fixed: list each from the upgrade scenario's A side and the matrix's rows for the Fixed section, with its cause. Step 3 pairs every ERROR line the previous tag logs with one of these; an ERROR this list does not explain is a rollback failure.
 - The plant, when the release adds or tightens a limit: a field, an instance and a value the previous tag stores but the release refuses.
 
 ### 2. Release-only values on a copy of the upgraded volume

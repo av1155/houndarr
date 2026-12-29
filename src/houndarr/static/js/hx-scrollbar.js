@@ -3,8 +3,9 @@
 // module drives two bar flavours:
 //   - `.hx-scrollbar--window` for the page-level window scroll (static
 //     element in base.html).
-//   - `.hx-scrollbar--modal`  for each <dialog> with a child marked
-//     `[data-modal-scroll]`; injected on open, torn down on close.
+//   - `.hx-scrollbar--modal`  for each <dialog>, and for the confirm
+//     dialog, with a child marked `[data-modal-scroll]`; injected on
+//     open, torn down on close.
 // Thumbs are click-and-drag via `hxAttachThumbDrag`; the track itself
 // stays `pointer-events: none` so content flush with the right edge
 // (e.g. form inputs in the add-instance modal) still receives clicks.
@@ -136,10 +137,11 @@ window.__houndarrScrollbarController = new AbortController();
 })();
 
 // Per-dialog overlay: pins a thumb over the scroll region of any
-// <dialog> with a `[data-modal-scroll]` child, only while that dialog
-// is open. Detaches the moment `.is-closing` appears so the bar
-// vanishes before the modal's out-animation (no clip-in flash) and
-// never paints while the dialog is hidden.
+// <dialog> with a `[data-modal-scroll]` child, and of the confirm
+// dialog, only while that dialog is open. Detaches the moment
+// `.is-closing` appears so the bar vanishes before the modal's
+// out-animation (no clip-in flash) and never paints while the dialog
+// is hidden.
 (function () {
   var INSTANCE_KEY = '__hxModalScrollbar';
   var MIN_THUMB_PX = 32;
@@ -194,7 +196,13 @@ window.__houndarrScrollbarController = new AbortController();
     }
 
     target.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule, { passive: true });
+    // With the signal, because a history restore removes an open dialog
+    // without closing it, and read here, because a later run of this script
+    // replaces it without wiring the dialogs again.
+    window.addEventListener('resize', schedule, {
+      passive: true,
+      signal: window.__houndarrScrollbarController.signal,
+    });
     // Form rows grow + shrink as the user edits; keep the thumb sized.
     var observer = new MutationObserver(schedule);
     observer.observe(target, { childList: true, subtree: true });
@@ -238,7 +246,9 @@ window.__houndarrScrollbarController = new AbortController();
     // the `open` attribute is cleared; treat it as closed so the overlay
     // is gone before the dialog fades.
     var isClosing = dialog.classList.contains('is-closing');
-    var isOpen = dialog.hasAttribute('open') && !isClosing;
+    // The confirm dialog is a plain element that `hidden` closes.
+    var isOpen =
+      dialog.matches('dialog[open], .confirm-dialog:not(.hidden)') && !isClosing;
     if (isOpen && !dialog[INSTANCE_KEY]) {
       dialog[INSTANCE_KEY] = attach(dialog, target);
     } else if (!isOpen && dialog[INSTANCE_KEY]) {
@@ -258,7 +268,7 @@ window.__houndarrScrollbarController = new AbortController();
   }
 
   function scan() {
-    var dialogs = document.querySelectorAll('dialog');
+    var dialogs = document.querySelectorAll('dialog, .confirm-dialog');
     for (var i = 0; i < dialogs.length; i += 1) wire(dialogs[i]);
   }
 

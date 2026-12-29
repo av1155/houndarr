@@ -12,16 +12,16 @@ grep -c '^[0-9]*: - ' "$RV_ART/logs/unreleased.txt"
 grep '^[0-9]*: ###' "$RV_ART/logs/unreleased.txt"
 ```
 
-Each top-level `- ` line is one row, numbered from 1 in file order; an indented line under a bullet belongs to that row. Keep each row's CHANGELOG line number and its `###` section. The row count equals the block's `- ` lines and the bullet count `whatsnew-render.sh` reports.
+A bullet can stand for several fixes. Each number at the end of a top-level `- ` line is one row, so `(#12, #34)` gives two rows with the same line number, and a number that stands for several separate changes gives a row for each. Number the rows from 1 in file order. Keep each row's CHANGELOG line number and its `###` section. The bullet count `whatsnew-render.sh` reports equals the block's `- ` lines, not the rows.
 
-For each row find what shipped it. The squash commit that added the bullet names its PR in the subject, and the PR body names the issue:
+For each row find what shipped it. A number names an issue or a PR; an empty first answer means it is a PR, or an issue that no PR closed:
 
 ```bash
-git -C "$RV_WT" log --format='%h %s' -S '<a distinctive phrase of the bullet>' "$RV_RANGE" -- CHANGELOG.md
+gh issue view <n> -R av1155/houndarr --json closedByPullRequestsReferences --jq '.closedByPullRequestsReferences[].number'
 gh pr view <pr> -R av1155/houndarr --json body,files --jq '.body, .files[].path'
 ```
 
-Read the code the PR changed at `RV_SHA` before writing anything about the row. The bullet says what an operator should see; the code says what to look for.
+Bullets are short and in plain words on purpose, so they never hold the expected text. Read the PR and the code it changed at `RV_SHA` before writing anything about the row. The bullet says what a user should notice; the code says what to look for.
 
 ## 2. Runtime changes with no bullet
 
@@ -33,7 +33,7 @@ git -C "$RV_WT" diff --stat "$RV_RANGE" -- Dockerfile pyproject.toml uv.lock pac
 uv export --frozen --no-dev --no-hashes --no-emit-project | grep -i '^<package>=='
 ```
 
-A commit that changes the image's base digest, a runtime dependency (`uv export --no-dev` lists it) or the CSS toolchain becomes a row `R1`, `R2` and so on: P1, owned by every scenario that runs on the image, with g0's image facts (Python and SQLite versions) and, for an HTTP client library, the HTTP-boundary probe. A dev-only, CI, test or docs change gets no row; list it under "No row" with a one-line reason.
+A commit that changes the image's base digest, a runtime dependency (`uv export --no-dev` lists it) or the CSS toolchain becomes a row `R1`, `R2` and so on: P1, owned by every scenario that runs on the image, with g0's image facts (Python and SQLite versions) and, for an HTTP client library, the HTTP-boundary probe. The block leaves out what no user would notice, so a commit that changes `src/houndarr` and whose issue and PR no bullet names gets an `R` row too, with its P from section 4. A dev-only, CI, test or docs change gets no row; list it under "No row" with a one-line reason.
 
 ## 3. The matrix file
 

@@ -56,11 +56,11 @@ gh pr view N --repo <owner>/<repo> --json title,body
 gh pr diff N --repo <owner>/<repo> | head -400
 ```
 
-For any bullet that claims behavior (a default, a UI element, an error string, an API response shape), read the relevant source file and pin the claim to a specific `file:line`. Adopt the PR author's vocabulary for nuance. Every bullet must be defensible with a concrete reference; if you cannot cite one, rewrite or drop the bullet.
+For any bullet that claims behavior (a default, a UI element, a message, who is affected), read the relevant source file and pin the claim to a specific `file:line`. Keep the PR's meaning in everyday words, and keep the proof out of the bullet. Every bullet must be defensible with a concrete reference; if you cannot cite one, rewrite or drop the bullet. A short bullet easily claims too much: check that it holds for every app, setting and search order it seems to cover.
 
 Readers upgrade from the previous release, so check every "instead of", and any other before-and-after claim, against the previous tag (`git describe --tags --abbrev=0 origin/main`) rather than against main: `git show v<prev>:<path>` shows what the tag shipped, and `git log -S '<string>' v<prev>..origin/main` shows when it changed. Rewrite a bullet whose old behavior existed only on main between releases against what the previous tag shipped, or drop it.
 
-Then run a coverage pass: read `git log --oneline v<prev>..origin/main` and list every user-facing change that has no bullet. Draft a bullet for each, verify it the same way, and show the drafts with the promotion plan in step 4.
+Then run a coverage pass: read `git log --oneline v<prev>..origin/main` and list every change a user would notice that has no bullet. Changes the `houndarr-changelog` skill tells you to leave out don't count. Draft a bullet for each, verify it the same way, and show the drafts with the promotion plan in step 4.
 
 ### 3c. Final filter and language pass
 
@@ -68,7 +68,16 @@ Keep only user-facing entries (Added, Changed, Fixed, Removed, Deprecated, Secur
 
 If no user-facing entries remain, report `"No user-facing changes in Unreleased. Nothing to release."` and stop.
 
-Language pass: rewrite bullets that reference internal Python classes / private helpers / `src/...` paths, exceed 250 chars without a migration reason, use banned phrasings (various / improved / enhanced / better / seamlessly / robustly / significantly / leverages / utilizes / em dashes), or read as past-tense narration. Use markdown `[text](url)` for links.
+Language pass: hold every bullet against the `houndarr-changelog` skill, and rewrite it when
+
+- a home server owner who doesn't read code couldn't tell from it what changed, whether it affects them and what to do;
+- a sentence is longer than 25 words, or a second sentence does more than say who is affected, how they noticed, or what to do;
+- it names a variable, file or address the reader doesn't have to change or look for, or any log text, HTTP code, API path, schema number or library;
+- it uses a banned phrasing, a semicolon that joins two facts, an em dash or past-tense narration.
+
+Merge bullets that describe one thing a reader notices, and keep all their numbers. Put a bullet marked `**Action needed for ...:**` first under `Changed`, and order the rest of each section by how many people it affects. Use markdown `[text](url)` for links.
+
+Then check every bullet you rewrote or merged again as in 3b: a shorter sentence easily loses the condition that made it true.
 
 ## 4. Present the Promotion Plan for Review
 

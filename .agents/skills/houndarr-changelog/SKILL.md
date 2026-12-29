@@ -1,6 +1,6 @@
 ---
 name: houndarr-changelog
-description: Houndarr's CHANGELOG.md style guide and entry rules. Loads when reading or editing CHANGELOG.md or VERSION. Covers the noun-led present-tense voice, the 80-160 character length target, vocabulary the operator can act on, banned phrasings, what does not belong in a changelog, separator rules, and the bullet-justification protocol that prevents drafting from PR titles or memory.
+description: How to write a Houndarr changelog entry in plain words. Loads when reading or editing CHANGELOG.md or VERSION. Covers the reader (a home server owner who doesn't read code), one short sentence per entry, when a setting may be named, required actions, security fixes, grouping, what to leave out, the exact format the app can show, and proving each entry before it goes in.
 paths:
   - "CHANGELOG.md"
   - "VERSION"
@@ -8,207 +8,154 @@ paths:
 
 # Houndarr changelog conventions
 
-The audience is self-hosters and homelab operators running Houndarr in
-Docker or Kubernetes alongside the *arr stack. They read config files,
-env vars, log lines, and SQLite schemas; they do not read the Python
-source. Tune every bullet for that reader.
+One text serves three places: `CHANGELOG.md`, the GitHub release page and
+the `What's new` dialog in the app. Its reader copied a compose file,
+runs Houndarr next to Sonarr and Radarr, and doesn't read code. Whoever
+wants the detail follows the link at the end of the entry.
 
-## Voice (noun-led, present tense)
+Reading only the entry, that person must be able to tell what changed,
+whether it affects them, and what they have to do. This test comes
+before every number below.
 
-The category heading carries the verb (`### Added`, `### Fixed`,
-`### Changed`). Bullets describe the post-change state from the
-reader's vantage point, not the maintainer's action:
+## Writing an entry
 
-- Good: `Logs page distinguishes a fresh install (No log entries yet)
-  from a filter that matches nothing (No entries match those filters.). (#566)`
-- Avoid: `We added a fresh-install vs filter-empty distinction to the
-  logs page.` (narrator voice)
-- Avoid: `Distinguish fresh-install from filter-empty on the logs
-  page.` (imperative; reserved for SDK changelogs)
+1. **One short sentence.** Aim for 10 to 20 words and never go over 25,
+   without the reference. Add a second sentence only to say who is
+   affected, how they noticed, or what to do. There is no minimum.
+2. **Say what the reader sees or can do**, in the present tense and as a
+   full sentence: `X no longer ...`, `X now ...`, `You can now ...`.
+3. **For a fix, name the symptom.** `no longer` often says all of it, and
+   `instead of` may name the old behaviour in a few words. Leave out the
+   cause and how it was fixed.
+4. **Everyday words.** Leave out log text, HTTP codes, API paths, header
+   names, database columns, schema numbers, library names and anything
+   from the source. `The log says what to fix` beats the log line.
+5. **Name a variable, file or address only when the reader has to set,
+   remove or look for it.** Backticks are for what the reader types;
+   on-screen names are written as they appear, without backticks.
+6. **One entry per thing the reader notices**, even when it took several
+   fixes. Keep every number: `(#12, #34)`. Never hide a required action
+   or a security fix inside another entry, and never write `various
+   fixes`.
+7. **Say who is affected** when it isn't everyone: `On Readarr, ...`,
+   `On phones, ...`, `With proxy sign-in, ...`.
+8. **Order by reach.** In each section, required actions come first, then
+   what affects the most people.
 
-This matches the convention used by Authelia, AdGuard Home, Plausible,
-Caddy, and other self-hosted tools targeting the same audience.
+Too short is a mistake too. `Tag filter fix` tells the reader nothing;
+`On Readarr, tag filters now work for upgrade searches` does.
 
-## Length
+### Required action
 
-- Target: 80 to 160 characters per bullet.
-- Hard ceiling: 250 characters. A bullet longer than that must split
-  into two unrelated bullets, or the second clause moves to the PR body.
-- One sentence per bullet. A second sentence is permitted only when
-  a migration or upgrade-affecting consequence must ride with the
-  change (rare).
+When some users have to do something, start the entry with
+`**Action needed for <who>:**`, for example `**Action needed for some
+reverse proxies:**`, and put it first under `Changed`. Say what to do,
+what happens otherwise and exactly who is meant, in at most three short
+sentences, and link the guide. If it is true, say that everyone else can
+skip it. No other entry gets a bold opening. Don't write `Breaking` in a
+minor or patch release: it promises a major version.
 
-## Vocabulary the operator can act on, only
+A database update needs an entry only when the reader can't go back to
+the previous version afterwards. Say that, and nothing about schemas.
 
-- **Use**: env var names (`HOUNDARR_COOKIE_SAMESITE`), config keys, schema
-  version numbers (`Schema v16`), database column names that survive
-  in the SQLite file (`monitored_total`, `whisparr_episode`), HTTP
-  routes (`/api/status`), log strings the operator can grep
-  (`hourly limit reached (N/hr)`), CVE IDs, dependency versions when
-  a security or behaviour change ties to the bump.
-- **Avoid**: internal Python class names (`InstanceValidationError`,
-  `AuthMiddleware._dispatch_proxy`), private helpers
-  (`_redirect_guard`, `_run_search_pass`), file paths under `src/`,
-  module attribute names that have no user surface. Describe the
-  user-visible behaviour instead.
-- **Borderline**: public library types that surface in tracebacks
-  (`httpx.TransportError`). Allowed when the user actually sees the
-  type name in their logs, otherwise paraphrase to "transport-level
-  error".
+### Security fixes
 
-## Banned phrasings (drift signals; rewrite or drop)
+Say what someone could do and who is at risk, then give the CVE number
+with a link to its public page (`https://osv.dev/vulnerability/CVE-...`).
+When the most serious one works without signing in, add `Update soon` to
+it. Don't explain the attack. The number stays in the entry even when the
+linked page has it.
 
-- Vague: "Various bug fixes", "Minor improvements", "Misc updates",
-  "Bug fixes and stability improvements".
-- Marketing: "We are thrilled to...", "delightful new experience",
-  "groundbreaking", "exciting".
-- Magic adverbs without measurement: "seamlessly", "robustly",
-  "significantly", "dramatically". Either quantify ("reduces idle
-  CPU by 60%") or omit.
-- Empty verbs: "leverages", "utilizes", "harnesses", "facilitates".
-  Pick the concrete verb.
-- Vague comparatives: "Improved error handling", "Enhanced UX",
-  "Better performance". Name the change: "Connection errors now
-  log at WARNING with the instance name."
-- Bold lead-ins: `**Performance:** faster X`. Plain bullet.
-- Marketing trail clauses: "for a smoother experience". Stop at the
-  technical fact.
-- Past-tense narration: "We added...", "We fixed...". Drop the
-  pronoun.
-- Em dashes anywhere (project-wide rule; use a colon, semicolon,
-  comma, period, or parentheses).
+## What to leave out
 
-## What does NOT belong in the changelog
+- Refactors, tests, CI, docs, and dependency updates nobody notices. A
+  workflow change that alters what a release ships (signatures, image
+  contents) does count.
+- A bug that never shipped. If the last release didn't have it, fold the
+  fix into the entry of the feature it belongs to.
+- An error that only a hand-made request can cause, unless it is a
+  security fix.
+- More than one entry about log wording per release.
+- A rare slip with a small effect, such as an odd message after a typo.
 
-- Pure refactors with no user-visible behaviour change (Common
-  Changelog explicitly excludes these; they live in PR bodies).
-- Test-only changes.
-- Docs-only changes (the docs site has its own deploy log).
-- CI / workflow changes that do not affect deployers. Note the
-  qualifier: a workflow change that alters what a release *ships*
-  (signatures, attestations, published assets, image contents) does
-  reach deployers and is bulleted.
-- Dependency bumps with no security or behaviour impact.
+## Words to avoid
 
-## Schema version bumps
+- `Various bug fixes`, `minor improvements`, `improved`, `enhanced`,
+  `better`: name the change.
+- `Seamlessly`, `robustly`, `significantly`: say how much, or drop it.
+- `We added`, `We fixed an issue where`, and marketing of any kind.
+- Semicolons that join two facts. Split the entry or cut one half.
+- Em dashes (project-wide rule).
 
-When a release ships a SQLite schema migration, name the schema
-number, what the migration touches, and any rollback constraint. An
-AdGuard-Home-style "to roll back, downgrade to <previous tag>" line
-helps operators who restore from a backup.
+## Examples
 
-## Examples (verbatim from the repo, judged)
+Real entries, before and after.
 
-- Exemplary: ``Helm chart `appVersion` is now prefixed with `v` so it
-  matches the published Docker image tags. (#364)`` (102 chars; named
-  user-visible attribute; one causal clause).
-- Exemplary: ``Hourly rate-limit skip rows now read `hourly limit
-  reached (N/hr)` across missing, cutoff, and upgrade passes. (#491)``
-  (names the exact log string the operator greps for).
-- Over-technical (rewrite before merging): ``Curated
-  `InstanceValidationError.public_message` text replaces the raw
-  exception in instance validation banners`` should read ``Instance
-  validation banner shows a curated message instead of the raw Python
-  exception``.
-- Over-technical (rewrite): ``Random search order now uses a
-  stratified-shuffle page deck plus partial-page sentinel padding``
-  should read ``Random search order spreads dispatch probability
-  uniformly across the backlog so no page is over- or under-selected``.
+A plain fix:
 
-## CHANGELOG entry rules
+- Before: `The message after a refused password change scrolls into view;
+  on a phone it appeared below the visible part of the page. (#1069)`
+- After: `On phones, the message after a refused password change is no
+  longer hidden below the screen. (#1069)`
 
-CHANGELOG.md always carries a `## [Unreleased]` section above every
-versioned block:
+Four entries about one thing:
 
-```markdown
-## [Unreleased]
+- Before: ``A missing or cutoff list the \*arr refuses gives a one-line
+  error row such as `missing list fetch failed: HTTP 401 from <path>`,
+  without the request URL. (#992)`` and three more like it.
+- After: `When Sonarr or another app refuses a request, the dashboard and
+  the logs now show one short line instead of a long error text. (#992)`
 
-### Added
+A setting the reader can act on:
 
-- One sentence per bullet. (#N)
+- Before: ``An empty or non-numeric `WEB_CONCURRENCY` no longer stops
+  Houndarr from starting. (#991)`` beside a second entry on workers.
+- After: ``Setting `WEB_CONCURRENCY` no longer makes Houndarr search more
+  often than your settings allow, or fail to start. The variable is now
+  ignored, so you can remove it. (#991)``
 
-### Fixed
+Releases up to 1.14.0 keep their old, longer style. Don't copy it and
+don't rewrite them.
 
-- One sentence. User-facing impact first. Issue/PR ref at end (#N).
+## Proving an entry
 
----
+Every entry must be backed by a PR-body sentence, a diff fragment or a
+source `file:line`. Don't draft from PR titles, commit messages or
+memory. Keep the proof out of the entry. The bump skill
+(`.agents/skills/bump/SKILL.md`, section 3b) checks it again before a
+release.
 
-## [X.Y.Z] - YYYY-MM-DD
+- Keep the PR's meaning, not its vocabulary. If it changes only the
+  default for new instances, the entry says so in plain words.
+- `Now`, `no longer` and `instead of` compare with the **last release**,
+  not with main.
+- A shorter entry must still be true. Read it once more as a claim: does
+  it hold for every app, setting and order it seems to cover, and does it
+  name the right people?
+- Before you cut a detail, make sure the linked issue or pull request
+  has it. If it doesn't, add it there first.
 
-### Added
+## Format
 
-- One sentence per bullet. (#N)
+- One line per entry, starting with `- ` under a `###` heading and ending
+  in `(#N)` or `(#N, #M)`. The number may be an issue or a pull request.
+- Headings, in this order: `Added`, `Changed`, `Deprecated`, `Removed`,
+  `Fixed`, `Security`. Leave out empty ones.
+- Links are written `[text](url)`. Bold and backticks work.
+- The app drops or garbles everything else without a warning: `* `
+  bullets, bullets under bullets, `####` headings, a summary under the
+  version heading, or a second line that isn't indented. A bare `#N` or a
+  bare URL stays plain text there. Text after the date in a version
+  heading hides the whole release from the dialog.
+- A block ends with `---` between blank lines. A `---` inside a block
+  cuts the GitHub release notes off there.
+- Escape the star in `\*arr`.
 
-### Changed
+The file always starts with an `## [Unreleased]` block. The entry goes in
+with the pull request that ships the change, and `/bump` later turns the
+block into `## [X.Y.Z] - YYYY-MM-DD` and adds a fresh empty one.
 
-- One sentence per bullet. (#N)
-
-### Fixed
-
-- One sentence per bullet. (#N)
-
-### Removed
-
-- One sentence per bullet. (#N)
-
----
-```
-
-**Allowed `###` headers (Keep a Changelog 1.1.0):** `Added`, `Changed`,
-`Deprecated`, `Removed`, `Fixed`, `Security`. Level-4 `####` subheadings
-may group items within `###` sections for major releases. Omit any
-section that has no entries.
-
-## Bullet rules
-
-- Add the bullet to `## [Unreleased]` as part of the same PR that
-  ships the change. /bump promotes the accumulated Unreleased block
-  to a versioned heading at release time.
-- **Every bullet must be justified by a PR-body sentence, a diff fragment,
-  or a source `file:line`.** Do not draft from PR titles, commit messages,
-  or memory alone. The verification protocol lives in
-  `.agents/skills/bump/SKILL.md` §3b; skipping it is what shipped the
-  inaccurate v1.9.0 bullets that had to be corrected in #420.
-- Adopt the PR author's vocabulary for nuance. If the PR body says
-  "new default for fresh installs; existing instances keep their prior
-  behaviour," the bullet says "new default for newly added instances,"
-  not "new default."
-- One sentence per bullet; no multi-line prose.
-- Lead with user-facing impact, not implementation details.
-- End with `(#N)` issue/PR reference.
-- Use backticks for identifiers, file names, env vars, UI elements.
-- Use markdown `[text](url)` syntax for links; bare URLs do not auto-link
-  in the in-app `What's New` modal (GitHub's CHANGELOG view autolinks both,
-  but the modal's `_render_changelog_bullet` filter only accepts the
-  `[text](url)` form).
-- Be specific: `Connection errors now log at WARNING with instance name`
-  not `Improved error handling`.
-
-## Separators
-
-Both `## [Unreleased]` and every versioned block end with a `---` line
-(blank line before and after). The fresh Unreleased block reseeded by
-/bump carries only the heading and the trailing `---`.
-
-## Non-user-facing PRs
-
-CI-only, refactor-only, test-only, docs-only, and chore/infrastructure
-changes do not get a Changelog bullet. The /ship-it workflow filters these
-out automatically.
-
-## CI-enforced validation
-
-1. **PR-time** (`version-check.yml`): Runs on PRs touching `VERSION` or
-   `CHANGELOG.md`. Validates VERSION format, requires `## [Unreleased]`
-   as the topmost `## [...]` block, validates the Unreleased block's
-   `###` headers + trailing `---` separator, and validates the
-   `## [VERSION] - YYYY-MM-DD` block matches VERSION with valid `###`
-   headers + trailing `---`.
-2. **Tag-time** (`release.yml`): Validates VERSION == tag, extracts the
-   `## [X.Y.Z]` block via `awk`, creates GitHub Release using
-   `--notes-file` (avoids backtick shell substitution).
-
-The in-app `What's New` modal parser (`src/houndarr/services/changelog.py`)
-silently skips `## [Unreleased]` because the heading lacks the `X.Y.Z`
-plus ISO-date suffix that `_VERSION_HEADING` requires; users only see
-versioned blocks until /bump promotes Unreleased.
+`version-check.yml` checks headings, dates and separators on every pull
+request that touches `VERSION` or `CHANGELOG.md`; `release.yml` checks
+that the tag has its block and copies it to the GitHub release. Neither
+checks wording or length.

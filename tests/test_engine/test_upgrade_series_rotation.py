@@ -14,6 +14,7 @@ filter rules out cost a cycle without a search (issue #1085).
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from dataclasses import replace
 from typing import Any
@@ -24,6 +25,8 @@ import respx
 
 from houndarr.database import get_db
 from houndarr.engine.adapters.sonarr import _season_item_id
+from houndarr.enums import ItemType
+from houndarr.services.cooldown import record_search
 from houndarr.services.instances import (
     Instance,
     InstanceType,
@@ -258,11 +261,12 @@ async def test_chronological_order_takes_the_never_searched_then_the_oldest(
 
 
 @pytest.mark.asyncio()
+@pytest.mark.parametrize("batch", [1, 2, 5])
 @pytest.mark.parametrize("grouped", [False, True], ids=["episode", "season"])
 @_each_app
 @respx.mock
 async def test_the_series_of_a_group_take_turns(
-    seeded_instances: None, itype: InstanceType, grouped: bool
+    seeded_instances: None, itype: InstanceType, grouped: bool, batch: int
 ) -> None:
     data = _serve(itype, [3] * 10)
     modes: dict[str, Any] = {}
@@ -270,23 +274,69 @@ async def test_the_series_of_a_group_take_turns(
         for leaf in data.leaves:
             leaf["seasonNumber"] = leaf["absoluteEpisodeNumber"]
         modes = _SEASON_MODES
-    instance = await _start(itype, SearchOrder.chronological, upgrade_hourly_cap=0, **modes)
+    instance = await _start(
+        itype,
+        SearchOrder.chronological,
+        upgrade_batch_size=batch,
+        upgrade_hourly_cap=0,
+        **modes,
+    )
     series_of = _series_of(data)
     series_of |= {
         _season_item_id(leaf["seriesId"], leaf["seasonNumber"]): leaf["seriesId"]
         for leaf in data.leaves
     }
 
-    # Ten cycles visit each of the two groups five times.
-    rounds = []
-    for _ in range(3):
-        before = len(await _searched_ids())
-        for _ in range(10):
-            await run_upgrade_cycle(instance)
-        rounds.append(Counter(series_of[i] for i in (await _searched_ids())[before:]))
+    # Two groups of five series, visited in turn until all 15 items of each are searched.
+    for _ in range(2 * math.ceil(15 / batch)):
+        await run_upgrade_cycle(instance)
+        turns = Counter(series_of[i] for i in await _searched_ids())
+        for group in (range(1, 6), range(6, 11)):
+            counts = [turns[series] for series in group]
+            assert max(counts) - min(counts) <= 1, f"one series went twice first: {turns}"
 
-    assert rounds == [Counter(dict.fromkeys(range(1, 11), 1))] * 3
+    assert turns == Counter(dict.fromkeys(range(1, 11), 3))
     assert set(Counter(await _searched_ids()).values()) == {1}
+
+
+async def _find_by_missing_search(instance: Instance, episode_id: int) -> None:
+    """Leave what a missing search and the import after it leave behind."""
+    is_sonarr = instance.core.type == InstanceType.sonarr
+    item_type = ItemType.episode if is_sonarr else ItemType.whisparr_v2_episode
+    await record_search(instance.core.id, episode_id, item_type, "upgrade")
+    await insert_search_log_row(
+        instance_id=instance.core.id,
+        item_id=episode_id,
+        item_type=item_type,
+        search_kind="missing",
+        action="searched",
+    )
+
+
+@pytest.mark.asyncio()
+@_each_app
+@respx.mock
+async def test_new_episodes_of_a_weekly_show_cost_it_no_turn(
+    seeded_instances: None, itype: InstanceType
+) -> None:
+    data = _serve(itype, [8] * 5)
+    instance = await _start(itype, SearchOrder.chronological, upgrade_hourly_cap=0)
+    series_of = _series_of(data)
+    new_episodes = [leaf["id"] for leaf in reversed(data.leaves) if leaf["seriesId"] == 3]
+
+    for episode_id in new_episodes[:4]:
+        for _ in range(3):
+            await _find_by_missing_search(instance, episode_id)
+            await run_upgrade_cycle(instance)
+
+    upgrades = [
+        int(r["item_id"])
+        for r in await get_log_rows()
+        if r["action"] == "searched" and r["search_kind"] == "upgrade"
+    ]
+    turns = Counter(series_of[i] for i in upgrades)
+    assert turns.total() == 12
+    assert set(turns.values()) == {2, 3}, f"every series has its turn: {turns}"
 
 
 def _tag(data: AppData, series_ids: set[int]) -> None:

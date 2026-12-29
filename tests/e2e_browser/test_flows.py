@@ -5253,7 +5253,7 @@ def test_edit_opens_at_the_top_after_an_earlier_visit(
 
 
 class _SignInProxy(ThreadingHTTPServer):
-    """A proxy in front of Houndarr whose sign-in provider lives on another host name.
+    """A proxy in front of Houndarr whose sign-in lives on another host name by default.
 
     Once ``session_over`` is set, everything but the provider's page is
     answered with a redirect to it, as Authelia and oauth2-proxy do.
@@ -5334,18 +5334,40 @@ _BLOCKED_REQUEST_NOISE = [
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1"], ids=["other-host", "same-host"])
 def test_menu_click_after_the_provider_session_ended_leads_to_its_sign_in(
-    page: Page, sign_in_proxy: _SignInProxy, console_guard
+    page: Page, sign_in_proxy: _SignInProxy, console_guard, host: str
 ) -> None:
-    """The browser blocks the provider's redirect for a script, so the click did nothing."""
-    for p in _BLOCKED_REQUEST_NOISE:
+    """The click did nothing, or put a sign-in page on the same host under the menu."""
+    for p in [*_BLOCKED_REQUEST_NOISE, r"Response Status Error Code 200"]:
         console_guard.allow(p)
+    sign_in_proxy.sign_in_url = f"http://{host}:{sign_in_proxy.server_port}/provider"
     sign_in_proxy.session_over.set()
 
     page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
 
     expect(page).to_have_url(sign_in_proxy.sign_in_url)
     expect(page.get_by_role("heading", name="Sign in to continue")).to_be_visible()
+    expect(page.locator(".pill-nav")).to_have_count(0)
+
+
+@pytest.mark.integration
+def test_menu_click_after_a_failed_back_still_leads_to_the_sign_in(
+    page: Page, sign_in_proxy: _SignInProxy, console_guard
+) -> None:
+    """The restore that got no answer counted as pending for good, and silenced every click."""
+    for p in [*_BLOCKED_REQUEST_NOISE, r"htmx:historyCacheMissLoadError"]:
+        console_guard.allow(p)
+    _nav_to(page, "Logs", "logs")
+    page.evaluate("() => localStorage.removeItem('htmx-history-cache')")
+    failed = _failed_requests(page)
+    sign_in_proxy.session_over.set()
+    page.go_back()
+    _poll(page, lambda: bool(failed), "the restore was not refused")
+
+    page.locator(".pill-nav").get_by_role("link", name="Dashboard", exact=True).click()
+
+    expect(page).to_have_url(sign_in_proxy.sign_in_url)
 
 
 @pytest.mark.integration
@@ -5406,3 +5428,26 @@ def test_menu_click_that_gets_an_error_shows_that_page(
     page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
 
     expect(page.get_by_role("heading", name="502 Bad Gateway")).to_be_visible()
+
+
+@pytest.mark.integration
+def test_late_error_of_an_earlier_menu_click_leaves_the_newer_page(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    for p in [*_BLOCKED_REQUEST_NOISE, r"Response Status Error Code 504"]:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(houndarr_url)
+    held_logs = _hold_requests(page, re.compile(r"/logs$"), restore=False)
+
+    page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+    logs = _wait_for_held(page, held_logs)
+    page.locator(".pill-nav").get_by_role("link", name="Settings", exact=True).click()
+    settings = page.locator('#app-content [data-page-key="settings"]')
+    expect(settings).to_have_count(1)
+    with page.expect_response(re.compile(r"/logs$")):
+        logs.fulfill(status=504, content_type="text/html", body="<h1>504 Gateway Timeout</h1>")
+    page.wait_for_timeout(500)
+
+    expect(page).to_have_url(f"{houndarr_url}/settings")
+    expect(settings).to_have_count(1)

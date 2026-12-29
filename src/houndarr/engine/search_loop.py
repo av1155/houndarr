@@ -1871,22 +1871,30 @@ async def _run_upgrade_pass(
         if is_series_slice:
             # The next cycle brings other series, so a position in this slice
             # says nothing about that one.  Never searched first, then the
-            # oldest search, needs no position.  Items that tie, as all the
-            # never searched ones do, go to the series searched longest ago;
-            # by id alone one series would be searched to its end before the
-            # next one got a turn (issue #1085).
-            searched_at = await last_searches(instance.core.id)
+            # oldest search, needs no position.  Among items that tie, as all
+            # the never searched ones do, each series offers one before any
+            # offers a second; by id alone one series would be searched to its
+            # end before the next one got a turn (issue #1085).  The series
+            # this pass searched longest ago goes first.  Searches of the other
+            # passes don't count: a weekly show whose new episodes they find
+            # would lose every tie.
+            searches = await last_searches(instance.core.id)
 
-            dated: list[tuple[str, Any]] = []
+            dated: list[tuple[str, int, Any]] = []
             series_searched_at: dict[int, str] = {}
+            series_ties: dict[tuple[int, str], dict[int, int]] = {}
             for item in pool:
                 candidate = adapter.adapt_upgrade(item, instance)
-                last = searched_at.get((candidate.item_type, candidate.item_id), "")
-                dated.append((last, item))
-                newest = series_searched_at.get(item.series_id, "")
-                series_searched_at[item.series_id] = max(newest, last)
-            dated.sort(key=lambda pair: (pair[0], series_searched_at[pair[1].series_id]))
-            rotated = [item for _, item in dated]
+                last, kind = searches.get((candidate.item_type, candidate.item_id), ("", ""))
+                ties = series_ties.setdefault((item.series_id, last), {})
+                # The episodes of a season share one id, and so one turn.
+                turn = ties.setdefault(candidate.item_id, len(ties))
+                dated.append((last, turn, item))
+                if kind == SearchKind.upgrade:
+                    newest = series_searched_at.get(item.series_id, "")
+                    series_searched_at[item.series_id] = max(newest, last)
+            dated.sort(key=lambda d: (d[0], d[1], series_searched_at.get(d[2].series_id, "")))
+            rotated = [item for _, _, item in dated]
         else:
             item_offset = instance.upgrade.upgrade_item_offset % len(pool)
             rotated = pool[item_offset:] + pool[:item_offset]

@@ -235,6 +235,36 @@ async def test_upsert_cooldown_distinct_items_coexist(seeded_instances: None) ->
     assert await _count_cooldowns(1) == 3
 
 
+@pytest.mark.asyncio()
+async def test_fetch_last_searches_names_the_pass_that_sent_the_search(
+    seeded_instances: None,
+) -> None:
+    """The row of a missing search moves to the upgrade pass; the log still knows better."""
+    logged = {
+        1: [("missing", "searched")],
+        2: [("missing", "searched"), ("upgrade", "searched")],
+        3: [("upgrade", "searched"), ("missing", "skipped")],
+        4: [],
+    }
+    for item_id, entries in logged.items():
+        await repo.upsert_cooldown(ItemRef(1, item_id, ItemType.episode), "upgrade")
+        async with get_db() as conn:
+            for minute, (search_kind, action) in enumerate(entries):
+                await conn.execute(
+                    "INSERT INTO search_log"
+                    " (instance_id, item_id, item_type, search_kind, action, timestamp)"
+                    " VALUES (1, ?, 'episode', ?, ?, ?)",
+                    (item_id, search_kind, action, f"2026-01-01T00:0{minute}:00.000Z"),
+                )
+            await conn.commit()
+
+    searches = await repo.fetch_last_searches(1)
+
+    kinds = {item_id: kind for (_, item_id), (_, kind) in searches.items()}
+    assert kinds == {1: "missing", 2: "upgrade", 3: "upgrade", 4: "upgrade"}
+    assert await repo.fetch_last_searches(2) == {}
+
+
 @pytest.mark.pinning()
 @pytest.mark.asyncio()
 async def test_delete_cooldowns_for_instance_returns_row_count(

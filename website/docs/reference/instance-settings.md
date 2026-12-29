@@ -378,7 +378,8 @@ that season. A missing or cutoff pass that also searches by season,
 artist, or author then waits out its own cooldown first.
 
 Switching upgrade search off keeps these cooldowns, so switching it on
-again does not repeat recent searches.
+again does not repeat recent searches. The exception is an item, season,
+artist, or author with something on the missing or cutoff list.
 
 - Default: `90`
 - Range: `7` to `3650`
@@ -433,8 +434,8 @@ search is toggled off.
 For Sonarr and Whisparr v2 the upgrade pass keeps only a series
 offset. Within the series of one cycle, it takes the episodes it never
 searched first, then the ones searched longest ago. When several are
-equal, the series searched longest ago goes first, so the series take
-turns.
+equal, each series gets one before any gets a second, starting with the
+one whose last upgrade search is longest ago.
 
 Under `Search Order: Random`, the page offsets and the upgrade item
 offset stay where they are: the engine picks a fresh random page each

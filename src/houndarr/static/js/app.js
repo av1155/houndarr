@@ -243,9 +243,20 @@ window.__houndarrAppController = new AbortController();
     else showToast(UNREACHABLE_MESSAGE);
   }, { signal });
 
+  // A redirect to another page of this address, such as a proxy's own sign-in, is no answer to
+  // the click either; as an error it gets the whole window instead of a place under the menu.
+  document.body.addEventListener('htmx:beforeSwap', function (evt) {
+    const { pathInfo, xhr } = evt.detail;
+    if (!isPageChange(evt.detail)) return;
+    const asked = new URL(pathInfo.finalRequestPath, window.location.href);
+    if (new URL(xhr.responseURL).pathname === asked.pathname) return;
+    evt.detail.isError = true;
+    evt.detail.shouldSwap = false;
+  }, { signal });
+
   // An error answer to a menu click, such as a proxy's 401 or 502, shows as the page it is.
   document.body.addEventListener('htmx:responseError', function (evt) {
-    if (!isPageChange(evt.detail) || window.__houndarrPendingRestore) return;
+    if (evt.detail.xhr !== lastPageChange || window.__houndarrPendingRestore) return;
     window.location.assign(evt.detail.pathInfo.finalRequestPath);
   }, { signal });
 
@@ -482,7 +493,12 @@ window.__houndarrAppController = new AbortController();
   document.body.addEventListener('htmx:historyCacheMiss', function (evt) {
     abandonPendingNavigations();
     abandonPendingRestore();
-    window.__houndarrPendingRestore = evt.detail.xhr;
+    const restore = evt.detail.xhr;
+    window.__houndarrPendingRestore = restore;
+    // One that fails leaves nothing to wait for, and menu clicks give way to a pending one.
+    restore.addEventListener('loadend', function () {
+      if (window.__houndarrPendingRestore === restore) window.__houndarrPendingRestore = null;
+    });
   }, { signal });
 
   document.body.addEventListener('htmx:afterSwap', function (evt) {

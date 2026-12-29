@@ -3568,6 +3568,49 @@ def test_dashboard_keeps_offline_wording_for_an_outage(
         page.unroute(_STATUS_PATTERN)
 
 
+@pytest.mark.integration
+def test_dashboard_hourly_budget_adds_only_limits_that_apply(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """The bar's total and its spoken label name the limits the engine uses."""
+    page = logged_in_page
+    # name: instance fields, the shown value, the spoken limits (None for the unlimited tile)
+    cases: dict[str, tuple[dict[str, Any], str, str | None]] = {
+        "All on": (
+            {"cutoff_enabled": True, "upgrade_enabled": True, "upgrade_hourly_cap": 10},
+            "3 / 10",
+            "Missing limit 4, cutoff limit 1, upgrade limit 5.",
+        ),
+        "Cutoff without limit": (
+            {"cutoff_enabled": True, "cutoff_hourly_cap": 0},
+            "3 / 4",
+            "Missing limit 4, cutoff limit none, upgrade limit off.",
+        ),
+        "Missing without limit": ({"hourly_cap": 0}, "Unlimited", None),
+        "Missing off": (
+            {"missing_enabled": False, "hourly_cap": 0, "cutoff_enabled": True},
+            "3 / 1",
+            "Missing limit off, cutoff limit 1, upgrade limit off.",
+        ),
+    }
+    instances = [
+        _status_instance(9031 + i, name) | {"searches_last_hour": 3} | fields
+        for i, (name, (fields, _, _)) in enumerate(cases.items())
+    ]
+    try:
+        _render_dashboard_from_stub(page, houndarr_url, instances)
+
+        for name, (_, value, spoken) in cases.items():
+            card = _card(page, name)
+            expect(card.locator(".dash-card__budget-value")).to_have_text(value)
+            if spoken is not None:
+                expect(card.locator(".dash-card__budget-bar")).to_have_attribute(
+                    "aria-label", re.compile(re.escape(spoken) + "$")
+                )
+    finally:
+        page.unroute(_STATUS_PATTERN)
+
+
 def _patrol(failing: int, healthy: int, disabled: int, clean: int = 0) -> list[dict[str, Any]]:
     """Failing, healthy and disabled instances.
 

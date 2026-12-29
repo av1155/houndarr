@@ -287,7 +287,7 @@
           {#- A stored key the master key cannot decrypt is not kept: the field starts empty. -#}
           {%- set keep_stored_key = is_edit and not instance.core.api_key_unreadable %}
           {%- set api_key_placeholder -%}
-            {%- if keep_stored_key -%}Saved. Enter a new key to change it.
+            {%- if keep_stored_key -%}Enter the new API key
             {%- elif is_edit -%}Enter the API key again
             {%- else -%}••••••••••••••••
             {%- endif -%}

@@ -362,7 +362,7 @@ function initDashboardPage() {
 <section class="dash-lh" aria-label="Library health">
   <p class="dash-lh__eyebrow">Library health · ${barTotal} items tracked</p>
   <div class="dash-lh__headline">
-    <span class="dash-lh__stat" data-tip="Wanted items, minus those on cooldown or with a future release date. Tag filters, limits, a missing release date or a search that is off can still hold them back.">
+    <span class="dash-lh__stat" data-tip="Wanted items, minus those on cooldown or with a future release date. Tag filters, limits, Post-Release Grace or a search that is off can still hold them back.">
       <span class="dash-lh__stat-value dash-lh__stat-value--eligible">${eligible}</span>
       <span class="dash-lh__stat-label dash-lh__stat-label--eligible">Eligible</span>
     </span>
@@ -525,14 +525,19 @@ function initDashboardPage() {
     // dominant cap (missing + cutoff + upgrade, when enabled).  The
     // "am I about to get banned by my indexer" signal: #1 research-
     // identified trust anxiety and Huntarr's single most-praised
-    // widget pre-incident.  Suppressed when hourly_cap=0 (unlimited)
-    // since the denominator is meaningless.
+    // widget pre-incident.  Reads "Unlimited" when missing searches are
+    // on with hourly_cap=0, since the denominator is meaningless.
     function renderBudgetBar(inst) {
       if (!inst.enabled || inst.active_error) {
         return '';
       }
       const hourlyCap = toNumber(inst.hourly_cap);
-      if (hourlyCap <= 0) {
+      // ``missing_enabled !== false`` defaults to "on" when the field is
+      // absent (e.g. a stale cached response from a pre-v18 server) so
+      // the dashboard never under-reports the effective cap before the
+      // first post-upgrade poll lands.
+      const missingOn = inst.missing_enabled !== false;
+      if (missingOn && hourlyCap <= 0) {
         // hourly_cap=0 means the user disabled the ceiling.  We still
         // emit the budget slot so two cards in the same grid row stay
         // the same height (the cooldown box above has flex:1 1 auto
@@ -547,26 +552,23 @@ function initDashboardPage() {
   </div>
 </div>`;
       }
-      // ``missing_enabled !== false`` defaults to "on" when the field is
-      // absent (e.g. a stale cached response from a pre-v18 server) so
-      // the dashboard never under-reports the effective cap before the
-      // first post-upgrade poll lands.
-      const missingOn = inst.missing_enabled !== false;
+      // Mirrors _UPGRADE_HOURLY_CAP_HARD_CAP in engine/search_loop.py.
+      const upgradeCap = Math.min(5, toNumber(inst.upgrade_hourly_cap));
       const effectiveCap =
         (missingOn ? hourlyCap : 0)
         + (inst.cutoff_enabled ? toNumber(inst.cutoff_hourly_cap) : 0)
-        + (inst.upgrade_enabled ? toNumber(inst.upgrade_hourly_cap) : 0);
+        + (inst.upgrade_enabled ? upgradeCap : 0);
       const used = Math.max(0, toNumber(inst.searches_last_hour));
       const pct = effectiveCap > 0 ? Math.min(100, (used / effectiveCap) * 100) : 0;
       const level = pct >= 80 ? 'danger' : pct >= 50 ? 'warning' : 'eligible';
       const atCap = effectiveCap > 0 && used >= effectiveCap;
       // Short sentence shown in the shared tooltip on hover; aria
       // label keeps the detailed breakdown for screen readers.
-      const tip = 'First number: searches in the last hour. Second number: the hourly limits of all searches that are on, added together.';
+      const tip = 'First number: searches in the last hour. Second number: the hourly limits of all searches that are on, added together. A search with no limit adds nothing to it.';
       const aria = `${used} of ${effectiveCap} searches in the last hour. `
         + `Missing limit ${missingOn ? hourlyCap : 'off'}, `
         + `cutoff limit ${inst.cutoff_enabled ? toNumber(inst.cutoff_hourly_cap) || 'none' : 'off'}, `
-        + `upgrade limit ${inst.upgrade_enabled ? toNumber(inst.upgrade_hourly_cap) || 'none' : 'off'}.`;
+        + `upgrade limit ${inst.upgrade_enabled ? upgradeCap || 'none' : 'off'}.`;
       return `
 <div class="dash-card__budget" data-level="${level}"${atCap ? ' data-at-cap="true"' : ''} data-tip="${escapeHtml(tip)}">
   <dt class="dash-card__budget-label">Hourly budget</dt>
@@ -662,7 +664,7 @@ function initDashboardPage() {
       if (queue > 0) {
         chips.push({
           label: 'Queue',
-          value: `≤${queue}`,
+          value: `<${queue}`,
           tip:   `Queue limit: skips a cycle when the download queue has ${queue} or more items`,
         });
       }
@@ -864,7 +866,7 @@ function initDashboardPage() {
       <dt class="dash-card__stat-label">Wanted</dt>
       ${wantedText}
     </div>
-    <div data-tip="Wanted items, minus those on cooldown or with a future release date. Tag filters, limits, a missing release date or a search that is off can still hold them back.">
+    <div data-tip="Wanted items, minus those on cooldown or with a future release date. Tag filters, limits, Post-Release Grace or a search that is off can still hold them back.">
       <dt class="dash-card__stat-label">Eligible</dt>
       ${eligibleText}
     </div>

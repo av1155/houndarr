@@ -205,7 +205,7 @@ async def admin_factory_reset(
             return _flash_response(
                 request,
                 tone="danger",
-                message="Could not verify proxy identity; refresh and try again.",
+                message="Houndarr got no username from your proxy. Reload the page and try again.",
                 status_code=422,
             )
         # Bytes, because compare_digest takes text only when it is ASCII.

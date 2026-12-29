@@ -37,179 +37,179 @@
     Hidden at render time; zero layout cost. -#}
 <template id="tip-batch_size">
   <p class="tip__eyebrow">Batch size · per cycle</p>
-  <p>Maximum missing items considered per search cycle. Start low, raise gradually once indexers stay stable; this is the first knob to tune if backlog is not clearing.</p>
+  <p>How many missing searches Houndarr may start in one cycle (a round of searches). If your missing list isn't getting shorter, raise this and Hourly Cap slowly, while your indexers keep up.</p>
   <p class="tip__hint">Default 2.</p>
 </template>
 <template id="tip-sleep_interval_mins">
-  <p class="tip__eyebrow">Cycle interval · minutes</p>
-  <p>Wait time between cycles for this instance. Lower values run more frequently; watch the logs for indexer errors if you reduce it aggressively.</p>
+  <p class="tip__eyebrow">Sleep · minutes</p>
+  <p>How many minutes Houndarr waits between two cycles. A shorter wait can mean more searches, so lower it slowly and watch for indexer errors.</p>
   <p class="tip__hint">Default 30.</p>
 </template>
 <template id="tip-hourly_cap">
   <p class="tip__eyebrow">Hourly cap · missing</p>
-  <p>Maximum successful missing searches per hour, independent of batch size. Houndarr pauses once you hit the cap so indexers do not ban you.</p>
-  <p class="tip__hint">Default 4. 0 disables the cap; only set 0 if you know your indexer's own per-hour limit.</p>
+  <p>How many missing searches Houndarr may start per hour. A low limit helps you stay within your indexers' own limits and avoid a ban.</p>
+  <p class="tip__hint">Default 4. 0 = no limit. Use 0 only if you know your indexers' own limits.</p>
 </template>
 <template id="tip-cooldown_days">
   <p class="tip__eyebrow">Cooldown · missing</p>
-  <p>Minimum days before the same missing item can be searched again. Higher values reduce repeat-search noise; release-aware retry still kicks in for freshly-released items.</p>
+  <p>How many days Houndarr waits before it searches for the same missing item again. Newly released items can be searched again sooner.</p>
   <p class="tip__hint">Default 14 days.</p>
 </template>
 <template id="tip-post_release_grace_hrs">
   <p class="tip__eyebrow">Post-release grace</p>
-  <p>Hours to wait after an item's release date before searching. Items still inside this window log as <code>post-release grace (Nh)</code> and skip; items with a future date log as <code>not yet released</code>.</p>
-  <p class="tip__hint">Default 6 hours. Release-date priority differs per *arr (see the docs).</p>
+  <p>How many hours Houndarr waits after an item's release date before a missing or cutoff search. This gives your indexers time to list it. Both searches always skip items with a future release date.</p>
+  <p class="tip__hint">Default 6 hours. Run Now doesn't wait. The release date Houndarr uses depends on the app (see the docs).</p>
 </template>
 <template id="tip-missing_hot_retry_window_hrs">
   <p class="tip__eyebrow">Hot retry window</p>
-  <p>Optional hours after post-release grace when a missing item can retry on a short interval before the long cooldown takes over.</p>
-  <p class="tip__hint">Default 0 hours, disabled.</p>
+  <p>For this many hours after Post-Release Grace, Houndarr can search for a newly released missing item again without waiting for the cooldown. Useful when releases often reach your indexers late.</p>
+  <p class="tip__hint">Default 0 (off). Has no effect if Post-Release Grace is 0.</p>
 </template>
 <template id="tip-missing_hot_retry_interval_hrs">
   <p class="tip__eyebrow">Hot retry interval</p>
-  <p>Minimum hours between hot retry attempts while the window is active. Manual Run Now bypasses this interval but not the window.</p>
+  <p>How many hours Houndarr waits between searches for the same item during the Hot Retry Window. Run Now doesn't wait, but it can't reopen a window that has ended.</p>
   <p class="tip__hint">Default 2 hours.</p>
 </template>
 <template id="tip-queue_limit">
-  <p class="tip__eyebrow">Queue backpressure</p>
-  <p>Skip the cycle if the download-client queue is at or above this count. Keeps Houndarr from piling on when downloads are already backed up; an unreachable queue endpoint lets the cycle proceed.</p>
-  <p class="tip__hint">0 disables the check.</p>
+  <p class="tip__eyebrow">Queue limit</p>
+  <p>Houndarr skips a cycle when the app's download queue has this many items or more, so downloads don't pile up. If it can't read the queue, the cycle runs anyway.</p>
+  <p class="tip__hint">Default 0 (off).</p>
 </template>
 <template id="tip-allowed_time_window">
   <p class="tip__eyebrow">Allowed search window</p>
-  <p>Restrict scheduled cycles to one or more <code>HH:MM-HH:MM</code> ranges in the container's local time. Manual Run Now bypasses the window.</p>
-  <p class="tip__hint">Blank = always allowed. Ranges can wrap past midnight (e.g. <code>22:00-06:00</code>).</p>
+  <p>The times of day when Houndarr may start automatic searches, in the container's time zone. Run Now ignores these times.</p>
+  <p class="tip__hint">Blank = any time. A range can go past midnight, such as <code>22:00-06:00</code>.</p>
 </template>
 <template id="tip-tag_filter_include">
   <p class="tip__eyebrow">Tag filter · include</p>
-  <p>Only search items that carry at least one of these tags. Comma-separated, case-insensitive labels matched against this *arr's defined tags each cycle. Items with no tags are skipped while the include list is non-empty.</p>
-  <p class="tip__hint">Blank = include every item. Unknown labels are logged once per cycle and ignored.</p>
+  <p>Missing, cutoff and upgrade searches only look for items that have at least one of these tags. Items without tags are skipped. Separate tags with commas. Upper and lower case don't matter.</p>
+  <p class="tip__hint">Blank = include every item. Tags that don't exist in your app match nothing (the Logs page can show this).</p>
 </template>
 <template id="tip-tag_filter_exclude">
   <p class="tip__eyebrow">Tag filter · exclude</p>
-  <p>Never search items that carry any of these tags. Comma-separated, case-insensitive labels. Items with no tags are always allowed past the exclude list.</p>
-  <p class="tip__hint">Blank = exclude nothing. Tag labels are resolved against the *arr's <code>/tag</code> endpoint at cycle time.</p>
+  <p>Missing, cutoff and upgrade searches skip items that have any of these tags. Separate tags with commas. Upper and lower case don't matter.</p>
+  <p class="tip__hint">Blank = exclude nothing. Tags that don't exist in your app match nothing (the Logs page can show this).</p>
 </template>
 <template id="tip-tag_filter_missing_exclude">
   <p class="tip__eyebrow">Missing tag exclude</p>
-  <p>Skip items carrying any of these tags on the missing pass only, in addition to Tag Filter · Exclude. Comma-separated, case-insensitive labels.</p>
-  <p class="tip__hint">Blank = only Tag Filter · Exclude applies. Unknown labels are logged once per cycle and ignored.</p>
+  <p>Missing searches also skip items that have any of these tags, on top of Tag Filter · Exclude. Separate tags with commas. Upper and lower case don't matter.</p>
+  <p class="tip__hint">Blank = nothing extra is skipped. Tags that don't exist in your app match nothing (the Logs page can show this).</p>
 </template>
 <template id="tip-search_order">
   <p class="tip__eyebrow">Search order</p>
-  <p>Chronological walks the wanted list oldest-first with a persistent page offset so items further down do not starve. Random picks a different slice each cycle so searches feel spread across the catalogue rather than clustered by release date.</p>
-  <p class="tip__hint">Random is the default on fresh installs.</p>
+  <p>Random takes a random part of the missing or cutoff list in each cycle, so searches don't follow release dates. Chronological goes through both lists from oldest to newest, and each cycle continues where the last one stopped.</p>
+  <p class="tip__hint">Default Random for new instances. Older instances may still use Chronological.</p>
 </template>
 <template id="tip-sonarr_search_mode">
   <p class="tip__eyebrow">Sonarr missing search mode</p>
-  <p>Episode (default) fires one command per missing episode. Season-context groups missing episodes by season and sends one SeasonSearch per season: fewer API calls but can surface noisier results.</p>
-  <p class="tip__hint">Cooldown is tracked at the season level in season-context mode.</p>
+  <p>Episode (default) searches separately for each missing episode. Season-context searches once for all monitored episodes in a season: fewer searches, but it can also upgrade episodes you already have.</p>
+  <p class="tip__hint">In Season-context mode, the cooldown applies to the whole season.</p>
 </template>
 <template id="tip-lidarr_search_mode">
   <p class="tip__eyebrow">Lidarr missing search mode</p>
-  <p>Album (default) fires one command per missing album. Artist-context groups missing albums by artist and searches all of them in one request: fewer calls, broader sweep.</p>
-  <p class="tip__hint">Cooldown is tracked at the artist level in artist-context mode.</p>
+  <p>Album (default) searches separately for each missing album. Artist-context searches once for all monitored albums by an artist: fewer searches, but it can also upgrade albums you already have.</p>
+  <p class="tip__hint">In Artist-context mode, the cooldown applies to all albums by that artist.</p>
 </template>
 <template id="tip-readarr_search_mode">
   <p class="tip__eyebrow">Readarr missing search mode</p>
-  <p>Book (default) fires one command per missing book. Author-context groups missing books by author and searches all of them in one request: fewer calls, broader sweep.</p>
-  <p class="tip__hint">Cooldown is tracked at the author level in author-context mode.</p>
+  <p>Book (default) searches separately for each missing book. Author-context searches once for all monitored books by an author: fewer searches, but it can also upgrade books you already have.</p>
+  <p class="tip__hint">In Author-context mode, the cooldown applies to all books by that author.</p>
 </template>
 <template id="tip-whisparr_v2_search_mode">
   <p class="tip__eyebrow">Whisparr v2 missing search mode</p>
-  <p>Episode (default) fires one command per missing episode. Season-context groups by season with a single SeasonSearch: fewer calls but may pull noisier results.</p>
-  <p class="tip__hint">Cooldown is tracked at the season level in season-context mode.</p>
+  <p>Episode (default) searches separately for each missing episode. Season-context searches once for all monitored episodes in a season: fewer searches, but it can also upgrade episodes you already have.</p>
+  <p class="tip__hint">In Season-context mode, the cooldown applies to the whole season.</p>
 </template>
 <template id="tip-missing_enabled">
   <p class="tip__eyebrow">Missing search</p>
-  <p>Master switch for the missing-item search pass on this instance. Enabled by default; turn off to keep the instance configured (cooldowns, snapshot counts, and the *arr connection still work) while pausing every search this pass would dispatch.</p>
-  <p class="tip__hint">Useful when you are only adding a handful of episodes at a time and don't want the auto-search to compete for indexer budget.</p>
+  <p>Turns missing searches on or off for this instance. When off, your settings are kept and the dashboard counts still update.</p>
+  <p class="tip__hint">On by default. Turn it off to keep your indexers free for other searches.</p>
 </template>
 <template id="tip-cutoff_enabled">
   <p class="tip__eyebrow">Cutoff search</p>
-  <p>Optional second pass that searches items below your quality cutoff. Keep it off until the missing backlog is stable; enabling both passes at once competes for indexer budget.</p>
-  <p class="tip__hint">Uses a separate batch, cap, and cooldown length from the missing pass.</p>
+  <p>Searches for better releases of items below your quality cutoff. Turn it on once most of your missing items are found, because both searches use the same indexers.</p>
+  <p class="tip__hint">Off by default. It has its own batch size, hourly limit and cooldown.</p>
 </template>
 <template id="tip-cutoff_batch_size">
   <p class="tip__eyebrow">Cutoff batch · per cycle</p>
-  <p>Maximum cutoff items considered per cutoff cycle. Cutoff is a secondary pass, so keep this smaller than the missing batch.</p>
+  <p>How many cutoff searches Houndarr may start in one cycle. Keep it lower than the missing batch, because missing items matter more.</p>
   <p class="tip__hint">Default 1.</p>
 </template>
 <template id="tip-cutoff_cooldown_days">
   <p class="tip__eyebrow">Cutoff cooldown</p>
-  <p>Minimum days before the same cutoff item can be searched again. Set separately from the missing cooldown.</p>
+  <p>How many days Houndarr waits before it starts another cutoff search for the same item. Missing and upgrade searches have their own cooldown settings.</p>
   <p class="tip__hint">Default 21 days.</p>
 </template>
 <template id="tip-cutoff_hourly_cap">
   <p class="tip__eyebrow">Cutoff hourly cap</p>
-  <p>Maximum successful cutoff searches per hour, independent of the missing cap. Keeps the cutoff pass from eating your missing-pass budget.</p>
-  <p class="tip__hint">Default 1. 0 disables the cutoff cap.</p>
+  <p>How many cutoff searches Houndarr may start per hour. Missing and upgrade searches have their own limits.</p>
+  <p class="tip__hint">Default 1. 0 = no limit.</p>
 </template>
 <template id="tip-tag_filter_cutoff_exclude">
   <p class="tip__eyebrow">Cutoff tag exclude</p>
-  <p>Skip items carrying any of these tags on the cutoff pass only, in addition to Tag Filter · Exclude. Comma-separated, case-insensitive labels.</p>
-  <p class="tip__hint">Blank = only Tag Filter · Exclude applies. Unknown labels are logged once per cycle and ignored.</p>
+  <p>Cutoff searches also skip items that have any of these tags, on top of Tag Filter · Exclude. Separate tags with commas. Upper and lower case don't matter.</p>
+  <p class="tip__hint">Blank = nothing extra is skipped. Tags that don't exist in your app match nothing (the Logs page can show this).</p>
 </template>
 <template id="tip-cutoff_sonarr_search_mode">
   <p class="tip__eyebrow">Sonarr cutoff search mode</p>
-  <p>Strategy for cutoff-pass commands, independent of the missing mode. Episode fires one command per cutoff-unmet episode; season-context sends one SeasonSearch per season.</p>
-  <p class="tip__hint">A season search covers every monitored episode in the season, missing ones included. Cooldown is tracked at the season level.</p>
+  <p>Episode (default) searches separately for each episode below your quality cutoff. Season-context searches once for all monitored episodes in a season.</p>
+  <p class="tip__hint">In Season-context mode, the search also covers missing episodes, and the cooldown applies to the whole season.</p>
 </template>
 <template id="tip-cutoff_lidarr_search_mode">
   <p class="tip__eyebrow">Lidarr cutoff search mode</p>
-  <p>Strategy for cutoff-pass commands, independent of the missing mode. Album fires one command per cutoff-unmet album; artist-context sends one ArtistSearch per artist.</p>
-  <p class="tip__hint">An artist search covers every monitored album by the artist, missing ones included. Cooldown is tracked at the artist level.</p>
+  <p>Album (default) searches separately for each album below your quality cutoff. Artist-context searches once for all monitored albums by an artist.</p>
+  <p class="tip__hint">In Artist-context mode, the search also covers missing albums, and the cooldown applies to all albums by that artist.</p>
 </template>
 <template id="tip-cutoff_readarr_search_mode">
   <p class="tip__eyebrow">Readarr cutoff search mode</p>
-  <p>Strategy for cutoff-pass commands, independent of the missing mode. Book fires one command per cutoff-unmet book; author-context sends one AuthorSearch per author.</p>
-  <p class="tip__hint">An author search covers every monitored book by the author, missing ones included. Cooldown is tracked at the author level.</p>
+  <p>Book (default) searches separately for each book below your quality cutoff. Author-context searches once for all monitored books by an author.</p>
+  <p class="tip__hint">In Author-context mode, the search also covers missing books, and the cooldown applies to all books by that author.</p>
 </template>
 <template id="tip-upgrade_enabled">
   <p class="tip__eyebrow">Upgrade search</p>
-  <p>Opt-in third pass that re-searches items already meeting your quality cutoff, letting your *arr find better releases. Different from cutoff search, which targets items <em>below</em> cutoff.</p>
-  <p class="tip__hint">Enable last, only after missing and cutoff backlogs are stable.</p>
+  <p>Searches for better releases of items that already meet your quality cutoff. Cutoff search is for items <em>below</em> the cutoff.</p>
+  <p class="tip__hint">Off by default. Turn it on last, once missing and cutoff searches have little left to do.</p>
 </template>
 <template id="tip-upgrade_batch_size">
   <p class="tip__eyebrow">Upgrade batch · per cycle</p>
-  <p>Maximum upgrade items considered per upgrade cycle. Lowest priority of the three passes; keep small so upgrades stay a trickle, not a sweep.</p>
-  <p class="tip__hint">Default 1. Hard cap: 5 (values above 5 are clamped).</p>
+  <p>How many upgrade searches Houndarr may start in one cycle. Keep it low, because missing and cutoff searches matter more.</p>
+  <p class="tip__hint">Default 1. Maximum 5: a higher number counts as 5.</p>
 </template>
 <template id="tip-upgrade_cooldown_days">
   <p class="tip__eyebrow">Upgrade cooldown</p>
-  <p>Minimum days between an item's last search, by any pass, and its next upgrade search. Default is deliberately long: upgrades are a quality-of-life pass, not a priority.</p>
-  <p class="tip__hint">Default 90 days. Minimum 7 (values below 7 are clamped).</p>
+  <p>How many days Houndarr waits before it starts another upgrade search for the same item. A missing or cutoff search can start this wait too.</p>
+  <p class="tip__hint">Default 90 days. Minimum 7.</p>
 </template>
 <template id="tip-upgrade_hourly_cap">
   <p class="tip__eyebrow">Upgrade hourly cap</p>
-  <p>Maximum successful upgrade searches per hour. Separate budget so the upgrade pass cannot starve missing or cutoff.</p>
-  <p class="tip__hint">Default 1. Hard cap: 5. 0 disables the upgrade cap.</p>
+  <p>How many upgrade searches Houndarr may start per hour. Missing and cutoff searches have their own limits.</p>
+  <p class="tip__hint">Default 1. 0 = no limit. Maximum 5: a higher number counts as 5.</p>
 </template>
 <template id="tip-tag_filter_upgrade_exclude">
   <p class="tip__eyebrow">Upgrade tag exclude</p>
-  <p>Skip items carrying any of these tags on the upgrade pass only, in addition to Tag Filter · Exclude. Comma-separated, case-insensitive labels.</p>
-  <p class="tip__hint">Blank = only Tag Filter · Exclude applies. Unknown labels are logged once per cycle and ignored.</p>
+  <p>Upgrade searches also skip items that have any of these tags, on top of Tag Filter · Exclude. Separate tags with commas. Upper and lower case don't matter.</p>
+  <p class="tip__hint">Blank = nothing extra is skipped. Tags that don't exist in your app match nothing (the Logs page can show this).</p>
 </template>
 <template id="tip-upgrade_series_window_size">
   <p class="tip__eyebrow">Upgrade series window · Sonarr / Whisparr v2 only</p>
-  <p>How many monitored series the upgrade pass samples per cycle for Sonarr-shaped instances. The series offset rotates by this amount each cycle that has hourly cap left, so the whole library cycles through over time. Larger windows finish a full rotation faster but make every upgrade cycle hit more series at once.</p>
-  <p class="tip__hint">Default 5. Range 1 to 100. Has no effect on Radarr, Whisparr v3, Lidarr, or Readarr.</p>
+  <p>How many monitored series Houndarr checks for upgrades in one cycle. Later cycles continue with the next series, until all have had a turn. A higher number reaches all your series sooner, but means more work for Sonarr or Whisparr in each cycle.</p>
+  <p class="tip__hint">Default 5. From 1 to 100.</p>
 </template>
 <template id="tip-upgrade_sonarr_search_mode">
   <p class="tip__eyebrow">Sonarr upgrade search mode</p>
-  <p>Strategy for upgrade-pass commands, independent of the missing mode. Episode fires per-episode; season-context groups by season for fewer, broader commands.</p>
+  <p>For upgrades, Episode (default) searches separately for each episode. Season-context searches once for all monitored episodes in a season.</p>
 </template>
 <template id="tip-upgrade_lidarr_search_mode">
   <p class="tip__eyebrow">Lidarr upgrade search mode</p>
-  <p>Strategy for upgrade-pass commands, independent of the missing mode. Album fires per-album; artist-context groups by artist for fewer, broader commands.</p>
+  <p>For upgrades, Album (default) searches separately for each album. Artist-context searches once for all monitored albums by an artist.</p>
 </template>
 <template id="tip-upgrade_readarr_search_mode">
   <p class="tip__eyebrow">Readarr upgrade search mode</p>
-  <p>Strategy for upgrade-pass commands, independent of the missing mode. Book fires per-book; author-context groups by author for fewer, broader commands.</p>
+  <p>For upgrades, Book (default) searches separately for each book. Author-context searches once for all monitored books by an author.</p>
 </template>
 <template id="tip-upgrade_whisparr_v2_search_mode">
   <p class="tip__eyebrow">Whisparr v2 upgrade search mode</p>
-  <p>Strategy for upgrade-pass commands, independent of the missing mode. Episode fires per-episode; season-context groups by season for fewer, broader commands.</p>
+  <p>For upgrades, Episode (default) searches separately for each episode. Season-context searches once for all monitored episodes in a season.</p>
 </template>
 
 <div id="{{ 'edit-instance-form-shell-' ~ instance.core.id if is_edit else 'add-instance-form-shell' }}">
@@ -231,7 +231,7 @@
     <section class="rounded-container border border-border-subtle bg-surface-base/50 p-4 sm:p-5 space-y-4">
       <div>
         <h4 class="text-sm font-semibold text-slate-200">Connection</h4>
-        <p class="text-xs text-slate-500 mt-0.5">Basic identity and API access for this instance.</p>
+        <p class="text-xs text-slate-500 mt-0.5">What to call this instance, and how Houndarr connects to it.</p>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
@@ -287,7 +287,7 @@
           {#- A stored key the master key cannot decrypt is not kept: the field starts empty. -#}
           {%- set keep_stored_key = is_edit and not instance.core.api_key_unreadable %}
           {%- set api_key_placeholder -%}
-            {%- if keep_stored_key -%}(stored; enter new value to change)
+            {%- if keep_stored_key -%}Enter the new API key
             {%- elif is_edit -%}Enter the API key again
             {%- else -%}••••••••••••••••
             {%- endif -%}
@@ -305,14 +305,14 @@
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h4 class="text-sm font-semibold text-slate-200">Search Policy</h4>
-          <p class="text-xs text-slate-500 mt-0.5">Cadence and guardrails for missing-item searches.</p>
+          <p class="text-xs text-slate-500 mt-0.5">How and when Houndarr searches for missing items. Some settings also apply to cutoff and upgrade searches.</p>
         </div>
         {# Mirrors the cutoff / upgrade section toggles: header gets a
            master switch so operators can pause the missing pass without
            zeroing their rate settings. sm:flex-row-reverse keeps the
            help icon to the LEFT of the toggle on desktop and to the
            right (icon-after-label) below the sm breakpoint. #}
-        <div class="inline-flex items-center gap-1.5 sm:flex-row-reverse">
+        <div class="inline-flex shrink-0 items-center gap-1.5 sm:flex-row-reverse">
           {{ forms.checkbox(
               name="missing_enabled",
               label="Enable missing search",
@@ -385,7 +385,7 @@
               data_default_value=defaults.missing.post_release_grace_hrs,
               input_class=mono_input_cls,
               label="Post-Release Grace (hrs)",
-              help_text="Hours to wait after release date. Unreleased items are always skipped.",
+              help_text="Hours to wait after the release date. Even at 0, missing and cutoff searches skip items with a future release date.",
               tip_ref="post_release_grace_hrs",
           ) }}
         </div>
@@ -399,7 +399,7 @@
               data_default_value=defaults.missing.missing_hot_retry_window_hrs,
               input_class=mono_input_cls,
               label="Hot Retry Window (hrs)",
-              help_text="0 = disabled. Starts after a post-release grace skip.",
+              help_text="0 = off. Counts from the last time an item was skipped because of Post-Release Grace.",
               tip_ref="missing_hot_retry_window_hrs",
           ) }}
         </div>
@@ -426,7 +426,7 @@
               data_default_value=defaults.missing.queue_limit,
               input_class=mono_input_cls,
               label="Queue Limit",
-              help_text="Skip searches when the queue exceeds this. 0 = disabled.",
+              help_text="Houndarr skips a cycle when the app's download queue has this many items or more. 0 = off.",
               tip_ref="queue_limit",
           ) }}
         </div>
@@ -442,7 +442,7 @@
               label="Allowed Search Window",
               tip_ref="allowed_time_window",
           ) }}
-          <p class="mt-1.5 text-xs text-slate-600">Restrict scheduled cycles to one or more <code>HH:MM-HH:MM</code> windows (container local time via <code>TZ</code>). Blank = always allowed. Run Now bypasses the window.</p>
+          <p class="mt-1.5 text-xs text-slate-600">The times of day when Houndarr may start automatic searches, as <code>HH:MM-HH:MM</code> in the container's time zone (<code>TZ</code>). Separate ranges with commas. Blank = any time. Run Now ignores these times.</p>
         </div>
         <div class="sm:col-span-2">
           {{ forms.form_field(
@@ -456,7 +456,7 @@
               label="Tag Filter · Include",
               tip_ref="tag_filter_include",
           ) }}
-          <p class="mt-1.5 text-xs text-slate-600">Comma-separated tag labels. Only search items carrying at least one of these. Blank = no include filter.</p>
+          <p class="mt-1.5 text-xs text-slate-600">Missing, cutoff and upgrade searches only look for items that have at least one of these tags. Separate tags with commas. Blank = include every item.</p>
         </div>
         <div class="sm:col-span-2">
           {{ forms.form_field(
@@ -470,7 +470,7 @@
               label="Tag Filter · Exclude",
               tip_ref="tag_filter_exclude",
           ) }}
-          <p class="mt-1.5 text-xs text-slate-600">Comma-separated tag labels. Skip items carrying any of these. Blank = no exclude filter.</p>
+          <p class="mt-1.5 text-xs text-slate-600">Missing, cutoff and upgrade searches skip items that have any of these tags. Separate tags with commas. Blank = exclude nothing.</p>
         </div>
         <div class="sm:col-span-2">
           {{ forms.form_field(
@@ -484,7 +484,7 @@
               label="Missing Tag Exclude",
               tip_ref="tag_filter_missing_exclude",
           ) }}
-          <p class="mt-1.5 text-xs text-slate-600">Comma-separated tag labels. Also skip these on the missing pass, on top of Tag Filter · Exclude. Blank = no extra exclusions.</p>
+          <p class="mt-1.5 text-xs text-slate-600">Missing searches also skip items that have any of these tags. Separate tags with commas. Blank = nothing extra is skipped.</p>
         </div>
         <div class="sm:col-span-2">
           {{ forms.select_field(
@@ -512,7 +512,7 @@
             <option value="episode"        {% if instance.missing.sonarr_search_mode.value == 'episode'        %}selected{% endif %}>Episode search (default)</option>
             <option value="season_context" {% if instance.missing.sonarr_search_mode.value == 'season_context' %}selected{% endif %}>Season-context search (advanced)</option>
           </select>
-          <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: season search is not pack-only and may pull noisier results.</p>
+          <p class="mt-1.5 text-xs text-amber-400/80">Season-context can also find single episodes, not only season packs, and results can be less exact.</p>
         </div>
         <div class="sm:col-span-2" data-lidarr-only="true"
              {% if instance.core.type.value != 'lidarr' %}style="display:none;"{% endif %}>
@@ -525,7 +525,7 @@
             <option value="album"          {% if instance.missing.lidarr_search_mode.value == 'album'          %}selected{% endif %}>Album search (default)</option>
             <option value="artist_context" {% if instance.missing.lidarr_search_mode.value == 'artist_context' %}selected{% endif %}>Artist-context search (advanced)</option>
           </select>
-          <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: searches all missing albums by artist in one request.</p>
+          <p class="mt-1.5 text-xs text-amber-400/80">Artist-context searches once for all monitored albums by an artist, including ones you already have.</p>
         </div>
         <div class="sm:col-span-2" data-readarr-only="true"
              {% if instance.core.type.value != 'readarr' %}style="display:none;"{% endif %}>
@@ -538,7 +538,7 @@
             <option value="book"           {% if instance.missing.readarr_search_mode.value == 'book'           %}selected{% endif %}>Book search (default)</option>
             <option value="author_context" {% if instance.missing.readarr_search_mode.value == 'author_context' %}selected{% endif %}>Author-context search (advanced)</option>
           </select>
-          <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: searches all missing books by author in one request.</p>
+          <p class="mt-1.5 text-xs text-amber-400/80">Author-context searches once for all monitored books by an author, including ones you already have.</p>
         </div>
         <div class="sm:col-span-2" data-whisparr_v2-only="true"
              {% if instance.core.type.value != 'whisparr_v2' %}style="display:none;"{% endif %}>
@@ -551,7 +551,7 @@
             <option value="episode"        {% if instance.missing.whisparr_v2_search_mode.value == 'episode'        %}selected{% endif %}>Episode search (default)</option>
             <option value="season_context" {% if instance.missing.whisparr_v2_search_mode.value == 'season_context' %}selected{% endif %}>Season-context search (advanced)</option>
           </select>
-          <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: season search may pull noisier results.</p>
+          <p class="mt-1.5 text-xs text-amber-400/80">Season-context can also find single episodes, not only season packs, and results can be less exact.</p>
         </div>
       </div>
     </section>
@@ -561,13 +561,13 @@
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h4 class="text-sm font-semibold text-slate-200">Cutoff Upgrades</h4>
-          <p class="text-xs text-slate-500 mt-0.5">Optional lower-priority pass for quality upgrades.</p>
+          <p class="text-xs text-slate-500 mt-0.5">Optional. Searches for better releases of items below your quality cutoff.</p>
         </div>
         {# sm:flex-row-reverse puts the help icon to the LEFT of the
            toggle once the section header + toggle share a row, and
            falls back to icon-right below the sm breakpoint so the
            mobile stack reads label then icon top-to-bottom. #}
-        <div class="inline-flex items-center gap-1.5 sm:flex-row-reverse">
+        <div class="inline-flex shrink-0 items-center gap-1.5 sm:flex-row-reverse">
           {{ forms.checkbox(
               name="cutoff_enabled",
               label="Enable cutoff search",
@@ -630,7 +630,7 @@
             label="Cutoff Tag Exclude",
             tip_ref="tag_filter_cutoff_exclude",
         ) }}
-        <p class="mt-1.5 text-xs text-slate-600">Comma-separated tag labels. Also skip these on the cutoff pass, on top of Tag Filter · Exclude. Blank = no extra exclusions.</p>
+        <p class="mt-1.5 text-xs text-slate-600">Cutoff searches also skip items that have any of these tags. Separate tags with commas. Blank = nothing extra is skipped.</p>
       </div>
       {# Per-app cutoff search mode selectors.  Whisparr v2's cutoff pass has no mode. #}
       <div data-sonarr-only="true"
@@ -644,7 +644,7 @@
           <option value="episode"        {% if instance.cutoff.cutoff_sonarr_search_mode.value == 'episode'        %}selected{% endif %}>Episode search (default)</option>
           <option value="season_context" {% if instance.cutoff.cutoff_sonarr_search_mode.value == 'season_context' %}selected{% endif %}>Season-context search (advanced)</option>
         </select>
-        <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: season search is not pack-only and may pull noisier results.</p>
+        <p class="mt-1.5 text-xs text-amber-400/80">Season-context can also find single episodes, not only season packs, and results can be less exact.</p>
       </div>
       <div data-lidarr-only="true"
            {% if instance.core.type.value != 'lidarr' %}style="display:none;"{% endif %}>
@@ -657,7 +657,7 @@
           <option value="album"          {% if instance.cutoff.cutoff_lidarr_search_mode.value == 'album'          %}selected{% endif %}>Album search (default)</option>
           <option value="artist_context" {% if instance.cutoff.cutoff_lidarr_search_mode.value == 'artist_context' %}selected{% endif %}>Artist-context search (advanced)</option>
         </select>
-        <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: artist search is broader and may pull noisier results.</p>
+        <p class="mt-1.5 text-xs text-amber-400/80">Artist-context is broader, so results can be less exact.</p>
       </div>
       <div data-readarr-only="true"
            {% if instance.core.type.value != 'readarr' %}style="display:none;"{% endif %}>
@@ -670,7 +670,7 @@
           <option value="book"           {% if instance.cutoff.cutoff_readarr_search_mode.value == 'book'           %}selected{% endif %}>Book search (default)</option>
           <option value="author_context" {% if instance.cutoff.cutoff_readarr_search_mode.value == 'author_context' %}selected{% endif %}>Author-context search (advanced)</option>
         </select>
-        <p class="mt-1.5 text-xs text-amber-400/80">Advanced mode: author search is broader and may pull noisier results.</p>
+        <p class="mt-1.5 text-xs text-amber-400/80">Author-context is broader, so results can be less exact.</p>
       </div>
     </section>
 
@@ -679,11 +679,11 @@
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h4 class="text-sm font-semibold text-slate-200">Library Upgrades</h4>
-          <p class="text-xs text-slate-500 mt-0.5">Opt-in third pass. Searches items that already meet cutoff for better releases.</p>
+          <p class="text-xs text-slate-500 mt-0.5">Optional. Searches for better releases of items that already meet your quality cutoff.</p>
         </div>
         {# sm:flex-row-reverse puts the help icon to the LEFT of the
            toggle on desktop and falls back to icon-right on mobile. #}
-        <div class="inline-flex items-center gap-1.5 sm:flex-row-reverse">
+        <div class="inline-flex shrink-0 items-center gap-1.5 sm:flex-row-reverse">
           {{ forms.checkbox(
               name="upgrade_enabled",
               label="Enable upgrade search",
@@ -746,7 +746,7 @@
             label="Upgrade Tag Exclude",
             tip_ref="tag_filter_upgrade_exclude",
         ) }}
-        <p class="mt-1.5 text-xs text-slate-600">Comma-separated tag labels. Also skip these on the upgrade pass, on top of Tag Filter · Exclude. Blank = no extra exclusions.</p>
+        <p class="mt-1.5 text-xs text-slate-600">Upgrade searches also skip items that have any of these tags. Separate tags with commas. Blank = nothing extra is skipped.</p>
       </div>
       {# Sonarr / Whisparr v2 only: per-cycle series rotation window. #}
       <div data-sonarr-or-whisparr-v2-only="true"

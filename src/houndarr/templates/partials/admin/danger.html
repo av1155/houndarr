@@ -12,9 +12,8 @@
       <div class="min-w-0">
         <h4 class="text-sm font-semibold text-slate-100">Factory reset Houndarr</h4>
         <p class="text-xs text-slate-500 mt-0.5">
-          Deletes the database and master-key file, then {{ "returns you to the
-          dashboard once you've re-authenticated through your proxy." if auth_mode == "proxy" else "returns you to the
-          sign-up page." }}
+          Deletes everything Houndarr has saved: instances, settings, logs and the master key file.
+          {{ "You then start again with an empty dashboard." if auth_mode == "proxy" else "You then start again at the setup page." }}
         </p>
       </div>
       {% call buttons.btn(variant="soft-error", size="sm", extra="font-medium shrink-0 px-4", attrs={

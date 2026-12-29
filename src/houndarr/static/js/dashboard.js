@@ -205,8 +205,8 @@ function initDashboardPage() {
           .sort()
           .pop();
         const whenPart = recent
-          ? `Last dispatch ${escapeHtml(formatTimeAgo(recent))}.`
-          : 'No recent dispatches.';
+          ? `Last search ${escapeHtml(formatTimeAgo(recent))}.`
+          : 'No recent searches.';
         // At active=0 (all instances disabled) and active=1 (exactly
         // one on patrol) the "All N hounds on patrol" phrasing reads
         // wrong; swap to count-specific sentences before falling back
@@ -295,7 +295,7 @@ function initDashboardPage() {
 <section class="dash-alert" role="alert">
   <span class="dash-alert__icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
   <div class="dash-alert__body">
-    <p class="dash-alert__head">Degraded · ${head}</p>
+    <p class="dash-alert__head">${head}</p>
     <ul class="dash-alert__list">${rows}
     </ul>
   </div>
@@ -362,15 +362,15 @@ function initDashboardPage() {
 <section class="dash-lh" aria-label="Library health">
   <p class="dash-lh__eyebrow">Library health · ${barTotal} items tracked</p>
   <div class="dash-lh__headline">
-    <span class="dash-lh__stat" data-tip="Items Houndarr can search right now across every enabled instance.">
+    <span class="dash-lh__stat" data-tip="Wanted items, minus those on cooldown or with a future release date. Tag filters, limits, Post-Release Grace or a search that is off can still hold them back.">
       <span class="dash-lh__stat-value dash-lh__stat-value--eligible">${eligible}</span>
       <span class="dash-lh__stat-label dash-lh__stat-label--eligible">Eligible</span>
     </span>
-    <span class="dash-lh__stat" data-tip="Items on per-item cooldown from a recent search. They return to Eligible once the cooldown elapses.">
+    <span class="dash-lh__stat" data-tip="Wanted items Houndarr searched for recently. They count as eligible again when their cooldown ends.">
       <span class="dash-lh__stat-value dash-lh__stat-value--gated">${gated}</span>
       <span class="dash-lh__stat-label">Gated</span>
     </span>
-    <span class="dash-lh__stat" data-tip="Items still awaiting their release date.">
+    <span class="dash-lh__stat" data-tip="Items with a future release date.">
       <span class="dash-lh__stat-value dash-lh__stat-value--unrel">${totals.unreleased}</span>
       <span class="dash-lh__stat-label">Unreleased</span>
     </span>
@@ -434,7 +434,7 @@ function initDashboardPage() {
         return `
 <section class="dash-trail" aria-label="Recent searches">
   <p class="dash-trail__head">Recent hunts</p>
-  <p class="dash-trail__empty">No dispatches in the last 7 days. Hounds are holding the line.</p>
+  <p class="dash-trail__empty">No searches in the last 7 days.</p>
 </section>`;
       }
       const rows = recentSearches
@@ -525,19 +525,24 @@ function initDashboardPage() {
     // dominant cap (missing + cutoff + upgrade, when enabled).  The
     // "am I about to get banned by my indexer" signal: #1 research-
     // identified trust anxiety and Huntarr's single most-praised
-    // widget pre-incident.  Suppressed when hourly_cap=0 (unlimited)
-    // since the denominator is meaningless.
+    // widget pre-incident.  Reads "Unlimited" when missing searches are
+    // on with hourly_cap=0, since the denominator is meaningless.
     function renderBudgetBar(inst) {
       if (!inst.enabled || inst.active_error) {
         return '';
       }
       const hourlyCap = toNumber(inst.hourly_cap);
-      if (hourlyCap <= 0) {
+      // ``missing_enabled !== false`` defaults to "on" when the field is
+      // absent (e.g. a stale cached response from a pre-v18 server) so
+      // the dashboard never under-reports the effective cap before the
+      // first post-upgrade poll lands.
+      const missingOn = inst.missing_enabled !== false;
+      if (missingOn && hourlyCap <= 0) {
         // hourly_cap=0 means the user disabled the ceiling.  We still
         // emit the budget slot so two cards in the same grid row stay
         // the same height (the cooldown box above has flex:1 1 auto
         // and would otherwise swell to absorb the missing bar).
-        const tip = `Hourly cap disabled for this instance. No ceiling on searches dispatched per hour.`;
+        const tip = 'Hourly Cap is 0, so missing searches have no hourly limit.';
         return `
 <div class="dash-card__budget dash-card__budget--unlimited" data-tip="${escapeHtml(tip)}">
   <dt class="dash-card__budget-label">Hourly budget</dt>
@@ -547,26 +552,23 @@ function initDashboardPage() {
   </div>
 </div>`;
       }
-      // ``missing_enabled !== false`` defaults to "on" when the field is
-      // absent (e.g. a stale cached response from a pre-v18 server) so
-      // the dashboard never under-reports the effective cap before the
-      // first post-upgrade poll lands.
-      const missingOn = inst.missing_enabled !== false;
+      // Mirrors _UPGRADE_HOURLY_CAP_HARD_CAP in engine/search_loop.py.
+      const upgradeCap = Math.min(5, toNumber(inst.upgrade_hourly_cap));
       const effectiveCap =
         (missingOn ? hourlyCap : 0)
         + (inst.cutoff_enabled ? toNumber(inst.cutoff_hourly_cap) : 0)
-        + (inst.upgrade_enabled ? toNumber(inst.upgrade_hourly_cap) : 0);
+        + (inst.upgrade_enabled ? upgradeCap : 0);
       const used = Math.max(0, toNumber(inst.searches_last_hour));
       const pct = effectiveCap > 0 ? Math.min(100, (used / effectiveCap) * 100) : 0;
       const level = pct >= 80 ? 'danger' : pct >= 50 ? 'warning' : 'eligible';
       const atCap = effectiveCap > 0 && used >= effectiveCap;
       // Short sentence shown in the shared tooltip on hover; aria
       // label keeps the detailed breakdown for screen readers.
-      const tip = `Searches dispatched this hour against this instance's combined hourly cap.`;
-      const aria = `${used} of ${effectiveCap} searches used this hour. `
-        + `Missing cap ${missingOn ? hourlyCap : 'off'}, `
-        + `cutoff cap ${inst.cutoff_enabled ? toNumber(inst.cutoff_hourly_cap) : 'off'}, `
-        + `upgrade cap ${inst.upgrade_enabled ? toNumber(inst.upgrade_hourly_cap) : 'off'}.`;
+      const tip = 'First number: searches in the last hour. Second number: the hourly limits of all searches that are on, added together. A search with no limit adds nothing to it.';
+      const aria = `${used} of ${effectiveCap} searches in the last hour. `
+        + `Missing limit ${missingOn ? hourlyCap : 'off'}, `
+        + `cutoff limit ${inst.cutoff_enabled ? toNumber(inst.cutoff_hourly_cap) || 'none' : 'off'}, `
+        + `upgrade limit ${inst.upgrade_enabled ? upgradeCap || 'none' : 'off'}.`;
       return `
 <div class="dash-card__budget" data-level="${level}"${atCap ? ' data-at-cap="true"' : ''} data-tip="${escapeHtml(tip)}">
   <dt class="dash-card__budget-label">Hourly budget</dt>
@@ -582,7 +584,7 @@ function initDashboardPage() {
         return `
 <div class="dash-unlocks">
   <p class="dash-unlocks__head">Cooldown schedule</p>
-  <p class="dash-unlocks--empty">Instance disabled. No patrols running.</p>
+  <p class="dash-unlocks--empty">Instance disabled. No searches are running.</p>
 </div>`;
       }
       if (inst.active_error) {
@@ -590,7 +592,7 @@ function initDashboardPage() {
         return `
 <div class="dash-unlocks">
   <p class="dash-unlocks__head">Cooldown schedule</p>
-  <p class="dash-unlocks--empty">${state} Unable to compute unlocks.</p>
+  <p class="dash-unlocks--empty">${state} Cooldowns are hidden until it works again.</p>
 </div>`;
       }
       const items = Array.isArray(inst.unlocking_next) ? inst.unlocking_next : [];
@@ -603,7 +605,7 @@ function initDashboardPage() {
         return `
 <div class="dash-unlocks">
   <p class="dash-unlocks__head">Cooldown schedule <span class="tally">${tally}</span></p>
-  <p class="dash-unlocks--empty">Nothing queued. All caught up.</p>
+  <p class="dash-unlocks--empty">No items are on cooldown right now.</p>
 </div>`;
       }
       const rows = items.slice(0, 3).map(function (row) {
@@ -635,33 +637,35 @@ function initDashboardPage() {
       chips.push({
         label: 'Every',
         value: `${sleep}m`,
-        tip:   `Cycle interval: runs every ${sleep} minute${sleep === 1 ? '' : 's'}`,
+        tip:   `Sleep: waits ${sleep} minute${sleep === 1 ? '' : 's'} between search cycles`,
       });
       chips.push({
         label: 'Batch',
         value: String(batch),
-        tip:   `Batch size: up to ${batch} item${batch === 1 ? '' : 's'} dispatched per cycle`,
+        tip:   `Batch size: at most ${batch} missing search${batch === 1 ? '' : 'es'} per cycle`,
       });
       chips.push({
         label: 'Cap/h',
         value: String(cap),
-        tip:   `Hourly cap: at most ${cap} search${cap === 1 ? '' : 'es'} per hour`,
+        tip:   cap > 0
+          ? `Hourly cap: at most ${cap} missing search${cap === 1 ? '' : 'es'} per hour`
+          : 'Hourly cap: 0, so missing searches have no hourly limit',
       });
       chips.push({
         label: 'CD',
         value: `${cd}d`,
-        tip:   `Missing cooldown: ${cd} day${cd === 1 ? '' : 's'} after a search before the same item can be re-searched`,
+        tip:   `Cooldown: usually waits ${cd} day${cd === 1 ? '' : 's'} before it searches for the same missing item again`,
       });
       chips.push({
         label: 'Grace',
         value: `${grace}h`,
-        tip:   `Post-release grace: wait ${grace} hour${grace === 1 ? '' : 's'} after release before the first search`,
+        tip:   `Post-release grace: waits ${grace} hour${grace === 1 ? '' : 's'} after release before the first search, except with Run Now`,
       });
       if (queue > 0) {
         chips.push({
           label: 'Queue',
-          value: `≤${queue}`,
-          tip:   `Queue backpressure: skip cycle when the arr download queue has ${queue}+ items`,
+          value: `<${queue}`,
+          tip:   `Queue limit: skips a cycle when the download queue has ${queue} or more items`,
         });
       }
       // ``missing_enabled !== false`` keeps the chip "on" when the field
@@ -674,7 +678,7 @@ function initDashboardPage() {
           label: 'Missing',
           value: 'off',
           state: 'off',
-          tip:   'Missing-search pass paused for this instance. Cutoff and upgrade passes are unaffected.',
+          tip:   'Missing searches are off for this instance. Cutoff and upgrade searches are not affected.',
         });
       }
       if (inst.upgrade_enabled) {
@@ -683,14 +687,14 @@ function initDashboardPage() {
           label: 'Upgrade',
           value: `${upgDays}d`,
           state: 'on',
-          tip:   `Upgrade pass enabled: ${upgDays}-day cooldown on upgrade searches`,
+          tip:   `Upgrade searches are on. Houndarr waits at least ${upgDays} days before it starts another one for the same item.`,
         });
       }
       chips.push({
         label: 'Cutoff',
         value: inst.cutoff_enabled ? 'on' : 'off',
         state: inst.cutoff_enabled ? 'on' : 'off',
-        tip:   inst.cutoff_enabled ? 'Cutoff-unmet pass enabled' : 'Cutoff-unmet pass disabled',
+        tip:   inst.cutoff_enabled ? 'Cutoff searches are on' : 'Cutoff searches are off',
       });
 
       return chips.map(function (chip) {
@@ -721,7 +725,7 @@ function initDashboardPage() {
         // right after setup).  Reuses the stale-pill markup so the card only
         // ever grows one pill shape.
         return `
-  <span class="dash-card__stale" title="No snapshot has completed for this instance yet. Counts appear after the first refresh (usually within seconds of adding an instance; retried every 10 minutes). If this persists, check that the *arr is reachable.">
+  <span class="dash-card__stale" title="Houndarr has not counted this instance's wanted items yet. That usually takes a few seconds, and Houndarr tries again every 10 minutes. If this message stays, check that Houndarr can reach the app.">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>
       <path d="M12 9v4"/>
@@ -734,9 +738,9 @@ function initDashboardPage() {
       if (Number.isNaN(refreshed)) return '';
       const age = Date.now() - refreshed;
       if (age <= SNAPSHOT_STALE_THRESHOLD_MS) return '';
-      const label = `counts ${formatTimeAgo(ts)} old`;
+      const label = `counts from ${formatTimeAgo(ts)}`;
       return `
-  <span class="dash-card__stale" title="Wanted / Eligible counts last refreshed ${escapeHtml(formatTimeAgo(ts))}. Normal refresh cadence is 10 minutes; longer gaps usually mean the *arr is unreachable.">
+  <span class="dash-card__stale" title="Houndarr last counted the wanted items ${escapeHtml(formatTimeAgo(ts))}. It tries every 10 minutes; a longer gap usually means it can't reach the app.">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>
       <path d="M12 9v4"/>
@@ -753,7 +757,7 @@ function initDashboardPage() {
       const lastDispatch = inst.last_dispatch_at ? formatTimeAgo(inst.last_dispatch_at) : '';
       let footText;
       if (disabled) {
-        footText = `last dispatch ${escapeHtml(lastDispatch || 'never')} <span class="sep">·</span> paused`;
+        footText = `last search ${escapeHtml(lastDispatch || 'never')} <span class="sep">·</span> paused`;
       } else if (failing) {
         const err = inst.active_error;
         const offline = isUnreachable(inst);
@@ -782,8 +786,8 @@ function initDashboardPage() {
           || inst.last_activity_at
           || inst.last_dispatch_at
           || '';
-        footText = `last dispatch ${escapeHtml(lastDispatch || 'never')} <span class="sep">·</span>`
-          + ` next patrol <span data-next-patrol`
+        footText = `last search ${escapeHtml(lastDispatch || 'never')} <span class="sep">·</span>`
+          + ` next cycle <span data-next-patrol`
           + ` data-anchor="${escapeHtml(anchor)}"`
           + ` data-sleep-min="${sleep}">${sleep}m</span>`;
       }
@@ -796,7 +800,7 @@ function initDashboardPage() {
           hx-swap="none"
           data-run-now-btn="true"
           data-instance-id="${inst.id}"
-          title="Trigger search now"${runNowDisabled}>
+          title="Start a search cycle now"${runNowDisabled}>
     <span data-run-now-icon aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg></span>
     <span data-run-now-label>Run now</span>
   </button>
@@ -829,7 +833,7 @@ function initDashboardPage() {
       const searched24hVal = toNumber(inst.searched_24h);
       const lifetimeVal = toNumber(inst.lifetime_searched);
       const lifetimeTip = lifetimeVal > 0 && lifetimeVal !== searched24hVal
-        ? ` data-tip="Lifetime: ${lifetimeVal} search${lifetimeVal === 1 ? '' : 'es'}"`
+        ? ` data-tip="Searches in the last 24 hours. The Logs page holds ${lifetimeVal} search${lifetimeVal === 1 ? '' : 'es'} for this instance."`
         : '';
 
       // Never-synced instances render muted dashes instead of numbers: the
@@ -862,7 +866,7 @@ function initDashboardPage() {
       <dt class="dash-card__stat-label">Wanted</dt>
       ${wantedText}
     </div>
-    <div data-tip="Items Houndarr can search now: Wanted minus items on cooldown or not yet released.">
+    <div data-tip="Wanted items, minus those on cooldown or with a future release date. Tag filters, limits, Post-Release Grace or a search that is off can still hold them back.">
       <dt class="dash-card__stat-label">Eligible</dt>
       ${eligibleText}
     </div>
@@ -912,8 +916,8 @@ function initDashboardPage() {
   <span class="dash-empty-state__icon" aria-hidden="true"></span>
   <p class="dash-empty-state__title">No instances configured</p>
   <p class="dash-empty-state__body">
-    Add a Sonarr, Radarr, Lidarr, Readarr, or Whisparr instance to start patrolling
-    your library for missing and cutoff-unmet media.
+    Add Sonarr, Radarr, Lidarr, Readarr or Whisparr. Houndarr then searches for
+    missing items, and for better releases if you turn that on.
   </p>
   <a class="dash-empty-state__cta" href="${BASE_PATH}/settings"
      hx-get="${BASE_PATH}/settings" hx-target="#app-content" hx-swap="innerHTML" hx-push-url="true">
@@ -1018,7 +1022,7 @@ function initDashboardPage() {
       { signal },
     );
 
-    // Live "next patrol" countdown.  Renders on every [data-next-patrol]
+    // Live "next cycle" countdown.  Renders on every [data-next-patrol]
     // element once per second, computing `next_patrol_at = anchor +
     // sleep_interval_mins * 60s` from data attributes written server-
     // side via the envelope.  The anchor is `last_activity_at` (newest

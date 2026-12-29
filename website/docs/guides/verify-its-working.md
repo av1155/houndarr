@@ -103,10 +103,11 @@ for common fixes.
 
 ## Why so few searches?
 
-When everything looks correct and you still see only a handful of
-searches per day, the defaults (batch 2, hourly cap 4, cooldown 14
-days) are pacing Houndarr at roughly 4 to 8 searches per day per
-instance. That pace is by design.
+The defaults (batch 2, sleep 30 minutes, hourly cap 4) allow at most
+4 missing searches per hour per instance. When everything looks
+correct and you still see only a handful of searches per day, most
+of your wanted items are on their 14-day cooldown or skipped for
+another reason. The `skipped` rows name it.
 
 See [Increase Throughput](/docs/guides/increase-throughput) for
 the order of adjustments that raise the pace without earning an

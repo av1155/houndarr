@@ -60,7 +60,7 @@ function initSettingsPage() {
       const host = copyBtn.closest('dialog[open]') || document.body;
       writeClipboard(text, host)
         .then(() => showToast('Houndarr API key copied'))
-        .catch(() => showToast('Copy failed'));
+        .catch(() => showToast('Copy failed. Select the key and copy it by hand.'));
     }, { signal });
   })();
 
@@ -150,7 +150,7 @@ function initSettingsPage() {
       }
 
       addInstanceModalTitle.textContent = 'Add Instance';
-      addInstanceModalSubtitle.textContent = 'Configure an *arr instance.';
+      addInstanceModalSubtitle.textContent = 'Connect Sonarr, Radarr or another supported app.';
     }
 
     function getModalForm() {
@@ -837,9 +837,9 @@ function initSettingsPage() {
     const COPY = {
       instances: {
         tone: 'neutral',
-        title: 'Reset policy settings?',
-        body: 'Reverts policy settings (missing search, batch, cadence, cooldowns, search window and order, cutoff, upgrade) to defaults.',
-        keep: "Connections, API keys, tag filters, and each instance's enabled toggle are kept.",
+        title: 'Reset all instance settings?',
+        body: 'Sets the limits, cooldowns, Allowed Search Window and other search settings of every instance back to their defaults. Missing search turns on; cutoff and upgrade search turn off.',
+        keep: 'Names, URLs, API keys and tag filters stay, and disabled instances stay disabled.',
         cta: 'Reset settings',
         endpoint: `${BASE_PATH}/settings/admin/reset-instances`,
         requiresTyped: false,
@@ -847,8 +847,8 @@ function initSettingsPage() {
       logs: {
         tone: 'neutral',
         title: 'Clear all logs?',
-        body: 'Empties the Activity log on disk.  A single breadcrumb entry survives so you can see when the wipe happened.',
-        keep: 'Instances, settings, and credentials are not affected.',
+        body: 'Deletes every row on the Logs page. The search counts on the dashboard and for the hourly limits start again at zero.',
+        keep: 'Instances, settings and API keys stay.',
         cta: 'Clear logs',
         endpoint: `${BASE_PATH}/settings/admin/clear-logs`,
         requiresTyped: false,
@@ -856,10 +856,10 @@ function initSettingsPage() {
       factory: {
         tone: 'danger',
         title: 'Factory reset Houndarr?',
-        body: 'This deletes the database and master-key file, then returns you to first-run state.',
+        body: 'This deletes everything Houndarr has saved. You then start again with an empty Houndarr.',
         bullets: [
-          'All instances, preferences, logs, and sessions are dropped.',
-          'The master key is regenerated; existing backups of encrypted API keys become unreadable.',
+          'All instances, settings, logs and saved sign-in details are deleted.',
+          'The file houndarr.masterkey is deleted too. Without a copy of it, the API keys in your backups cannot be read.',
         ],
         cta: 'Factory reset',
         endpoint: `${BASE_PATH}/settings/admin/factory-reset`,

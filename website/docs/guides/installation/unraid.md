@@ -148,8 +148,8 @@ Apply the template. The container pulls and starts. Then:
 ## Defaults are conservative on purpose
 
 Houndarr ships with batch size 2, hourly cap 4, and a 14-day cooldown
-per item. That clears roughly 4 to 8 searches per day per instance:
-slow on purpose.
+per item. That allows at most 4 missing searches per hour per
+instance: slow on purpose.
 
 Unraid users run many media apps on one server. If you crank batch
 size, hourly cap, or cooldown aggressively to chew through a large

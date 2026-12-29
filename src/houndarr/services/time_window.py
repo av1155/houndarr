@@ -60,7 +60,7 @@ def validate_allowed_time_window(spec: str) -> str | None:
 
     for piece in pieces:
         if not piece:
-            return "Empty time range in allowed-window spec."
+            return "Empty time range. Remove the extra comma."
 
         match = _RANGE_RE.fullmatch(piece)
         if match is None:
@@ -101,7 +101,7 @@ def parse_time_window(spec: str) -> list[tuple[time, time]]:
     ranges: list[tuple[time, time]] = []
     for piece in pieces:
         if not piece:
-            raise ValueError("Empty time range in allowed-window spec.")
+            raise ValueError("Empty time range. Remove the extra comma.")
 
         match = _RANGE_RE.fullmatch(piece)
         if match is None:

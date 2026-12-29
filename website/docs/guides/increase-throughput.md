@@ -6,9 +6,10 @@ description: How to clear a large backlog faster without overwhelming your index
 
 # Increase Throughput
 
-The default profile (batch size 2, hourly cap 4, cooldown 14 days)
-clears roughly 4 to 8 searches per day per instance. A backlog of
-several hundred items takes weeks at those defaults.
+The default profile (batch size 2, sleep 30 minutes, hourly cap 4)
+allows at most 4 missing searches per hour per instance, so up to 96
+per day. A backlog of several hundred items takes several days at
+those defaults, and one of several thousand takes weeks.
 
 Raising throughput is safe when you do it one knob at a time and
 watch the Logs page. Indexers hand out rate limits and bans fast
@@ -19,12 +20,13 @@ when hit with bursts; the defaults exist so you do not earn one.
 Tune in this order. After each change, watch the Logs page for a
 full day before moving to the next step.
 
-1. **Raise Batch Size** from 2 to 3 or 4. More items per cycle
-   clears the backlog faster without any change to frequency.
+1. **Raise Batch Size** from 2 to 3 or 4. Each cycle can start more
+   searches, without any change to frequency.
 2. **Lower Sleep (minutes)** from 30 to 20 or 15. Cycles run more
    often. Watch for indexer errors.
-3. **Raise Hourly Cap** from 4 to 6 or 8. Only move this if
-   indexers remain healthy after the first two changes.
+3. **Raise Hourly Cap** from 4 to 6 or 8. The defaults already reach
+   the cap of 4, so the first two changes add no searches until you
+   raise it. Only do so while your indexers remain healthy.
 4. **Enable Hot Retry Window** only if just-released items often appear
    hours after post-release grace. Keep the interval at 2 hours until
    the logs show your indexers can handle the extra retries.

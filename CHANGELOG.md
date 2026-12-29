@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Action needed for some reverse proxies:** list your proxy's IP address in `HOUNDARR_TRUSTED_PROXIES`, or signing in can fail. You're affected if it connects from `127.0.0.1`, if you set `FORWARDED_ALLOW_IPS` (now ignored), or if you use several proxies (list all) with Houndarr's own sign-in. Everyone else can skip this, and the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#trusted-proxies) shows how to fill in the list. (#1056)
 - The container log now sums up each type of search, and the total at the end counts all of them. If you use a tool that reads this log, check that it still works. (#992, #993)
+- The help texts in the app are now written in plain words. (#1083)
 
 ### Fixed
 

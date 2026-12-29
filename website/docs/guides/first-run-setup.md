@@ -61,9 +61,9 @@ to stay well under typical indexer limits:
 
 | Setting                  | Default      | Purpose                                                    |
 | ------------------------ | ------------ | ---------------------------------------------------------- |
-| Batch Size               | 2            | Items per search cycle                                     |
+| Batch Size               | 2            | Max missing searches per cycle                             |
 | Sleep (minutes)          | 30           | Wait between cycles                                        |
-| Hourly Cap               | 4            | Max searches per hour                                      |
+| Hourly Cap               | 4            | Max missing searches per hour                              |
 | Cooldown (days)          | 14           | Min days before re-searching an item                       |
 | Post-Release Grace (hrs) | 6            | Hours to wait after release date before searching          |
 | Hot Retry Window (hrs)   | 0 (disabled) | Optional short retry window after post-release grace       |
@@ -119,8 +119,9 @@ alt="The Houndarr Dashboard library-health section with the adaptive subheader, 
 The lower section lays out one **card per instance** with:
 
 - A type eyebrow, instance name, and a 3-stat row (`WANTED`
-  monitored total, `ELIGIBLE` ready-to-search count, and `SEARCHED`
-  lifetime dispatches)
+  monitored total, `ELIGIBLE` the wanted items that are not on
+  cooldown and have no future release date, and `SEARCHED` searches
+  in the last 24 hours)
 - A **Cooldown schedule** inset panel showing the soonest, median,
   and latest items to unlock, each with title and time-until-unlock
 - A policy chip row with tooltips, and a type-colored **Run Now**

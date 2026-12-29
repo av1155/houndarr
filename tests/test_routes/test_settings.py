@@ -1644,6 +1644,21 @@ def test_add_form_every_tip_ref_has_a_template(app: TestClient) -> None:
     assert refs <= templates, refs - templates
 
 
+@pytest.mark.parametrize("path", ["/settings/instances/add-form", "/settings/help"])
+def test_help_texts_use_no_terms_from_the_code(app: TestClient, path: str) -> None:
+    """The reader of a tooltip or the help page has never seen the source."""
+    _login(app)
+    html = app.get(path, headers={"HX-Request": "true"}).text
+    text = re.sub(r"<[^>]+>", " ", re.sub(r"<(svg|script|style)\b.*?</\1>", "", html, flags=re.S))
+    assert "Batch Size" in text
+
+    terms = (
+        r"pass(?:es)?|dispatch\w*|commands?|endpoints?|budgets?|backlogs?|offsets?|clamp\w*"
+        r"|snapshots?|cadence|\w+Search"
+    )
+    assert re.findall(rf"[^.]*\b(?:{terms})\b[^.]*", text, flags=re.I) == []
+
+
 _PER_PASS_TAG_FIELDS = {
     "missing": ("tag_filter_missing_exclude", "e.g. no-backfill"),
     "cutoff": ("tag_filter_cutoff_exclude", "e.g. no-upgrade"),
@@ -1684,13 +1699,13 @@ def test_add_form_renders_per_pass_tag_exclude_field(app: TestClient, kind: str)
     assert f'<template id="tip-{name}">' in html
     assert f'<p class="tip__eyebrow">{title} tag exclude</p>' in html
     assert (
-        f"Skip items carrying any of these tags on the {kind} pass only, in addition to "
-        "Tag Filter · Exclude. Comma-separated, case-insensitive labels." in html
+        f"<p>{title} searches also skip items that have any of these tags, on top of "
+        "Tag Filter · Exclude. Separate tags with commas." in html
     )
     assert (
-        '<p class="mt-1.5 text-xs text-slate-600">Comma-separated tag labels. Also skip '
-        f"these on the {kind} pass, on top of Tag Filter · Exclude. Blank = no extra "
-        "exclusions.</p>" in html
+        f'<p class="mt-1.5 text-xs text-slate-600">{title} searches also skip items that have '
+        "any of these tags. Separate tags with commas. Blank = nothing extra is skipped.</p>"
+        in html
     )
 
 

@@ -54,7 +54,9 @@ to pause missing searches without changing the settings below.
 
 ### Batch Size
 
-Maximum number of missing items considered per cycle.
+Maximum number of missing searches Houndarr starts per cycle. Skipped
+items don't count, and a search for a whole season, artist, or author
+counts once.
 
 - Default: `2`
 - Range: `1` to `250`
@@ -89,7 +91,8 @@ Minimum days before retrying the same missing item.
 
 ### Post-Release Grace (hours)
 
-Hours to wait after an item's release date before searching.
+Hours to wait after an item's release date before a missing or cutoff
+search. Upgrade searches don't wait, and Run Now skips the wait.
 
 - Default: `6`
 - Range: `0` to `8760` (one year)
@@ -107,7 +110,8 @@ on a short interval before the normal missing cooldown takes over.
 
 - Default: `0` (disabled)
 - Range: `0` to `8760`
-- The latest `post-release grace (Nh)` skip opens the window.
+- The latest `post-release grace (Nh)` skip opens the window, so the
+  setting has no effect while Post-Release Grace is `0`.
 - Hot retries still count against Batch Size and Hourly Cap.
 
 ### Hot Retry Interval (hours)
@@ -275,7 +279,7 @@ Enable searching for items that do not meet your quality cutoff.
 
 ### Cutoff Batch
 
-Maximum cutoff items considered per cutoff cycle.
+Maximum number of cutoff searches Houndarr starts per cycle.
 
 - Default: `1`
 - Range: `1` to `250`
@@ -351,6 +355,8 @@ quality profiles and custom format scoring.
 
 ### Upgrade Batch
 
+Maximum number of upgrade searches Houndarr starts per cycle.
+
 - Default: `1`
 - Range: `1` to `250`
 - Hard cap: `5`. Engine-enforced; configured values above 5 are
@@ -360,8 +366,11 @@ quality profiles and custom format scoring.
 
 Minimum days between an item's last search and its next upgrade
 search. A missing or cutoff search counts too, so an item is not
-searched again right after it imports. A season, artist, or author
-search counts only when the upgrade pass searches that way too.
+searched again right after it imports. This works only when both
+searches use the same mode: a season, artist, or author search counts
+only for an upgrade pass that searches that way too, and a search for
+a single item counts only for an upgrade pass that searches single
+items.
 
 Only the upgrade pass waits for this. A new episode of a finished
 season is searched as usual, unless the upgrade pass itself searched

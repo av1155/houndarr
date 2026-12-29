@@ -10,7 +10,8 @@
     <div>
       <h1 class="text-xl font-bold text-white tracking-tight">Instance Settings Help</h1>
       <p class="mt-2 text-sm text-slate-400 max-w-2xl leading-relaxed">
-        Quick reference for each Add/Edit Instance control, with defaults and safe-operating guidance.
+        A quick guide to the main instance settings and their defaults. One round of searches for an
+        instance is called a cycle.
       </p>
     </div>
     <a
@@ -30,17 +31,17 @@
   <section
     class="help-reveal rounded-container border border-brand-800/30 bg-surface-base/60 p-4 sm:p-5 border-l-brand-rule"
   >
-    <p class="text-xs font-medium tracking-wide uppercase text-brand-300">Recommended mindset</p>
+    <p class="text-xs font-medium tracking-wide uppercase text-brand-300">How to start</p>
     <p class="mt-2 text-sm text-slate-300 leading-relaxed">
-      Start conservative first. Increase one control at a time and watch logs for a full day before
-      increasing again.
+      Start with the defaults. Change one setting at a time, then watch the Logs page for a full day.
     </p>
   </section>
 
   <section class="help-reveal rounded-container border border-border-subtle bg-surface-1 p-5">
-    <h2 class="text-lg font-semibold text-slate-100 mb-1">Missing Search Controls</h2>
+    <h2 class="text-lg font-semibold text-slate-100 mb-1">Missing Searches</h2>
     <p class="text-xs text-slate-400 mb-4">
-      Primary workload. Increase slowly only if indexers remain healthy.
+      Missing searches look for items you monitor but don't have yet. Raise Batch Size and Hourly Cap
+      slowly, while your indexers keep up.
     </p>
     <div class="space-y-3">
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -51,7 +52,7 @@
             >Default: 2</span
           >
         </div>
-        <p class="mt-1 text-sm text-slate-300">Maximum missing items considered per cycle.</p>
+        <p class="mt-1 text-sm text-slate-300">How many missing searches Houndarr may start in one cycle.</p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
         <div class="flex items-center justify-between gap-3">
@@ -61,7 +62,7 @@
             >Default: 30</span
           >
         </div>
-        <p class="mt-1 text-sm text-slate-300">Wait time between cycles for each instance.</p>
+        <p class="mt-1 text-sm text-slate-300">How many minutes Houndarr waits between two cycles of an instance.</p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
         <div class="flex items-center justify-between gap-3">
@@ -72,7 +73,7 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Maximum successful missing searches per hour (<code>0</code> = unlimited).
+          How many missing searches Houndarr may start per hour. 0 = no limit.
         </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -83,7 +84,10 @@
             >Default: 14</span
           >
         </div>
-        <p class="mt-1 text-sm text-slate-300">Minimum delay before retrying the same missing item.</p>
+        <p class="mt-1 text-sm text-slate-300">
+          How many days Houndarr waits before it searches for the same missing item again. Newly
+          released items can be searched again sooner.
+        </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
         <div class="flex items-center justify-between gap-3">
@@ -94,9 +98,9 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Hours to wait after an item's release date before searching. Items still within this
-          window are skipped. Items with a release date in the future are always skipped
-          regardless of this setting.
+          How many hours Houndarr waits after an item's release date before a missing or cutoff
+          search. Run Now doesn't wait, but both searches always skip items with a future release
+          date.
         </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -104,13 +108,13 @@
           <h3 class="text-sm font-semibold text-slate-200">Hot Retry Window (hrs)</h3>
           <span
             class="text-[0.6875rem] px-2 py-0.5 rounded-full bg-brand-900/40 text-brand-200 border border-brand-800/40"
-            >Default: 0 (disabled)</span
+            >Default: 0 (off)</span
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Optional hours after post-release grace when a missing item can retry on a short interval
-          before the normal cooldown takes over. Hot retries still count against batch size and the
-          hourly cap.
+          For this many hours after Post-Release Grace, Houndarr can search for a newly released
+          missing item again without waiting for the cooldown. These searches count toward Batch
+          Size and Hourly Cap. Has no effect if Post-Release Grace is 0.
         </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -122,8 +126,8 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Minimum delay between hot retries while the window is active. Manual Run Now bypasses the
-          interval but does not reopen an expired window.
+          How many hours Houndarr waits between searches for the same item during the Hot Retry
+          Window. Run Now doesn't wait, but it can't reopen a window that has ended.
         </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -134,23 +138,23 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Sonarr, Lidarr, Readarr, and Whisparr v2 each offer an advanced search mode alongside
-          their default item-level search. The advanced mode groups items by a parent context
-          (season, artist, author) to issue fewer, broader commands.
-          Radarr and Whisparr v3 always search at the movie level.
+          The default searches for one item at a time, and it is the only mode for Radarr and
+          Whisparr v3. Season-context (Sonarr, Whisparr v2) searches once for all monitored episodes
+          in a season. Artist-context (Lidarr) and Author-context (Readarr) search once for all
+          monitored albums or books by an artist or author.
         </p>
         <p class="mt-2 text-xs text-amber-300">
-          Advanced warning: broader searches may produce noisier results. Sonarr/Whisparr v2 season
-          search is not pack-only and may still pull singles.
+          These broader searches can find less exact results, and can replace files you have with
+          better ones. A season search can also find single episodes, not only season packs.
         </p>
       </div>
     </div>
   </section>
 
   <section class="help-reveal rounded-container border border-border-subtle bg-surface-1 p-5">
-    <h2 class="text-lg font-semibold text-slate-100 mb-1">Queue Backpressure</h2>
+    <h2 class="text-lg font-semibold text-slate-100 mb-1">Download Queue</h2>
     <p class="text-xs text-slate-400 mb-4">
-      Prevents Houndarr from adding work when the download client is already busy.
+      Keeps Houndarr from starting new searches while your download queue is long.
     </p>
     <div class="space-y-3">
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -158,22 +162,21 @@
           <h3 class="text-sm font-semibold text-slate-200">Queue Limit</h3>
           <span
             class="text-[0.6875rem] px-2 py-0.5 rounded-full bg-brand-900/40 text-brand-200 border border-brand-800/40"
-            >Default: 0 (disabled)</span
+            >Default: 0 (off)</span
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          When set above zero, Houndarr checks the instance's download queue before each cycle.
-          If the total queue count meets or exceeds this limit, the entire cycle is skipped.
-          If the queue endpoint is unreachable, the search proceeds normally.
+          Houndarr skips a cycle when the app's download queue has this many items or more. If it
+          can't read the queue, the cycle runs anyway.
         </p>
       </div>
     </div>
   </section>
 
   <section class="help-reveal rounded-container border border-border-subtle bg-surface-1 p-5">
-    <h2 class="text-lg font-semibold text-slate-100 mb-1">Cutoff Upgrade Controls</h2>
+    <h2 class="text-lg font-semibold text-slate-100 mb-1">Cutoff Searches</h2>
     <p class="text-xs text-slate-400 mb-4">
-      Lower priority than missing. Keep conservative unless backlog is stable.
+      Less urgent than missing searches. Keep the defaults until most of your missing items are found.
     </p>
     <div class="space-y-3">
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -184,7 +187,7 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Enables cutoff-upgrade pass for items below quality cutoff.
+          Turns on searches for better releases of items below your quality cutoff.
         </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -195,7 +198,7 @@
             >Default: 1</span
           >
         </div>
-        <p class="mt-1 text-sm text-slate-300">Maximum cutoff items considered per cycle.</p>
+        <p class="mt-1 text-sm text-slate-300">How many cutoff searches Houndarr may start in one cycle.</p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
         <div class="flex items-center justify-between gap-3">
@@ -205,7 +208,9 @@
             >Default: 21</span
           >
         </div>
-        <p class="mt-1 text-sm text-slate-300">Minimum delay before retrying the same cutoff item.</p>
+        <p class="mt-1 text-sm text-slate-300">
+          How many days Houndarr waits before it starts another cutoff search for the same item.
+        </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
         <div class="flex items-center justify-between gap-3">
@@ -216,7 +221,7 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Maximum successful cutoff searches per hour (<code>0</code> = unlimited).
+          How many cutoff searches Houndarr may start per hour. 0 = no limit.
         </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -227,23 +232,24 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Sonarr, Lidarr, and Readarr each offer an advanced search mode for the cutoff pass,
-          independent of the missing search mode. It searches the whole season, artist, or author,
-          missing items included. When the missing pass searches this way too, the two share its
-          cooldown. Whisparr v2 always searches per episode here; Radarr and Whisparr v3 always use
-          movie-level search.
+          Works like Missing Search Mode, but is set separately and only for Sonarr, Lidarr, and
+          Readarr. In the other apps, cutoff searches always look for one item at a time.
+          Season-context, Artist-context and Author-context also search for missing items. If your
+          missing searches use the same mode, a search of either kind starts the cooldown for both.
         </p>
       </div>
     </div>
     <p class="mt-4 text-xs text-slate-400">
-      Cutoff has its own budget and cooldown length, separate from missing searches.
+      Cutoff searches have their own batch, cooldown length and hourly limit, so they don't use up the
+      limits for missing searches.
     </p>
   </section>
 
   <section class="help-reveal rounded-container border border-border-subtle bg-surface-1 p-5">
-    <h2 class="text-lg font-semibold text-slate-100 mb-1">Library Upgrade Controls</h2>
+    <h2 class="text-lg font-semibold text-slate-100 mb-1">Upgrade Searches</h2>
     <p class="text-xs text-slate-400 mb-4">
-      Lowest priority. Re-searches items that already meet cutoff for better releases. Keep off unless missing and cutoff backlogs are stable.
+      Least urgent of all. Keep these searches off until missing and cutoff searches have little left to
+      do.
     </p>
     <div class="space-y-3">
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -254,7 +260,7 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Enables upgrade pass for library items that already have files and meet your quality cutoff.
+          Turns on searches for better releases of items that already meet your quality cutoff.
         </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -265,7 +271,10 @@
             >Default: 1</span
           >
         </div>
-        <p class="mt-1 text-sm text-slate-300">Maximum upgrade items considered per cycle. Hard cap: 5.</p>
+        <p class="mt-1 text-sm text-slate-300">
+          How many upgrade searches Houndarr may start in one cycle. Maximum 5: a higher number counts
+          as 5.
+        </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
         <div class="flex items-center justify-between gap-3">
@@ -275,7 +284,10 @@
             >Default: 90</span
           >
         </div>
-        <p class="mt-1 text-sm text-slate-300">Minimum days between an item's last search, by any pass, and its next upgrade search. Minimum: 7 days.</p>
+        <p class="mt-1 text-sm text-slate-300">
+          How many days Houndarr waits before it starts another upgrade search for the same item. A
+          missing or cutoff search can start this wait too. Minimum: 7 days.
+        </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
         <div class="flex items-center justify-between gap-3">
@@ -286,7 +298,8 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Maximum successful upgrade searches per hour (<code>0</code> = unlimited). Hard cap: 5.
+          How many upgrade searches Houndarr may start per hour. 0 = no limit. Maximum 5: a higher
+          number counts as 5.
         </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -297,8 +310,8 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          Sonarr, Lidarr, Readarr, and Whisparr v2 each offer an advanced search mode for the upgrade pass,
-          independent of the missing search mode. Radarr and Whisparr v3 always use movie-level search.
+          Works like Missing Search Mode, but is set separately for upgrade searches. Radarr and
+          Whisparr v3 always search for one item at a time.
         </p>
       </div>
       <div class="rounded-inset border border-border-subtle bg-surface-base/50 p-3">
@@ -310,17 +323,21 @@
           >
         </div>
         <p class="mt-1 text-sm text-slate-300">
-          <strong>Sonarr / Whisparr v2 only.</strong> How many monitored series the upgrade pass samples per cycle. The series offset rotates by this amount each cycle that has hourly cap left, so the whole library cycles through over time. Larger windows finish a full rotation faster but make every upgrade cycle hit more series at once. Range: 1 to 100. Has no effect on Radarr, Whisparr v3, Lidarr, or Readarr.
+          <strong>Sonarr and Whisparr v2 only.</strong> How many monitored series Houndarr checks for
+          upgrades in one cycle. Later cycles continue with the next series, until all have had a
+          turn. A higher number reaches all your series sooner, but means more work for Sonarr or
+          Whisparr in each cycle. From 1 to 100.
         </p>
       </div>
     </div>
     <p class="mt-4 text-xs text-slate-400">
-      Upgrade has its own budget, cooldown, and offset rotation so it does not compete with missing or cutoff searches. All three passes (missing, cutoff, upgrade) rotate through items across cycles.
+      Upgrade searches have their own batch, cooldown and hourly limit too, so they don't use up the
+      other limits. All three kinds of search work through your items over many cycles.
     </p>
   </section>
 
   <section class="help-reveal rounded-container border border-border-subtle bg-surface-1 p-5">
-    <h2 class="text-lg font-semibold text-slate-100 mb-3">Safe Starting Preset</h2>
+    <h2 class="text-lg font-semibold text-slate-100 mb-3">Safe Starting Values</h2>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
       <div class="rounded-chip border border-border-subtle bg-surface-base/50 px-3 py-2 text-slate-300 font-sans">
         Batch Size: <strong class="text-slate-100">2</strong>
@@ -338,13 +355,13 @@
         Post-Release Grace: <strong class="text-slate-100">6 hrs</strong>
       </div>
       <div class="rounded-chip border border-border-subtle bg-surface-base/50 px-3 py-2 text-slate-300 font-sans">
-        Hot Retry Window: <strong class="text-slate-100">0 (disabled)</strong>
+        Hot Retry Window: <strong class="text-slate-100">0 (off)</strong>
       </div>
       <div class="rounded-chip border border-border-subtle bg-surface-base/50 px-3 py-2 text-slate-300 font-sans">
         Hot Retry Interval: <strong class="text-slate-100">2 hrs</strong>
       </div>
       <div class="rounded-chip border border-border-subtle bg-surface-base/50 px-3 py-2 text-slate-300 font-sans">
-        Queue Limit: <strong class="text-slate-100">0 (disabled)</strong>
+        Queue Limit: <strong class="text-slate-100">0 (off)</strong>
       </div>
       <div class="rounded-chip border border-border-subtle bg-surface-base/50 px-3 py-2 text-slate-300 font-sans">
         Cutoff Search: <strong class="text-slate-100">Off</strong>
@@ -374,16 +391,19 @@
   </section>
 
   <section class="help-reveal rounded-container border border-border-subtle bg-surface-1 p-5">
-    <h2 class="text-lg font-semibold text-slate-100 mb-3">Need More Throughput?</h2>
+    <h2 class="text-lg font-semibold text-slate-100 mb-3">Want More Searches?</h2>
     <ol class="list-decimal list-inside space-y-1.5 text-sm text-slate-300">
-      <li>Increase Batch Size slightly.</li>
-      <li>Lower Sleep slightly.</li>
-      <li>Increase Hourly Cap only if indexers remain healthy.</li>
-      <li>Enable Cutoff search after missing backlog is under control.</li>
-      <li>Enable Upgrade search last, only after both missing and cutoff are stable.</li>
+      <li>Raise Batch Size a little.</li>
+      <li>Lower Sleep a little.</li>
+      <li>
+        Raise Hourly Cap, but only while your indexers keep up. With the default values, steps 1 and 2
+        add no searches until you raise it.
+      </li>
+      <li>Turn on Cutoff search once most of your missing items are found.</li>
+      <li>Turn on Upgrade search last, once missing and cutoff searches have little left to do.</li>
     </ol>
     <p class="mt-3 text-xs text-slate-400">
-      Change one control at a time and observe logs for at least 24 hours.
+      Take one step at a time, then watch the Logs page for a full day.
     </p>
   </section>
 

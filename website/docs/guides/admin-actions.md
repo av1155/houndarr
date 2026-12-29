@@ -130,7 +130,7 @@ left alone so an accidental click does not flood your indexers on the
 next cycle.
 
 A single info row is written to the Logs page so you can tell when
-the reset happened.
+the reset happened; turn off **Hide system** there to see it.
 
 If the reset fails, no instance changes: the panel shows an error and
 the container logs have the cause. After a successful reset the

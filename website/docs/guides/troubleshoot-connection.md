@@ -162,6 +162,7 @@ Check the end of the container log:
 ## Dashboard shows "next cycle" but nothing happens
 
 The "next cycle" countdown on each card is an estimate based on the
-sleep interval. After a container restart, the first cycle runs after
-one full sleep interval. Check the Logs page to confirm whether a
-cycle actually completed.
+sleep interval. After a container restart, the first cycle starts
+after about 10 seconds, whatever the countdown shows, and each further
+instance follows 30 seconds later. Check the Logs page to confirm
+whether a cycle actually completed.

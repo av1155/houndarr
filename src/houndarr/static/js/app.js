@@ -33,12 +33,18 @@ window.__houndarrAppController = new AbortController();
   // browser-e2e suite.
   const { signal } = window.__houndarrAppController;
   let isUnloading = false;
+  let isRedirected = false;
+  document.body.addEventListener('htmx:beforeOnLoad', function (evt) {
+    if (evt.detail.xhr.getResponseHeader('HX-Redirect')) isRedirected = true;
+  }, { signal });
   window.addEventListener('pagehide', function () {
     isUnloading = true;
   }, { signal });
   // The back button can bring this page back as it was left.
   window.addEventListener('pageshow', function () {
     isUnloading = false;
+    // htmx never finishes the request that led away: the page is still dimmed, its button off.
+    if (isRedirected) window.location.reload();
   }, { signal });
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
     if (isUnloading) {

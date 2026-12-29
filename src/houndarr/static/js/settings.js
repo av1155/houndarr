@@ -819,6 +819,7 @@ function initSettingsPage() {
     // would then submit the form natively.
     dialog.close();
 
+    const panel = dialog.querySelector('.confirm-dialog__panel');
     const titleEl = document.getElementById('confirm-title');
     const bodyEl = document.getElementById('confirm-body');
     const bulletsEl = document.getElementById('confirm-bullets');
@@ -892,10 +893,20 @@ function initSettingsPage() {
       return li;
     }
 
+    // An iPhone's keyboard lowers the prompt after the field got the focus,
+    // and its new bottom edge can cut the field off.
+    const FOCUS_RING = 8;
+    new ResizeObserver(() => {
+      const field = document.activeElement;
+      if (!panel.contains(field)) return;
+      const cut = field.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom;
+      if (cut > 0) panel.scrollTop += cut + FOCUS_RING;
+    }).observe(panel);
+
     function show() {
       dialog.showModal();
       // Browsers bring a closed dialog back at its old scroll position.
-      dialog.querySelector('.confirm-dialog__panel').scrollTop = 0;
+      panel.scrollTop = 0;
     }
 
     function openFor(kind) {

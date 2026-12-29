@@ -3442,14 +3442,17 @@ def _active_error(message: str, unreachable: bool | None) -> dict[str, Any]:
 
 
 def _render_dashboard_from_stub(
-    page: Page, houndarr_url: str, instances: list[dict[str, Any]]
+    page: Page,
+    houndarr_url: str,
+    instances: list[dict[str, Any]],
+    recent_searches: list[dict[str, Any]] | None = None,
 ) -> None:
     """Load the dashboard, then refresh the grid from a stubbed ``/api/status``.
 
     ``htmx.ajax`` on ``#instance-grid`` goes through the same beforeSwap path
     as the 30-second poll.  The caller unroutes ``_STATUS_PATTERN``.
     """
-    envelope = json.dumps({"instances": instances, "recent_searches": []})
+    envelope = json.dumps({"instances": instances, "recent_searches": recent_searches or []})
     page.route(
         _STATUS_PATTERN,
         lambda route: route.fulfill(status=200, content_type="application/json", body=envelope),
@@ -4755,6 +4758,37 @@ def test_run_now_signed_out_elsewhere_leads_to_the_sign_in_page(
     _expect_only_the_sign_in_page(page, houndarr_url)
 
 
+def _leave_and_come_back(page: Page) -> None:
+    """Tell the page it was left and brought back, as a browser's page cache would."""
+    page.evaluate(
+        """() => {
+          dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+          dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+        }"""
+    )
+
+
+@pytest.mark.integration
+def test_page_left_for_the_sign_in_page_is_loaded_again_on_return(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """Back brought it back as htmx had left it, dimmed (#1078)."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _wait_for_load_triggers(page)
+    page.context.clear_cookies()
+    # Playwright's browsers keep no page to come back to: a 204 leaves this one in place.
+    page.route("**/login", lambda route: route.fulfill(status=204))
+    with page.expect_request("**/login"):
+        page.locator('.pill-nav a[data-shell-route="/logs"]').click()
+    expect(page.locator("#app-content")).to_have_class(re.compile("is-shell-loading"))
+    page.unroute("**/login")
+
+    _leave_and_come_back(page)
+
+    _expect_only_the_sign_in_page(page, houndarr_url)
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("key", ["Tab", "Shift+Tab"])
 def test_tab_stays_in_the_confirm_prompt(logged_in_page: Page, houndarr_url: str, key: str) -> None:
@@ -4891,12 +4925,7 @@ def test_page_brought_back_shows_no_message_from_before(
     toast = page.locator("#toast")
     expect(toast).to_contain_text("Could not reach Houndarr")
 
-    page.evaluate(
-        """() => {
-          dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
-          dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
-        }"""
-    )
+    _leave_and_come_back(page)
 
     expect(toast).to_be_hidden(timeout=500)
 
@@ -4943,7 +4972,55 @@ def test_admin_cards_hold_their_text_and_buttons(
 
 
 @pytest.mark.integration
-def test_long_instance_name_fits_a_phone(
+def test_confirm_prompt_holds_its_buttons_at_200_percent_zoom(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    page = logged_in_page
+    page.set_viewport_size({"width": 188, "height": 700})
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="factory"]').click()
+    expect(page.locator("#confirm-phrase-input")).to_be_focused()
+
+    assert page.evaluate(_PAST_THE_EDGE, "#confirm-form") == []
+
+
+@pytest.mark.integration
+def test_confirm_prompt_that_gets_lower_keeps_its_field_whole(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """The keyboard of a phone held sideways left the field cut off (#1078)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": 667, "height": 375})
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="factory"]').click()
+    expect(page.locator("#confirm-phrase-input")).to_be_focused()
+
+    page.set_viewport_size({"width": 667, "height": 235})
+
+    page.wait_for_function(
+        """() => {
+          const field = document.activeElement.getBoundingClientRect();
+          const panel = document.querySelector('.confirm-dialog__panel').getBoundingClientRect();
+          return panel.height < 235 && field.top >= panel.top && field.bottom <= panel.bottom;
+        }""",
+        timeout=3000,
+    )
+
+
+def _expect_text_to_end_before(text: Locator, neighbour: Locator) -> None:
+    end = text.evaluate(
+        "e => { const r = document.createRange(); r.selectNodeContents(e);"
+        " return Math.max(...[...r.getClientRects()].map((c) => c.right)); }"
+    )
+    box = neighbour.bounding_box()
+    assert box
+    assert end <= box["x"]
+
+
+@pytest.mark.integration
+def test_long_instance_name_fits_settings_on_a_phone(
     logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str
 ) -> None:
     page = logged_in_page
@@ -4954,17 +5031,43 @@ def test_long_instance_name_fits_a_phone(
     row = page.locator("#instance-tbody tr", has_text=name)
     expect(row).to_have_count(1)
 
-    name_end = row.locator('[data-col="name"]').evaluate(
-        "e => { const r = document.createRange(); r.selectNodeContents(e);"
-        " return Math.max(...[...r.getClientRects()].map((c) => c.right)); }"
+    _expect_text_to_end_before(
+        row.locator('[data-col="name"]'), row.locator('[data-col="type"] > *')
     )
-    badge = row.locator('[data-col="type"] > *').bounding_box()
+    _open_edit(page, row)
+    expect(page.locator("#add-instance-modal-subtitle")).to_contain_text(name)
+    assert page.locator("#add-instance-modal").evaluate("e => e.scrollWidth <= e.clientWidth")
 
-    assert badge
-    assert name_end <= badge["x"]
-    page.goto(f"{houndarr_url}/")
-    expect(page.locator(".dash-card__name", has_text=name)).to_be_visible()
-    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+
+@pytest.mark.integration
+@pytest.mark.parametrize("width", [375, 320])
+def test_long_instance_name_fits_the_dashboard_on_a_phone(
+    logged_in_page: Page, houndarr_url: str, width: int
+) -> None:
+    """The card, the headline and the recent hunts each made the page wider (#1078)."""
+    page = logged_in_page
+    page.set_viewport_size({"width": width, "height": 700})
+    name = "Sonarr" + "x" * 50
+    error = _active_error(_UNAUTHORIZED, False)
+    hunt = {
+        "instance_name": name,
+        "instance_type": "sonarr",
+        "item_label": "A Show - S01E01",
+        "search_kind": "missing",
+        "timestamp": error["timestamp"],
+    }
+    try:
+        _render_dashboard_from_stub(
+            page, houndarr_url, [_status_instance(9001, name, error=error)], [hunt]
+        )
+        expect(page.locator(".dash-sub__sentence")).to_contain_text(f"{name} needs attention.")
+
+        assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+        _expect_text_to_end_before(
+            page.locator(".dash-trail__inst"), page.locator(".dash-trail__when")
+        )
+    finally:
+        page.unroute(_STATUS_PATTERN)
 
 
 @pytest.mark.integration

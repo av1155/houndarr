@@ -11,14 +11,14 @@ Both tiers start here. Steps 1 to 5 take about 2 minutes plus the image build; t
 | Range (`RV_RANGE`) | `origin/main...<sha>` for a PR (three dots: from the merge base); `<previous tag>..<sha>` for a release. Write the commit, never `HEAD`: a script may read the range outside the worktree |
 | Worktree (`RV_WT`) | a new path under `<repo>/.claude/worktrees/` |
 | Docker prefix (`RV_PREFIX`) | the session's own prefix, ending in a dash; no other session may use it |
-| Port base (`RV_PORT_BASE`) | the first of 20 free ports given to the session; the quick tier uses offsets 0 to 4 only |
+| Port base (`RV_PORT_BASE`) | the first of 22 free ports given to the session; the quick tier uses offsets 0 to 4 only, and 20 and 21 when it runs the phone scenario |
 | Browser host (`RV_HOST`) | the session's host label; servers open as `<label>.<RV_HOST>.localhost:<port>` |
 | LAN IP (`RV_LAN_IP`) | `ipconfig getifaddr en0` |
-| Password (`RV_PASS`) | a test value, the same in every run: a restored fixture keeps the admin password of the run that built it |
+| Password (`RV_PASS`) | a test value of letters, digits and `!`, since the phone scenario can't type every other sign, the same in every run: a restored fixture keeps the admin password of the run that built it |
 | Previous tag and image (`RV_PREV_TAG`, `RV_PREV_IMAGE`) | the newest `v*` tag below the release, `ghcr.io/av1155/houndarr:<tag>` |
 | Full tier only | `RV_OLDER_TAG` and `RV_OLDER_IMAGE`: an older stable tag when its schema or migration path differs from the previous tag's (blank otherwise). `RV_LONG_TAG` and `RV_LONG_IMAGE`: the oldest long-jump tag (v1.9.0 while it stays pullable). `RV_TARGET_VERSION`: the version the bump will set (blank for the quick tier). `RV_TRAEFIK_IMAGE`: the Traefik image proxy-helm runs |
 
-Check the ports are free: `for p in $(seq <base> <base+19>); do lsof -nP -iTCP:$p -sTCP:LISTEN; done` prints nothing.
+Check the ports are free: `for p in $(seq <base> <base+21>); do lsof -nP -iTCP:$p -sTCP:LISTEN; done` prints nothing.
 
 ## 2. Worktree and run folder
 
@@ -53,7 +53,7 @@ cp <RV_SKILL>/scripts/*.* ~/houndarr-verify/<run>/bin/
 bash ~/houndarr-verify/<run>/bin/selftest.sh
 ```
 
-It prints every parameter and checks the worktree's HEAD and clean status, `RV_SKILL`, Docker, the LAN IP, listeners on the 20 ports, the images and the tools. Fix every PROBLEM line before going on; `busy` ports must be someone else's or none. `missing image houndarr:rv-<run>` is expected here, since step 4 builds it.
+It prints every parameter and checks the worktree's HEAD and clean status, `RV_SKILL`, Docker, the LAN IP, listeners on the 22 ports, the images and the tools. Fix every PROBLEM line before going on; `busy` ports must be someone else's or none. `missing image houndarr:rv-<run>` is expected here, since step 4 builds it.
 
 `rv.sh` sets, per agent id: `RV_BODY` (response bodies), `rv_jar <label>` (cookie jars), `RV_PW` (a scratch folder to run playwright-cli from, which writes `.playwright-cli/` into the current folder) and `RV_SESSION` (prefix for playwright-cli session names). Agents running at the same time each use their own id.
 
@@ -106,7 +106,7 @@ Run every container or dry run on a restored fixture with `-e HOUNDARR_LOG_RETEN
 
 | Offset | Quick tier | Full tier |
 |---|---|---|
-| 0 | fresh boot | g0's fresh boot, then the kind port-forward (proxy-helm) |
+| 0 | fresh boot, then page-cache | g0's fresh boot and page-cache, then the kind port-forward (proxy-helm) |
 | 1 | masking | g0's masking, then W-verify repros |
 | 2 | debug-level values | g0's debug-level values, then W-verify repros |
 | 3 | fixture build | fixture builds in setup, then proxy-helm: pass-through container, direct port |
@@ -126,6 +126,8 @@ Run every container or dry run on a restored fixture with `-e HOUNDARR_LOG_RETEN
 | 17 | | real Sonarr (Houndarr) |
 | 18 | | Traefik pass-through entrypoint |
 | 19 | | Traefik strip entrypoint |
+| 20 | phone, when it runs (Houndarr) | phone (Houndarr) |
+| 21 | phone, when it runs (the proxy the phone opens) | phone (the proxy the phone opens) |
 
 A W-verify repro takes offset 4 in the quick tier. In the full tier it takes offset 1 or 2 once g0 has ended, or the own offset of a scenario that has ended, and never offset 4, which proxy-helm holds. `debug-values.sh` takes an optional offset argument (default 2). Each scenario file's header repeats its offsets.
 
@@ -139,15 +141,17 @@ All locks are directories in `~/.cache/houndarr-locks/` with an `owner` file (`<
 
 - `e2e-stack`: the browser suite's singleton stack (containers `houndarr-e2e`, `mock-sonarr`, `mock-radarr`, network `arr-net`, port 8877, image `houndarr:e2e`). `browser-suite.sh` takes it, checks no stack is up without it, runs `just e2e-up`, the suite and `just e2e-down`, and releases it; when it fails or is killed, an EXIT trap tears the stack down and releases the lock (after a SIGKILL, use `unlock.sh` under the id `browser` or the caller's). The main session broadcasts the take and the release when its session rules ask for that: while the suite runs in the background, the take time is in the lock's `owner` file (`~/.cache/houndarr-locks/e2e-stack/owner`), and the script prints the release when it ends.
 - `chrome`: one Claude in Chrome walk at a time. Take it right before a walk and release it right after, not for the whole scenario.
+- `safari`: this Mac's Safari takes one automation window at a time. `page-cache.sh` takes it for its Safari part, waiting up to 2 minutes, and releases it, also when it is stopped.
+- `simulator`: one simulated iPhone at a time. `phone.sh up` takes it and `phone.sh down` releases it, also when the phone is already gone, and `cleanup.sh --do` runs `down` for a phone left up. It covers this skill's runs only: a phone another project booted stays as it is.
 - `fixture-<tag>` (`fixture-v1-2-3`): held from `fixture-build.sh start` to `export`. A `start` that fails releases it and forgets the build, so `start` can run again; to give up a build after a later phase fails, release it with `unlock.sh` under the id the phases ran with (`fixture` by default).
 
 ## Cleanup
 
 At the end of every run, from the main session:
 
-1. Native processes and port-forwards the run started: `kill -INT <pid>` for each recorded PID, one at a time; then `lsof` on the 20 ports shows nothing of the run's.
+1. Native processes and port-forwards the run started: `kill -INT <pid>` for each recorded PID, one at a time; then `lsof` on the 22 ports shows nothing of the run's.
 2. Compose and kind, if the run used them, before step 6 deletes `tmp/`: `docker compose -p <project> down` with the project the scenario used (proxy-helm's is `$(rv_n px)`), and `kind delete cluster --name <cluster> --kubeconfig "$RV_TMP/kind-kubeconfig"`, with the `--kubeconfig` the scenario created the cluster with, so the user's `~/.kube/config` stays untouched.
-3. `bash ~/houndarr-verify/<run>/bin/cleanup.sh` lists what `created.txt` recorded and whether it still exists, the run's locks and listeners; read the list, then `bash ~/houndarr-verify/<run>/bin/cleanup.sh --do` removes containers (`docker rm -f -v`), then networks, volumes and images. Nothing else is removed. Any `RV_PREFIX` object missing from the list is someone's question, not a removal.
+3. `bash ~/houndarr-verify/<run>/bin/cleanup.sh` lists what `created.txt` recorded and whether it still exists, a simulated iPhone still up, the run's locks and listeners; read the list, then `bash ~/houndarr-verify/<run>/bin/cleanup.sh --do` removes containers (`docker rm -f -v`), then networks, volumes, images and the phone. Nothing else is removed. Any `RV_PREFIX` object missing from the list is someone's question, not a removal.
 4. playwright-cli: close each session the run opened by name (`<run>-<agent>-<label>`), from the scratch folder: `(cd "$RV_PW" && playwright-cli -s=<name> close)` after the prefix; never `close-all`. Claude in Chrome: log out of each test server, then close the tabs you opened. The quick tier opens neither.
 5. `ls ~/.cache/houndarr-locks` shows no lock the run holds.
 6. Keep `art/`, the evidence log, the verdict file and the debrief. Delete `tmp/` (cookie jars and bodies): `rm -r ~/houndarr-verify/<run>/tmp`.

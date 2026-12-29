@@ -12,9 +12,9 @@ here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 
 off="${1:-2}"
 case "$off" in
-  '' | *[!0-9]*) echo "usage: bash debug-values.sh [OFFSET 0 to 19]" >&2; exit 2 ;;
+  '' | *[!0-9]*) echo "usage: bash debug-values.sh [OFFSET 0 to $RV_PORT_LAST]" >&2; exit 2 ;;
 esac
-[ "$off" -le 19 ] || { echo "usage: bash debug-values.sh [OFFSET 0 to 19]" >&2; exit 2; }
+[ "$off" -le "$RV_PORT_LAST" ] || { echo "usage: bash debug-values.sh [OFFSET 0 to $RV_PORT_LAST]" >&2; exit 2; }
 sfx="$(date -u +%H%M%S)"
 net="$(rv_n "dbg-net-$sfx")"
 mock="$(rv_n "dbg-mock-$sfx")"

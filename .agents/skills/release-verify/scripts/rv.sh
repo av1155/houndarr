@@ -69,6 +69,7 @@ chmod 700 "$RV_TMP"
 touch "$RV_CREATED"
 
 rv_port() { echo $((RV_PORT_BASE + $1)); }  # rv_port OFFSET
+RV_PORT_LAST=21  # the highest offset a run uses
 
 rv_url() { echo "http://127.0.0.1:$(rv_port "$1")"; }  # rv_url OFFSET: curl and Python only
 
@@ -377,7 +378,16 @@ rv_unlock() {  # rv_unlock NAME: release a lock this run and agent hold; never a
   esac
 }
 
-rv_cleanup() {  # rv_cleanup [--do]: list, or with --do remove, exactly what created.txt records
+rv_end_children() {  # rv_end_children: for a script's EXIT trap: stop what the script still runs, waiting up to 15 s
+  local _rv_i=0
+  pkill -P $$ 2> /dev/null
+  while pgrep -P $$ > /dev/null && [ "$_rv_i" -lt 75 ]; do
+    sleep 0.2
+    _rv_i=$((_rv_i + 1))
+  done
+}
+
+rv_cleanup() {  # rv_cleanup [--do]: list, or with --do remove, what created.txt records and a phone left up
   local _rv_kind _rv_name
   for _rv_kind in container network volume image; do
     awk -v k="$_rv_kind" '$1 == k {print $2}' "$RV_CREATED" | while read -r _rv_name; do
@@ -395,11 +405,13 @@ rv_cleanup() {  # rv_cleanup [--do]: list, or with --do remove, exactly what cre
       fi
     done
   done
+  [ "${1:-}" = --do ] && set -- down || set -- list
+  bash "$RV_BIN/phone.sh" "$1"
 }
 
 rv_selftest() {  # rv_selftest: print the run's parameters and check worktree, Docker, ports, LAN IP, images, locks and tools
   local _rv_bad=0 _rv_head _rv_off _rv_p _rv_ip _rv_t _rv_dv _rv_l
-  echo "run=$RV_RUN agent=$RV_AGENT role=$RV_ROLE prefix=$RV_PREFIX host=$RV_HOST ports=$(rv_port 0)-$(rv_port 19)"
+  echo "run=$RV_RUN agent=$RV_AGENT role=$RV_ROLE prefix=$RV_PREFIX host=$RV_HOST ports=$(rv_port 0)-$(rv_port "$RV_PORT_LAST")"
   echo "sha=$RV_SHA range=${RV_RANGE:-unset}"
   echo "wt=$RV_WT"
   echo "skill=$RV_SKILL"
@@ -431,7 +443,7 @@ rv_selftest() {  # rv_selftest: print the run's parameters and check worktree, D
   [ "$_rv_ip" = "$RV_LAN_IP" ] && echo "ok       LAN IP $_rv_ip" \
     || { echo "PROBLEM  LAN IP is '${_rv_ip:-none}', run.env says $RV_LAN_IP"; _rv_bad=$((_rv_bad + 1)); }
   _rv_off=0
-  while [ "$_rv_off" -le 19 ]; do
+  while [ "$_rv_off" -le "$RV_PORT_LAST" ]; do
     _rv_p="$(rv_port "$_rv_off")"
     _rv_l="$(lsof -nP -iTCP:"$_rv_p" -sTCP:LISTEN 2> /dev/null)"
     [ -z "$_rv_l" ] || echo "busy     port $_rv_p (offset $_rv_off): $(printf '%s\n' "$_rv_l" | awk 'NR == 2 {print $1, $2}')"
@@ -442,7 +454,7 @@ rv_selftest() {  # rv_selftest: print the run's parameters and check worktree, D
     docker image inspect "$_rv_t" > /dev/null 2>&1 && echo "ok       image $_rv_t" || echo "missing  image $_rv_t"
   done
   echo "locks:   $(/bin/ls "$RV_LOCKS" 2> /dev/null | tr '\n' ' ')"
-  for _rv_t in git jq just uv docker curl lsof helm trivy playwright-cli; do
+  for _rv_t in git jq just uv docker curl lsof helm trivy playwright-cli xcrun axe; do
     command -v "$_rv_t" > /dev/null 2>&1 || echo "missing  tool $_rv_t"
   done
   echo "selftest: $_rv_bad problem(s)"

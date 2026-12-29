@@ -1,15 +1,21 @@
-"""The upgrade pass gives every group of series its turn (issue #1043).
+"""The upgrade pass gives every group of series, and every series in it, its turn.
 
 Sonarr and Whisparr v2 offer the pass a few series per cycle.  A cycle that
 the hourly cap stopped moved on to the next few all the same, so at the
 default interval and cap every second group was passed over.  In chronological
 order a position stored from one group was applied to the next, another set of
-episodes, and could settle into a loop that never reached some of them.
+episodes, and could settle into a loop that never reached some of them
+(issue #1043).
+
+Within a group the never searched episodes tie, and by id alone one series
+was searched to its end before the next one got a turn.  A group the tag
+filter rules out cost a cycle without a search (issue #1085).
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -23,6 +29,7 @@ from houndarr.services.instances import (
     InstanceType,
     SearchOrder,
     SonarrSearchMode,
+    TagFilterPolicy,
     WhisparrV2SearchMode,
 )
 from tests.mock_arr.server import SeedConfig, create_app
@@ -38,6 +45,10 @@ from .conftest import (
 )
 
 _INSTANCE_IDS = {InstanceType.sonarr: 1, InstanceType.whisparr_v2: 5}
+_SEASON_MODES: dict[str, Any] = {
+    "upgrade_sonarr_search_mode": SonarrSearchMode.season_context,
+    "upgrade_whisparr_v2_search_mode": WhisparrV2SearchMode.season_context,
+}
 
 _each_app = pytest.mark.parametrize("itype", list(_INSTANCE_IDS), ids=lambda t: t.value)
 _each_order = pytest.mark.parametrize("order", list(SearchOrder), ids=lambda o: o.value)
@@ -98,6 +109,10 @@ async def _let_pass(minutes: int) -> None:
         await conn.commit()
 
 
+def _series_of(data: AppData) -> dict[int, int]:
+    return {leaf["id"]: leaf["seriesId"] for leaf in data.leaves}
+
+
 async def _searched_ids() -> list[int]:
     return [int(r["item_id"]) for r in await get_log_rows() if r["action"] == "searched"]
 
@@ -120,7 +135,7 @@ async def test_every_group_gets_its_turn_at_the_default_interval_and_cap(
     assert sent == [1, 0] * 4, "every second cycle is stopped by the cap"
     series = sorted({leaf["seriesId"] for leaf in data.leaves})
     groups = [set(series[i : i + 5]) for i in range(0, 20, 5)]
-    series_of = {leaf["id"]: leaf["seriesId"] for leaf in data.leaves}
+    series_of = _series_of(data)
     searched = {series_of[i] for i in await _searched_ids()}
     assert [len(group & searched) for group in groups] == [1, 1, 1, 1]
 
@@ -211,10 +226,7 @@ async def test_chronological_order_takes_the_never_searched_then_the_oldest(
     modes: dict[str, Any] = {}
     if grouped:
         ids = [_season_item_id(leaf["seriesId"], leaf["seasonNumber"]) for leaf in data.leaves]
-        modes = {
-            "upgrade_sonarr_search_mode": SonarrSearchMode.season_context,
-            "upgrade_whisparr_v2_search_mode": WhisparrV2SearchMode.season_context,
-        }
+        modes = _SEASON_MODES
     instance = await _start(
         itype,
         SearchOrder.chronological,
@@ -243,3 +255,92 @@ async def test_chronological_order_takes_the_never_searched_then_the_oldest(
 
     assert await _searched_ids() == [ids[2], ids[4], ids[1], ids[0]]
     assert (await stored_offsets(instance.core.id))["upgrade_item_offset"] == 3
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("grouped", [False, True], ids=["episode", "season"])
+@_each_app
+@respx.mock
+async def test_the_series_of_a_group_take_turns(
+    seeded_instances: None, itype: InstanceType, grouped: bool
+) -> None:
+    data = _serve(itype, [3] * 10)
+    modes: dict[str, Any] = {}
+    if grouped:
+        for leaf in data.leaves:
+            leaf["seasonNumber"] = leaf["absoluteEpisodeNumber"]
+        modes = _SEASON_MODES
+    instance = await _start(itype, SearchOrder.chronological, upgrade_hourly_cap=0, **modes)
+    series_of = _series_of(data)
+    series_of |= {
+        _season_item_id(leaf["seriesId"], leaf["seasonNumber"]): leaf["seriesId"]
+        for leaf in data.leaves
+    }
+
+    # Ten cycles visit each of the two groups five times.
+    rounds = []
+    for _ in range(3):
+        before = len(await _searched_ids())
+        for _ in range(10):
+            await run_upgrade_cycle(instance)
+        rounds.append(Counter(series_of[i] for i in (await _searched_ids())[before:]))
+
+    assert rounds == [Counter(dict.fromkeys(range(1, 11), 1))] * 3
+    assert set(Counter(await _searched_ids()).values()) == {1}
+
+
+def _tag(data: AppData, series_ids: set[int]) -> None:
+    """Give the series in *series_ids* the tag ``keep``."""
+    data.tags = [{"id": 7, "label": "keep"}]
+    for parent in data.parents:
+        parent["tags"] = [7] if parent["id"] in series_ids else []
+    for leaf in data.leaves:
+        leaf["series"]["tags"] = [7] if leaf["seriesId"] in series_ids else []
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("policy", "allowed"),
+    [
+        pytest.param({"include": ("keep",)}, {8, 19}, id="include"),
+        pytest.param({"exclude": ("keep",)}, set(range(1, 21)) - {8, 19}, id="exclude"),
+    ],
+)
+@_each_app
+@_each_order
+@respx.mock
+async def test_a_tag_filter_costs_no_cycle(
+    seeded_instances: None,
+    itype: InstanceType,
+    order: SearchOrder,
+    policy: dict[str, tuple[str, ...]],
+    allowed: set[int],
+) -> None:
+    data = _serve(itype, [4] * 20)
+    _tag(data, {8, 19})
+    instance = await _start(itype, order)
+    instance = replace(instance, tag_filter=TagFilterPolicy(**policy))
+
+    sent = []
+    for _ in range(12):
+        sent.append(await run_upgrade_cycle(instance))
+        await _let_pass(31)
+
+    assert sent == [1, 0] * 6, "only the hourly cap stops a cycle"
+    series_of = _series_of(data)
+    assert {series_of[i] for i in await _searched_ids()} <= allowed
+
+
+@pytest.mark.asyncio()
+@_each_app
+@respx.mock
+async def test_a_tag_filter_that_rules_out_every_series_searches_nothing(
+    seeded_instances: None, itype: InstanceType
+) -> None:
+    data = _serve(itype, [2] * 6)
+    _tag(data, set())
+    instance = await _start(itype, SearchOrder.chronological, upgrade_hourly_cap=0)
+    instance = replace(instance, tag_filter=TagFilterPolicy(include=("keep",)))
+
+    assert [await run_upgrade_cycle(instance) for _ in range(3)] == [0, 0, 0]
+    assert await _searched_ids() == []

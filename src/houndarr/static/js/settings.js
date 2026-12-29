@@ -667,6 +667,8 @@ function initSettingsPage() {
           if (pendingModalShow) {
             pendingModalShow = false;
             addInstanceModal.showModal();
+            // Browsers bring a closed dialog back at its old scroll position.
+            addInstanceModalContent.scrollTop = 0;
             document.body.style.overflow = 'hidden';
           }
 
@@ -694,11 +696,8 @@ function initSettingsPage() {
     // app.js toasts failed mutations only, since the dashboard polls; opening this dialog is a click.
     function endModalOpen(evt) {
       if (pendingModalShow && evt.detail.target === addInstanceModalContent) {
-        window.houndarrShowToast(
-          evt.type === 'htmx:sendError'
-            ? 'Could not reach Houndarr. Check that it is running, then try again.'
-            : window.houndarrRequestFailedMessage(evt.detail.xhr),
-        );
+        if (evt.type === 'htmx:sendError') window.houndarrToastNoAnswer();
+        else window.houndarrShowToast(window.houndarrRequestFailedMessage(evt.detail.xhr));
       }
       pendingModalShow = false;
     }
@@ -856,10 +855,10 @@ function initSettingsPage() {
       factory: {
         tone: 'danger',
         title: 'Factory reset Houndarr?',
-        body: 'This deletes everything Houndarr has saved. You then start again with an empty Houndarr.',
+        body: 'This deletes everything Houndarr has saved.',
         bullets: [
           'All instances, settings, logs and saved sign-in details are deleted.',
-          'The file houndarr.masterkey is deleted too. Without a copy of it, the API keys in your backups cannot be read.',
+          'The file houndarr.masterkey is deleted too. Without a copy of it, backups lose their API keys.',
         ],
         cta: 'Factory reset',
         endpoint: `${BASE_PATH}/settings/admin/factory-reset`,

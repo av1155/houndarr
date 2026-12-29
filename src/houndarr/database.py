@@ -12,6 +12,8 @@ import aiosqlite
 from aiosqlitepool import SQLiteConnectionPool
 from aiosqlitepool.protocols import Connection as PoolConnection
 
+from houndarr import __version__
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -469,6 +471,12 @@ async def _init_db_migrations(db: aiosqlite.Connection) -> None:
         # Without it, the second boot's self-heal applies the frozen v23
         # bounds to values a later release may allow.
         await db.execute(_V23_RESET_MARKER_SQL)
+        # A new install has no older release to show the changes from.
+        await db.execute(
+            "INSERT INTO settings (key, value) VALUES ('changelog_last_seen_version', ?)"
+            " ON CONFLICT(key) DO NOTHING",
+            (__version__,),
+        )
         await _ensure_v3_indexes(db)
         await db.commit()
         logger.info("Database initialized at schema version %d", SCHEMA_VERSION)

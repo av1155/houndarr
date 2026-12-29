@@ -19,10 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- With upgrade search on, Houndarr no longer passes over some Sonarr and Whisparr v2 series for weeks. (#1043)
-- In Chronological order, upgrade searches no longer stall when a tag filter skips most of the library. (#1042)
+- With upgrade search on, Houndarr no longer passes over some Sonarr and Whisparr v2 series. (#1043)
+- Upgrade searches no longer stall when a tag filter skips most of the library. (#1042, #1085)
+- Upgrade search now also works with Sonarr before 4.0.10 and Whisparr v2 before 2.2.0. It never found anything there. (#1085)
 - Upgrade search now waits for its cooldown, 90 days by default, before it searches a freshly imported item again. This only works when upgrade search uses the same mode, such as season or artist, as the search that found the item. (#1040)
 - Switching to season, artist or author search while Houndarr is refreshing its data no longer makes it send the same search twice. (#1041)
+- Turning upgrade search off, or resetting the instance settings, no longer makes Houndarr repeat recent upgrade searches once it is on again. (#1085)
+- On Sonarr, a season numbered by year, such as 2003, no longer keeps a season of another show from being searched. (#1085)
 - On Readarr, tag filters now work for upgrade searches. An include filter skipped every book, and an exclude filter skipped none. (#1026)
 - On Whisparr v3, missing and cutoff searches in Chronological order now go oldest to newest, and scenes without a date no longer use up searches. (#1027, #1037)
 - On Whisparr v3, missing search now leaves out items without a year, as Whisparr does, so Wanted on the dashboard may go down. (#1037)
@@ -30,11 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After you've been signed out, the next click now opens the sign-in page instead of squeezing the form into the current one. (#1078)
 - On phones, dialogs and buttons in Settings and long instance names now fit the screen, and iPhones no longer zoom in on text fields. (#1066, #1078)
 - On phones, the message after a refused password change is no longer hidden below the screen. (#1069)
+- An instance's settings now always open at the top. (#1085)
 - In Settings, the Tab key now stays inside an open pop-up, and the cursor no longer jumps between fields in the Factory reset dialog. (#999, #1078)
 - When an app answers a connection test with an error, the message now says what to check, for example Sonarr's Allowed Hosts setting. (#1028)
+- The connection test no longer accepts a Whisparr address as Radarr or Sonarr. If yours is set up that way, change its type the next time you edit it. (#1085)
 - When Sonarr or another app refuses a request, the dashboard and the logs now show one short line instead of a long error text. (#992)
 - A slow DNS server no longer freezes every page during a connection test. (#1060)
 - Stopping the container no longer hangs when an app or your DNS server doesn't answer. (#1054, #1060)
+- After a start, Houndarr's page no longer waits for a DNS server that doesn't answer. (#1085)
 - A password longer than 72 characters now gets a clear message instead of an error. (#1053)
 - Sending a password from a Settings page that loaded only partly no longer puts it in the address bar. If you ever saw it there, change your password. (#1055)
 - The Cutoff label on the dashboard no longer shows the wrong cooldown when you point at it. (#1002)
@@ -43,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With proxy sign-in, a proxy that connects from `127.0.0.1` now works once you list it as trusted. (#1056)
 - With proxy sign-in, names with accents or in other alphabets now show correctly and can confirm a factory reset. (#1057)
 - With proxy sign-in, Houndarr now stops at startup when a proxy setting can't work, instead of turning everyone away. The container log says what to fix. (#1058)
+- With proxy sign-in, a menu click after your provider has signed you out now opens its sign-in page. Before, nothing happened. (#1085)
+- With proxy sign-in, What's new no longer opens by itself on a new install. (#1085)
 
 ### Security
 

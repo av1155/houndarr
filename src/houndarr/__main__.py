@@ -122,7 +122,7 @@ from houndarr import __version__  # noqa: E402
         "Comma-separated list of trusted reverse-proxy IP addresses or "
         "CIDR subnets.  When set, X-Forwarded-For is honoured for "
         "client-IP detection (used for login rate limiting).  "
-        "Example: '10.0.0.1,172.18.0.0/16'."
+        "Example: '10.0.0.1,172.18.0.5'."
     ),
 )
 @click.option(
@@ -275,6 +275,11 @@ def cli(
     # ``auto_reload``; static CSS/JS load per request, so neither
     # needs server-restart coverage.
     reload_dirs = ["src/houndarr"] if dev else None
+
+    # uvloop looks up even 0.0.0.0 in libuv's thread pool, whose 4 threads run two
+    # lookups at a time.  Instances whose DNS server is silent would fill it first,
+    # and the port would open only after their lookups gave up.
+    os.environ.setdefault("UV_THREADPOOL_SIZE", "32")
     uvicorn.run(
         "houndarr.app:create_app",
         factory=True,

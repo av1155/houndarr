@@ -13,7 +13,8 @@ in Whisparr v2).
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -31,6 +32,7 @@ from houndarr.engine.adapters._common import (
     ContextOverride,
     build_wanted_candidate,
     compute_default_snapshot,
+    series_slice,
     walk_wanted,
 )
 from houndarr.engine.candidates import SearchCandidate
@@ -65,9 +67,9 @@ def _season_context_label(item: MissingWhisparrV2Episode) -> str:
 def _season_item_id(series_id: int, season_number: int) -> int:
     """Return a stable, negative synthetic ID representing a (series, season) pair.
 
-    Uses the same scheme as the Sonarr adapter: ``-(series_id * 1000 + season_number)``.
-    Collision with Sonarr is impossible because cooldowns and search_log are
-    scoped by ``instance_id``.
+    ``-(series_id * 1000 + season_number)``.  Whisparr v2 numbers every season
+    by year, so two of them never meet.  Collision with Sonarr is impossible
+    because cooldowns and search_log are scoped by ``instance_id``.
     """
     return -(series_id * 1000 + season_number)
 
@@ -259,6 +261,10 @@ async def _collect_upgrade_episodes(
     errors on a single series are logged and skipped so one flaky
     series cannot blank the whole pool; the flag is false when any series
     was skipped.
+
+    Titles and tags come from *series_list*, because older versions leave
+    the series out of the episode list and an excluded one would pass as
+    untagged.
     """
     episodes: list[LibraryWhisparrV2Episode] = []
     complete = True
@@ -274,50 +280,35 @@ async def _collect_upgrade_episodes(
             )
             complete = False
             continue
-        episodes.extend(e for e in eps if e.monitored and e.has_file and e.cutoff_met)
+        episodes.extend(
+            replace(e, series_title=s.title or e.series_title, tags=tuple(s.tags or e.tags))
+            for e in eps
+            if e.monitored and e.has_file and e.cutoff_met
+        )
     return episodes, complete
 
 
 async def fetch_upgrade_pool(
     client: WhisparrV2Client,
     instance: Instance,
+    *,
+    tags_allowed: Callable[[Collection[int]], bool] | None = None,
 ) -> list[LibraryWhisparrV2Episode]:
     """Fetch and filter Whisparr v2 library for upgrade-eligible episodes.
 
-    Uses series rotation: fetches
-    ``instance.upgrade.upgrade_series_window_size`` consecutive monitored
-    series per cycle (default 5, at most every monitored series once),
-    starting from ``instance.upgrade.upgrade_series_offset`` and wrapping
-    past the end of the list.  The engine moves the offset on.
+    Uses series rotation: reads the episodes of one
+    :func:`~houndarr.engine.adapters._common.series_slice` per cycle.
 
     Args:
         client: An open :class:`WhisparrV2Client` context.
         instance: The configured Whisparr v2 instance.
+        tags_allowed: Whether the pass's tag filter lets a series with these
+            tags through.  ``None`` keeps every series.
 
     Returns:
         List of upgrade-eligible :class:`LibraryWhisparrV2Episode` items.
     """
-    all_series = await client.get_series()
-    monitored = sorted(
-        [s for s in all_series if s.monitored],
-        key=lambda s: s.id or 0,
-    )
-
-    if not monitored:
-        return []
-
-    offset = instance.upgrade.upgrade_series_offset % len(monitored)
-    # Per-instance window size lets users with very large libraries trade
-    # higher per-cycle *arr load for faster rotation coverage.  Clamp to
-    # at least 1 so a stored 0 (impossible per CHECK constraint, but
-    # defensive) still makes progress, and to the library size so the
-    # wrap never lists a series twice.
-    window = min(max(1, instance.upgrade.upgrade_series_window_size), len(monitored))
-    selected = monitored[offset : offset + window]
-    if len(selected) < window:
-        remaining = window - len(selected)
-        selected += monitored[:remaining]
-
+    selected = series_slice(await client.get_series(), instance, tags_allowed)
     episodes, _ = await _collect_upgrade_episodes(client, instance, selected)
     return episodes
 

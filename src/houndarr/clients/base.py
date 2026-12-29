@@ -19,6 +19,7 @@ from houndarr.clients._wire_models import (
     QueueStatus,
     SystemStatus,
 )
+from houndarr.clients._wire_models.common import ArrLibraryEpisode, _WireEpisodeFile
 from houndarr.errors import (
     ClientHTTPError,
     ClientRedirectError,
@@ -347,6 +348,31 @@ class ArrClient(ABC):
         if not isinstance(result, list):
             raise ClientValidationError(f"{label}: expected a JSON list from {path}")
         return result
+
+    async def _get_series_episodes[T: ArrLibraryEpisode](
+        self, series_id: int, model: type[T]
+    ) -> list[T]:
+        """Return the episodes of a Sonarr or Whisparr v2 series, each with its file.
+
+        Sonarr before 4.0.9.2421 and Whisparr v2 before 2.1.0.105 ignore
+        ``includeEpisodeFile``, so their files come from the file list.
+        They ignore ``includeSeries`` too, and no list fills that gap here:
+        a caller that needs the series takes it from the series list.
+        """
+        records = await self._get(
+            "/api/v3/episode",
+            seriesId=series_id,
+            includeEpisodeFile="true",
+            includeSeries="true",
+        )
+        episodes = [model.model_validate(r) for r in records]
+        if any(e.monitored and e.has_file and e.episode_file is None for e in episodes):
+            listed = await self._get("/api/v3/episodefile", seriesId=series_id)
+            files = {f.id: f for f in map(_WireEpisodeFile.model_validate, listed)}
+            for episode in episodes:
+                if episode.episode_file is None and episode.episode_file_id:
+                    episode.episode_file = files.get(episode.episode_file_id)
+        return episodes
 
     async def _post(self, path: str, json: Any = None) -> Any:
         """POST *path* with optional JSON body, raise on non-2xx."""

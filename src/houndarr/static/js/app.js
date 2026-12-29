@@ -174,9 +174,14 @@ window.__houndarrAppController = new AbortController();
     if (msg) showToast(msg);
   }, { signal });
 
-  // GETs are skipped: the dashboard polls every 30 s and would toast on each miss while offline.
   function isMutation(detail) {
     return detail.requestConfig.verb.toLowerCase() !== 'get';
+  }
+
+  // The only GETs whose failure is shown: the dashboard polls every 30 s and would toast on
+  // each miss while offline.
+  function isPageChange(detail) {
+    return !isMutation(detail) && detail.target?.id === 'app-content';
   }
 
   // Error bodies htmx-config does not swap would otherwise end a failed action silently.
@@ -193,10 +198,55 @@ window.__houndarrAppController = new AbortController();
   }, { signal });
 
   const UNREACHABLE_MESSAGE = 'Could not reach Houndarr. Check that it is running, then try again.';
+  const SIGNED_OUT_MESSAGE = 'Your sign-in has ended. Reload the page to sign in again.';
+  const REDIRECT_CHECK_MS = 3000;
 
-  document.body.addEventListener('htmx:sendError', function (evt) {
-    if (!isMutation(evt.detail)) return;
-    showToast(UNREACHABLE_MESSAGE);
+  // A sign-in proxy answers a request without a session with a redirect to its own host. The
+  // browser refuses to follow that for a script, which then looks the same as no answer at all.
+  async function isSentElsewhere(path) {
+    try {
+      const answer = await fetch(path, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(REDIRECT_CHECK_MS),
+      });
+      return answer.type === 'opaqueredirect';
+    } catch {
+      return false;
+    }
+  }
+
+  let lastPageChange = null;
+  document.body.addEventListener('htmx:beforeRequest', function (evt) {
+    if (isPageChange(evt.detail)) lastPageChange = evt.detail.xhr;
+  }, { signal });
+
+  async function toastNoAnswer() {
+    const signedOut = await isSentElsewhere(window.location.href);
+    showToast(signedOut ? SIGNED_OUT_MESSAGE : UNREACHABLE_MESSAGE);
+  }
+
+  window.houndarrToastNoAnswer = toastNoAnswer;
+
+  document.body.addEventListener('htmx:sendError', async function (evt) {
+    if (isMutation(evt.detail)) {
+      toastNoAnswer();
+      return;
+    }
+    if (!isPageChange(evt.detail)) return;
+    const from = window.location.href;
+    const path = evt.detail.pathInfo.finalRequestPath;
+    const signedOut = await isSentElsewhere(path);
+    // Another click or the back button since then has the last word.
+    if (evt.detail.xhr !== lastPageChange || window.location.href !== from) return;
+    if (window.__houndarrPendingRestore) return;
+    if (signedOut) window.location.assign(path);
+    else showToast(UNREACHABLE_MESSAGE);
+  }, { signal });
+
+  // An error answer to a menu click, such as a proxy's 401 or 502, shows as the page it is.
+  document.body.addEventListener('htmx:responseError', function (evt) {
+    if (!isPageChange(evt.detail) || window.__houndarrPendingRestore) return;
+    window.location.assign(evt.detail.pathInfo.finalRequestPath);
   }, { signal });
 
   // htmx fires sendError only on the sending element, so it never reaches <body> once a swap
@@ -206,7 +256,7 @@ window.__houndarrAppController = new AbortController();
     // settings.js toasts an instance dialog's failed save itself, with the instance's name.
     if (!isMutation(evt.detail) || elt.matches('form[data-form-mode]')) return;
     xhr.addEventListener('error', function () {
-      if (!elt.isConnected) showToast(UNREACHABLE_MESSAGE);
+      if (!elt.isConnected) toastNoAnswer();
     });
   }, { signal });
 

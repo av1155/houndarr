@@ -106,11 +106,14 @@ def test_validate_proxy_mode_unusable_trusted_proxies(trusted: str) -> None:
     assert "not its name" in errors[0]
 
 
-def test_warning_names_the_unusable_trusted_proxy(caplog: pytest.LogCaptureFixture) -> None:
-    """One wrong entry leaves the rest of the list working."""
+@pytest.mark.parametrize("auth_mode", ["builtin", "proxy"])
+def test_warning_names_the_unusable_trusted_proxy(
+    auth_mode: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One wrong entry leaves the rest of the list working, and the start says so."""
     settings = AppSettings(
         data_dir="/tmp/test",
-        auth_mode="proxy",
+        auth_mode=auth_mode,
         auth_proxy_header="Remote-User",
         trusted_proxies="10.0.0.1, nginx, 172.18.0.0/99",
     )

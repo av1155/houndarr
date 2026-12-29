@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import httpx
@@ -143,17 +144,26 @@ async def test_queue_transport_error_fails_open(
 
 @pytest.mark.asyncio()
 @respx.mock
-async def test_queue_http_500_fails_open(seeded_instances: None) -> None:
-    """HTTP 500 from queue endpoint lets search proceed (fail open)."""
+async def test_queue_http_500_fails_open(
+    seeded_instances: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """HTTP 500 from queue endpoint lets search proceed (fail open), with a one-line warning."""
     respx.get(f"{SONARR_URL}/api/v3/queue/status").mock(
         return_value=httpx.Response(500, text="Internal Server Error"),
     )
     _mock_missing_and_command()
 
     inst = _sonarr_instance(queue_limit=5)
-    count = await run_instance_search(inst, MASTER_KEY)
+    with caplog.at_level(logging.INFO):
+        count = await run_instance_search(inst, MASTER_KEY)
 
     assert count == 1
+    (warning,) = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert warning.exc_info is None
+    assert warning.getMessage() == (
+        f"[{inst.core.name}] queue status check failed; proceeding with search: "
+        "queue status: HTTP 500 from /api/v3/queue/status"
+    )
 
 
 @pytest.mark.asyncio()

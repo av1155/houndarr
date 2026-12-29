@@ -13,7 +13,7 @@ import json
 import logging
 import math
 import random
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -278,34 +278,43 @@ _TAG_FILTER_EXCLUDE_REASON = "tag filter (excluded tag)"
 _TAG_FILTER_UNKNOWN_REASON = "tag filter (tags unknown)"
 
 
-def _tag_filter_skip_reason(
-    candidate: SearchCandidate,
+def _tags_skip_reason(
+    tags: Collection[int] | None,
     include_ids: frozenset[int] | None,
     exclude_ids: frozenset[int] | None,
 ) -> str | None:
-    """Return None if the candidate passes the tag filter; a reason otherwise.
+    """Return None if an item with *tags* passes the tag filter; a reason otherwise.
 
     Include semantics: when *include_ids* is provided and non-empty, the
-    candidate must carry at least one matching tag.  Items with zero tags
+    item must carry at least one matching tag.  Items with zero tags
     fail a non-empty include filter (they have nothing that could match).
 
     Exclude semantics: when *exclude_ids* is provided, no tag on the
-    candidate may appear in it.  Items with zero tags always pass an
+    item may appear in it.  Items with zero tags always pass an
     exclude filter.
 
-    A candidate whose tags are unknown (``None``) fails either filter, so
+    An item whose tags are unknown (``None``) fails either filter, so
     it is never searched as though it were untagged.
 
     Either side is ``None`` when the operator has not configured that
     direction for the pass.
     """
-    if candidate.tags is None:
+    if tags is None:
         return _TAG_FILTER_UNKNOWN_REASON if include_ids is not None or exclude_ids else None
-    if include_ids is not None and (not include_ids or not (set(candidate.tags) & include_ids)):
+    if include_ids is not None and (not include_ids or not (set(tags) & include_ids)):
         return _TAG_FILTER_INCLUDE_REASON
-    if exclude_ids and (set(candidate.tags) & exclude_ids):
+    if exclude_ids and (set(tags) & exclude_ids):
         return _TAG_FILTER_EXCLUDE_REASON
     return None
+
+
+def _tag_filter_skip_reason(
+    candidate: SearchCandidate,
+    include_ids: frozenset[int] | None,
+    exclude_ids: frozenset[int] | None,
+) -> str | None:
+    """Return :func:`_tags_skip_reason` for the candidate's tags."""
+    return _tags_skip_reason(candidate.tags, include_ids, exclude_ids)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1153,6 +1162,7 @@ async def _persist_page_offset(
 async def _fetch_pool_with_typed_wrap(
     adapter: AppAdapterProto,
     instance: Instance,
+    **pool_options: Any,
 ) -> list[Any]:
     """Open a client, call ``adapter.fetch_upgrade_pool``, surface typed.
 
@@ -1164,6 +1174,7 @@ async def _fetch_pool_with_typed_wrap(
     Args:
         adapter: :class:`AppAdapterProto` for the instance.
         instance: Fully-populated instance.
+        **pool_options: Keyword arguments only some adapters take.
 
     Returns:
         The raw upgrade-pool list produced by the adapter.
@@ -1174,7 +1185,7 @@ async def _fetch_pool_with_typed_wrap(
     """
     try:
         async with adapter.make_client(instance) as client:
-            return await adapter.fetch_upgrade_pool(client, instance)
+            return await adapter.fetch_upgrade_pool(client, instance, **pool_options)
     except (EngineError, ClientError):
         raise
     except Exception as exc:
@@ -1742,6 +1753,13 @@ async def _run_upgrade_pass(
     if batch_size == 0:
         return 0
 
+    is_series_slice = instance.core.type in (InstanceType.sonarr, InstanceType.whisparr_v2)
+
+    def _tags_allowed(tags: Collection[int]) -> bool:
+        return _tags_skip_reason(tags, tag_filter_include_ids, tag_filter_exclude_ids) is None
+
+    pool_options = {"tags_allowed": _tags_allowed} if is_series_slice else {}
+
     # A transient failure (5xx, read timeout, the *arr still rebuilding
     # metadata) defers the pass without a row, so a flaky *arr does not
     # spam the log feed; the reconcile path keeps upgrade cooldowns
@@ -1749,7 +1767,7 @@ async def _run_upgrade_pass(
     # connection is an outage and a rejected request is a failure, and
     # both must mark the instance failing.
     try:
-        pool = await _fetch_pool_with_typed_wrap(adapter, instance)
+        pool = await _fetch_pool_with_typed_wrap(adapter, instance, **pool_options)
     except EnginePoolFetchError as exc:
         cause = exc.__cause__
         if isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout)):
@@ -1800,7 +1818,6 @@ async def _run_upgrade_pass(
     # within each rotated slice.
     searches_this_hour = await _count_searches_last_hour(instance.core.id, "upgrade")
     capped = hourly_cap > 0 and searches_this_hour >= hourly_cap
-    is_series_slice = instance.core.type in (InstanceType.sonarr, InstanceType.whisparr_v2)
     if is_series_slice and not (capped and pool):
         series_start = instance.upgrade.upgrade_series_offset
         await _persist_offset_or_warn(
@@ -1854,14 +1871,22 @@ async def _run_upgrade_pass(
         if is_series_slice:
             # The next cycle brings other series, so a position in this slice
             # says nothing about that one.  Never searched first, then the
-            # oldest search, needs no position.
+            # oldest search, needs no position.  Items that tie, as all the
+            # never searched ones do, go to the series searched longest ago;
+            # by id alone one series would be searched to its end before the
+            # next one got a turn (issue #1085).
             searched_at = await last_searches(instance.core.id)
 
-            def _last_search(item: Any) -> str:
+            dated: list[tuple[str, Any]] = []
+            series_searched_at: dict[int, str] = {}
+            for item in pool:
                 candidate = adapter.adapt_upgrade(item, instance)
-                return searched_at.get((candidate.item_type, candidate.item_id), "")
-
-            pool.sort(key=_last_search)
+                last = searched_at.get((candidate.item_type, candidate.item_id), "")
+                dated.append((last, item))
+                newest = series_searched_at.get(item.series_id, "")
+                series_searched_at[item.series_id] = max(newest, last)
+            dated.sort(key=lambda pair: (pair[0], series_searched_at[pair[1].series_id]))
+            rotated = [item for _, item in dated]
         else:
             item_offset = instance.upgrade.upgrade_item_offset % len(pool)
             rotated = pool[item_offset:] + pool[:item_offset]
@@ -2180,7 +2205,7 @@ async def _run_instance_search_impl(
                 total_queued,
                 instance.missing.queue_limit,
             )
-        except (ClientError, httpx.InvalidURL):
+        except (ClientError, httpx.InvalidURL) as exc:
             # If the queue check fails, log a warning and continue with the
             # search cycle; failing open avoids blocking searches when the
             # queue endpoint is temporarily unavailable or the payload
@@ -2190,10 +2215,11 @@ async def _run_instance_search_impl(
             # construction in ``adapter.make_client`` before the wrap
             # boundary applies.
             logger.warning(
-                "[%s] queue status check failed; proceeding with search",
+                "[%s] queue status check failed; proceeding with search: %s",
                 instance.core.name,
-                exc_info=True,
+                failure_reason(exc),
             )
+            logger.debug("[%s] queue status check raised", instance.core.name, exc_info=True)
 
     # --- Tag-filter resolution (issues #637, #833) ---
     # One ``/tag`` GET at the top of the cycle serves all three passes.

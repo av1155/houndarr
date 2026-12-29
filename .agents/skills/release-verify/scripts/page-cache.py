@@ -218,7 +218,8 @@ def brief(error: Exception) -> str:
 
 def cannot_run(error: Exception) -> bool:
     """Not installed or not allowed on this machine, unlike a browser that is only busy."""
-    return any(sign in str(error) for sign in ("remote automation", "Executable doesn't exist"))
+    signs = ("remote automation", "Executable doesn't exist")
+    return isinstance(error, FileNotFoundError) or any(sign in str(error) for sign in signs)
 
 
 def check(driver: PlaywrightDriver | SafariDriver, base: str, case: tuple[str, ...]) -> str:

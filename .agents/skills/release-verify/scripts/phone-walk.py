@@ -11,7 +11,6 @@ Exit: 0 PASS, 1 FAIL, 2 usage, 3 INCONCLUSIVE (the phone shut down, or is held t
 import contextlib
 import json
 import os
-import subprocess
 import sys
 import time
 import urllib.request
@@ -22,7 +21,6 @@ from typing import Any
 from phone import Phone
 
 Seen = dict[str, Any]
-BROKEN = (RuntimeError, OSError, subprocess.SubprocessError)
 
 # The instance phone-walk.sh adds.
 INSTANCE = "Phone"
@@ -42,23 +40,24 @@ class Walk:
 
     def judge(self, what: str, ok: bool, seen: Seen, *facts: str) -> None:
         self.count += 1
+        # First, since it fails on a phone that shut down, whose last report proves nothing.
+        self.phone.shot(f"{self.count:02d}-{what.replace(' ', '-')}")
         self.bad += not ok
         numbers = ", ".join(f"{fact} {seen[fact]}" for fact in ("height", *facts))
         print(f"{'PASS' if ok else 'FAIL'}  {what}: {numbers}", flush=True)
-        self.phone.shot(f"{self.count:02d}-{what.replace(' ', '-')}")
 
     def step(self, run: Callable[[], None]) -> None:
         if self.lost:
             return
         try:
             run()
-        except BROKEN as error:
+        except Exception as error:  # noqa: BLE001
             if not self.phone.is_on():
                 self.lost = f"the phone shut down during {run.__name__}"
                 return
             self.bad += 1
-            print(f"FAIL  {run.__name__}: {error}", flush=True)
-            with contextlib.suppress(*BROKEN):
+            print(f"FAIL  {run.__name__}: {type(error).__name__}: {error}", flush=True)
+            with contextlib.suppress(Exception):
                 self.phone.shot(f"stopped-{run.__name__}")
 
     def answered(self) -> str:
@@ -177,8 +176,8 @@ def main() -> int:
     url, log, udid, shots = sys.argv[1:5]
     try:
         phone = Phone(udid, Path(log), Path(shots))
-    except BROKEN as error:
-        print(f"phone-walk: INCONCLUSIVE ({error})")
+    except Exception as error:  # noqa: BLE001
+        print(f"phone-walk: INCONCLUSIVE ({type(error).__name__}: {error})")
         return 3
     walk = Walk(phone, url)
     upright = (

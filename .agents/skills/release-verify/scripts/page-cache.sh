@@ -5,8 +5,8 @@
 #   ENGINE chromium, firefox or safari; all three by default. safari is this Mac's own, in an
 #   automation window with no cookies of the user's; it opens on the screen for about 10 seconds,
 #   under the safari lock, since Safari takes one such window at a time.
-# Pass: page-cache.py passes in Chromium and Firefox, and in Safari unless its remote automation
-# is off, which the last line then names.
+# Pass: page-cache.py passes in Chromium and Firefox, and in Safari unless this machine has none or
+# its remote automation is off, which the last line then names.
 # Last line: page-cache: PASS (the engines that passed)|FAIL|INCONCLUSIVE.
 # Exit: 0 PASS, 1 FAIL, 2 usage, 3 INCONCLUSIVE.
 
@@ -53,6 +53,7 @@ unproven=""
 note=""
 for engine in "$@"; do
   if [ "$engine" = safari ]; then
+    echo "page-cache: waiting up to 2 minutes for the safari lock"
     rv_lock safari 2 || { unproven="$unproven safari"; continue; }
     locked=1
   else

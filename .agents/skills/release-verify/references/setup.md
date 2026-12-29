@@ -14,7 +14,7 @@ Both tiers start here. Steps 1 to 5 take about 2 minutes plus the image build; t
 | Port base (`RV_PORT_BASE`) | the first of 22 free ports given to the session; the quick tier uses offsets 0 to 4 only, and 20 and 21 when it runs the phone scenario |
 | Browser host (`RV_HOST`) | the session's host label; servers open as `<label>.<RV_HOST>.localhost:<port>` |
 | LAN IP (`RV_LAN_IP`) | `ipconfig getifaddr en0` |
-| Password (`RV_PASS`) | a test value without spaces or accents, which the phone scenario could not type, the same in every run: a restored fixture keeps the admin password of the run that built it |
+| Password (`RV_PASS`) | a test value of letters, digits and `!`, since the phone scenario can't type every other sign, the same in every run: a restored fixture keeps the admin password of the run that built it |
 | Previous tag and image (`RV_PREV_TAG`, `RV_PREV_IMAGE`) | the newest `v*` tag below the release, `ghcr.io/av1155/houndarr:<tag>` |
 | Full tier only | `RV_OLDER_TAG` and `RV_OLDER_IMAGE`: an older stable tag when its schema or migration path differs from the previous tag's (blank otherwise). `RV_LONG_TAG` and `RV_LONG_IMAGE`: the oldest long-jump tag (v1.9.0 while it stays pullable). `RV_TARGET_VERSION`: the version the bump will set (blank for the quick tier). `RV_TRAEFIK_IMAGE`: the Traefik image proxy-helm runs |
 

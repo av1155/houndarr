@@ -10,9 +10,10 @@ form with new passwords that differ as soon as a finger touches one of its field
 Admin with Safari's address bar left at full size. /rv/out signs it out and leads to the sign-in.
 /rv/answered tells the last answer htmx got to a GET: the status and the address.
 
-Each page gets a script that only reads. Whenever one of these changes it reports the path, the
-height of the page's visible part (it shrinks while the keyboard is up), where the controls are,
-and the boxes of the header, the element in use, the refused password message and an open dialog.
+Each page gets a script that only reads. Whenever one of these changes it reports the path, when
+the page was opened, the height of its visible part (it shrinks while the keyboard is up), where the
+controls are, and the boxes of the header, the element in use, the refused password message and an
+open dialog.
 LOGFILE gets one JSON line per report. Stop it with SIGTERM.
 """
 
@@ -78,6 +79,7 @@ REPORTER = b"""<script>
   setInterval(() => {
     const view = window.visualViewport;
     const now = JSON.stringify({
+      born: performance.timeOrigin,
       path: location.pathname,
       page: [innerWidth, innerHeight, Math.round(scrollY)],
       height: Math.round(view.height),
@@ -165,7 +167,10 @@ class Proxy(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
         if self.path.startswith("/rv/go"):
-            self.sign_in()
+            try:
+                self.sign_in()
+            except OSError:
+                self.answer(502, [], b"")
             return
         if self.path == "/rv/out":
             gone = [("Set-Cookie", f"{name}=; Path=/; Max-Age=0") for name in COOKIES]

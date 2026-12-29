@@ -16,25 +16,26 @@ here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 kept="$RV_TMP/phone-udid"
 name="$(rv_n "phone-$RV_RUN")"
 
-mine() {  # this run's phones, by the name up gives them; fails when the simulator can't be asked
+mine() {  # this run's phones, by the name up gives them; with one on record, fails if it can't ask
   local devices
-  xcrun simctl help > /dev/null 2>&1 || return 0
+  xcrun simctl help > /dev/null 2>&1 || [ -f "$kept" ] || return 0
   devices="$(xcrun simctl list devices -j)" || return 1
   jq -r --arg n "$name" '.devices[][] | select(.name == $n) | .udid' <<< "$devices"
 }
 
 boot() {
-  local waited=0
+  SECONDS=0
   xcrun simctl bootstatus "$1" -b > /dev/null &
-  while kill -0 "$!" 2> /dev/null && [ "$waited" -lt 300 ]; do
+  while kill -0 "$!" 2> /dev/null && [ "$SECONDS" -lt 240 ]; do
     sleep 1
-    waited=$((waited + 1))
   done
   kill "$!" 2> /dev/null
-  wait "$!" || {
-    echo "phone.sh: $1 did not boot (waited ${waited}s); phone.sh down deletes it" >&2
-    exit 1
-  }
+  wait "$!" || broken "$1 did not boot (waited ${SECONDS}s)"
+}
+
+broken() {
+  echo "phone.sh: $1; phone.sh down deletes the phone" >&2
+  exit 1
 }
 
 up() {
@@ -58,14 +59,16 @@ up() {
   boot "$udid"
   # iOS hides its keyboard once it has seen a hardware one, and offers to save every password.
   for key in AutomaticMinimizationEnabled HardwareKeyboardLastSeen; do
-    xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences "$key" -int 0
+    xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences "$key" -int 0 \
+      || broken "the keyboard setting was not written"
   done
   for domain in com.apple.mobilesafari com.apple.WebUI; do
-    xcrun simctl spawn "$udid" defaults write "$domain" AutoFillPasswords -bool false
+    xcrun simctl spawn "$udid" defaults write "$domain" AutoFillPasswords -bool false \
+      || broken "the password setting was not written"
   done
   # An immediate restart loses what was just written.
   sleep 4
-  xcrun simctl shutdown "$udid"
+  xcrun simctl shutdown "$udid" || broken "$udid did not restart"
   boot "$udid"
   echo "phone: $device, ${runtime##*.}, $(uptime | sed 's/.*load/load/')"
   echo "$udid"

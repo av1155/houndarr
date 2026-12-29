@@ -19,6 +19,7 @@ class Phone:
         shots.mkdir(parents=True, exist_ok=True)
         self.origin = (0.0, 20.0)
         self.turned = False
+        self.opened = 0.0
         screen = json.loads(self.axe("describe-ui"))[0]["frame"]
         self.screen = (screen["width"], screen["height"])
 
@@ -47,9 +48,12 @@ class Phone:
         return booted.returncode != 0 or self.udid in booted.stdout
 
     def last(self) -> dict[str, Any]:
-        lines = self.log.read_text().splitlines()
-        report: dict[str, Any] = json.loads(lines[-1]) if lines else {}
-        return report
+        """The last report by a page opened since open(): a tab in the back can report too."""
+        for line in reversed(self.log.read_text().splitlines()):
+            report: dict[str, Any] = json.loads(line)
+            if report["born"] >= self.opened:
+                return report
+        return {}
 
     def settle(self, quiet: float = 0.6, cap: float = 12) -> dict[str, Any]:
         """The last report once none came for `quiet` seconds."""
@@ -63,14 +67,14 @@ class Phone:
         return seen
 
     def open(self, url: str) -> dict[str, Any]:
-        before = self.last().get("t", 0)
+        self.opened = time.time() * 1000
         subprocess.run(  # noqa: S603
             ["xcrun", "simctl", "openurl", self.udid, url],  # noqa: S607
             check=True,
             timeout=60,
         )
         end = time.time() + 40
-        while self.last().get("t", 0) == before and time.time() < end:
+        while not self.last() and time.time() < end:
             time.sleep(0.2)
         return self.settle()
 
@@ -100,7 +104,7 @@ class Phone:
         self.tap_at(x, y)
         end = time.time() + 4
         while time.time() < end:
-            if (seen := self.last())["taps"] != before:
+            if (seen := self.last())["touch"] and seen["taps"] != before:
                 return seen["touch"][0], seen["touch"][1]
             time.sleep(0.1)
         return None

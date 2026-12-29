@@ -57,7 +57,7 @@ Numbers miss what looks wrong: in the first run of this scenario the picture, no
 
 ## 5. An older iOS
 
-When the range touches focus, scrolling, a dialog or a field, and `xcrun simctl list runtimes` lists an older iOS too, do step 6, then steps 1 to 4 and step 6 again on it:
+When the range touches focus, scrolling, a dialog or a field, and `xcrun simctl list runtimes` lists an older iOS too, do step 6, then steps 1 to 4 and step 6 again on the newest of those, here 18.4:
 
 ```bash
 bash ~/houndarr-verify/<run>/bin/phone.sh up "iPhone SE (3rd generation)" 18.4

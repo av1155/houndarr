@@ -124,3 +124,18 @@ so playwright, pytest-playwright and pytest-rerunfailures come from
 first use. On Debian or Ubuntu, install the browser's system libraries
 once with `uv run --group e2e playwright install-deps <browser>`. The
 Browser E2E workflow installs the same locked group.
+
+What the browser suite can and can't show:
+
+- `@pytest.mark.browser_context_args(has_touch=True)` makes
+  `(pointer: coarse)` match in Chromium, Firefox and WebKit. None of them
+  has an on-screen keyboard or Safari's toolbars, so check a change to
+  focus, scrolling or a dialog on a simulated iPhone too (the
+  `release-verify` skill's phone scenario).
+- Playwright switches the browser's page cache off. Dispatching
+  `PageTransitionEvent('pagehide')` and then `('pageshow')` with
+  `persisted: true` in one `evaluate` stands in for Back;
+  `release-verify`'s `page-cache.sh` does the real thing.
+- WebKit on Linux scrolls in whole pixels, so after a scroll assert
+  `to_be_in_viewport(ratio=0.95)`, not 1, unless a scroll margin keeps
+  the element off the edge.

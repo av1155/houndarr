@@ -27,9 +27,9 @@ tag="${2:-$RV_PREV_TAG}"
 img="${3:-$RV_PREV_IMAGE}"
 off="${RV_FIXTURE_OFFSET:-3}"
 case "$off" in
-  '' | *[!0-9]*) echo "RV_FIXTURE_OFFSET must be an offset from 0 to 19" >&2; exit 2 ;;
+  '' | *[!0-9]*) echo "RV_FIXTURE_OFFSET must be an offset from 0 to $RV_PORT_LAST" >&2; exit 2 ;;
 esac
-[ "$off" -le 19 ] || { echo "RV_FIXTURE_OFFSET must be an offset from 0 to 19" >&2; exit 2; }
+[ "$off" -le "$RV_PORT_LAST" ] || { echo "RV_FIXTURE_OFFSET must be an offset from 0 to $RV_PORT_LAST" >&2; exit 2; }
 slug="$(printf '%s' "$tag" | tr -c 'a-z0-9\n' '-')"
 build="$RV_TMP/fx-$slug-build"
 tgz="$RV_FIXTURES/$tag-lived.tgz"

@@ -13,7 +13,7 @@ What the 1.14.0 verification ran into, rewritten for this skill's helpers. Read 
 - `docker system prune`, `docker volume prune`, removing anything `created.txt` does not list, `playwright-cli close-all`, or a `kill` of a PID the run did not start.
 - The e2e stack's names and ports (`houndarr-e2e`, `mock-sonarr`, `mock-radarr`, `arr-net`, ports 8877 and 9100) outside `browser-suite.sh`, which takes the `e2e-stack` lock first and refuses a stack that is up without it.
 - `:latest` as the old version: it moves at each release. Use `RV_PREV_IMAGE` and the other pinned tags.
-- Houndarr pointed at an *arr the run did not start, an image pull, `pnpm install` on the host, a manual `playwright install` (the one `browser-suite.sh` runs is the repo's own `just test-browser` step and downloads only a browser that is missing) or a kind node image, before the user's yes ([full.md](full.md), section 1).
+- Houndarr pointed at an *arr the run did not start, an image pull, `pnpm install` on the host, a manual `playwright install` (the ones `browser-suite.sh` and `page-cache.sh` run are the repo's own `just test-browser` step and download only a browser that is missing) or a kind node image, before the user's yes ([full.md](full.md), section 1).
 - Printing a secret: a master key file, a real API key or password, the widget key a check generates, a real *arr container's API key. The fixture's URL password, the `rv-<type>-key` keys `rv_add` sends and `RV_PASS` are test values and may appear in evidence. The leak check for `RV_PASS` in proxy-helm searches only proxy-helm's own files.
 
 ## Bash tool and shells
@@ -156,6 +156,23 @@ Every browser opens a server at `rv_bhost <label> <offset>`, its own host name: 
 - Call `wait_for_load_state('networkidle')` before inspecting. The webapp-testing skill's `with_server.py` is for native servers; the containers are already running, so run the scripts directly.
 - Polling the database through `docker exec` takes about 0.1 s a query, fast enough to act about a second after a cycle's first searched row.
 - Full-page screenshots draw the fixed nav bar over the content. PIL is not in the e2e group; crop with macOS `sips --cropToHeightWidth`.
+
+- The browser suite can't see what a page does after Back: Playwright switches the page cache off, and its WebKit has none. `page-cache.py` switches it back on in Chromium and Firefox and uses the real Safari. Playwright loses hold of a page that came back, so the page has to act by itself.
+- Run now is disabled while an instance fails, so a check that presses it needs a reachable mock.
+
+## Phone
+
+The phone scripts already handle these; know them before a check of your own.
+
+- A first fix for a message off screen passed in three test browsers and failed on an iPhone, because none of them has an on-screen keyboard. A scripted click raises no keyboard either, and safaridriver's taps land too high by the page's scroll distance. Use real taps through AXe.
+- `axe type` counts as a hardware keyboard, and iOS then hides its own until the two `com.apple.keyboard.preferences` values are 0 again and the phone has restarted. Tap the keys instead. An immediate restart loses the values: wait about 4 s.
+- iOS offers to save passwords ("Not Now"): once in place of the keyboard, at any password field, and iOS 18 again after a sign-in, on top of the page.
+- Safari keeps `/static/js/*.js?v=<version>` for good, and two builds share a version, so on the same phone and port the second build runs with the first one's scripts: 1.14.0 passed that way. `phone-walk.sh` refuses a second image on one phone; in a check of your own, give each build a new phone or its own port.
+- Safari counts positions from the corner of the page's visible part, also with the keyboard up and the page zoomed, which it does by 1.04 as soon as a field is tapped.
+- A finger that scrolls makes Safari's address bar small and the page 70 points taller, which can hide a bug; a page scrolled by a script keeps the full bar.
+- AXe turns a phone once per start (`axe rotate left` can report a failure the page did follow). After that its taps and the keys count from the upright phone's corner, and the bar above the keys from the turned one's. Turned through the Simulator app's menu, AXe loses track as well.
+- A new phone keeps the Mac busy for its first minutes (a load of 100 to 270 on 16 cores), and three at once took it to 700. Boot one at a time, and none beside a check that measures time.
+- The simulator shares the Mac's network, so the phone reaches Houndarr at `http://127.0.0.1:<port>`, as curl does.
 
 ## Helm, kind and Trivy
 

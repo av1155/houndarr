@@ -3,13 +3,18 @@
     python phone-walk.py PROXY_URL LOGFILE UDID SHOTS [--sideways]
 
 phone-walk.sh starts Houndarr, the proxy and this. Prints PASS or FAIL per step with the numbers
-the page reported, saves a picture per step, and ends with "phone-walk: PASS|FAIL". The pictures
-still need a look: numbers can't tell whether something looks wrong.
+the page reported, saves a picture per step, and ends with "phone-walk: PASS|FAIL|INCONCLUSIVE".
+The pictures still need a look: numbers can't tell whether something looks wrong.
+Exit: 0 PASS, 1 FAIL, 2 usage, 3 INCONCLUSIVE (the phone shut down, or is held the wrong way).
 """
 
+import contextlib
+import json
 import os
+import subprocess
 import sys
 import time
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -17,6 +22,7 @@ from typing import Any
 from phone import Phone
 
 Seen = dict[str, Any]
+BROKEN = (RuntimeError, OSError, subprocess.SubprocessError)
 
 # The instance phone-walk.sh adds.
 INSTANCE = "Phone"
@@ -32,6 +38,7 @@ class Walk:
         self.phone, self.url = phone, url
         self.bad = 0
         self.count = 0
+        self.lost = ""
 
     def judge(self, what: str, ok: bool, seen: Seen, *facts: str) -> None:
         self.count += 1
@@ -41,16 +48,31 @@ class Walk:
         self.phone.shot(f"{self.count:02d}-{what.replace(' ', '-')}")
 
     def step(self, run: Callable[[], None]) -> None:
+        if self.lost:
+            return
         try:
             run()
-        except RuntimeError as error:
+        except BROKEN as error:
+            if not self.phone.is_on():
+                self.lost = f"the phone shut down during {run.__name__}"
+                return
             self.bad += 1
             print(f"FAIL  {run.__name__}: {error}", flush=True)
-            self.phone.shot(f"stopped-{run.__name__}")
+            with contextlib.suppress(*BROKEN):
+                self.phone.shot(f"stopped-{run.__name__}")
+
+    def answered(self) -> str:
+        """Houndarr's last answer to htmx: the status and the address that was asked for."""
+        with urllib.request.urlopen(f"{self.url}/rv/answered", timeout=10) as reply:  # noqa: S310
+            last: str = json.load(reply)
+        return last
 
     def sign_in(self) -> None:
         phone = self.phone
-        phone.open(f"{self.url}/rv/go")
+        seen = phone.open(f"{self.url}/rv/go")
+        if seen["page"][0] > seen["page"][1]:
+            self.lost = "the phone is held sideways: phone.sh down, then up"
+            return
         phone.measure()
         phone.open(f"{self.url}/rv/out")
         phone.tap("Username")
@@ -77,8 +99,11 @@ class Walk:
         phone.tap(INSTANCE)
         time.sleep(1)
         seen = phone.settle()
-        chosen = "All instances" not in seen["controls"]
-        self.judge("instance filter applied", chosen, seen, "controls")
+        named = INSTANCE in seen["controls"] and "All instances" not in seen["controls"]
+        seen["answered"] = self.answered()
+        asked = seen["answered"].startswith("200 /api/logs/partial?")
+        chosen = named and asked and "instance_id=" in seen["answered"]
+        self.judge("instance filter applied", chosen, seen, "path", "answered", "controls")
 
     def add_instance(self) -> None:
         phone = self.phone
@@ -150,7 +175,12 @@ def main() -> int:
         print(f"RV_PASS=... {__doc__.splitlines()[2].strip()}", file=sys.stderr)
         return 2
     url, log, udid, shots = sys.argv[1:5]
-    walk = Walk(Phone(udid, Path(log), Path(shots)), url)
+    try:
+        phone = Phone(udid, Path(log), Path(shots))
+    except BROKEN as error:
+        print(f"phone-walk: INCONCLUSIVE ({error})")
+        return 3
+    walk = Walk(phone, url)
     upright = (
         walk.sign_in,
         walk.menu_and_logs,
@@ -161,8 +191,14 @@ def main() -> int:
     turned = (walk.sideways, walk.reset_dialog_sideways, walk.refused_password_sideways)
     for run in turned if "--sideways" in sys.argv else upright:
         walk.step(run)
-    print(f"phone-walk: {'PASS' if not walk.bad else f'FAIL ({walk.bad})'}")
-    return 1 if walk.bad else 0
+    if walk.bad:
+        print(f"phone-walk: FAIL ({walk.bad})")
+        return 1
+    if walk.lost:
+        print(f"phone-walk: INCONCLUSIVE ({walk.lost})")
+        return 3
+    print("phone-walk: PASS")
+    return 0
 
 
 if __name__ == "__main__":

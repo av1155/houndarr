@@ -8,6 +8,7 @@ which signs it in and leads to Settings (?to=/logs leads elsewhere). ?delay=MS o
 delays every later POST answer by MS, as a slower server would, and &fill=1 fills in the password
 form with new passwords that differ as soon as a finger touches one of its fields, after opening
 Admin with Safari's address bar left at full size. /rv/out signs it out and leads to the sign-in.
+/rv/answered tells the last answer htmx got to a GET: the status and the address.
 
 Each page gets a script that only reads. Whenever one of these changes it reports the path, the
 height of the page's visible part (it shrinks while the keyboard is up), where the controls are,
@@ -98,12 +99,13 @@ REPORTER = b"""<script>
 })();
 </script>"""
 
-# New passwords that differ: refused every time, and no failed sign-in is counted.
-FILL = b"""<script>
+# New passwords that differ: refused every time, and with the right current one no failed sign-in
+# is counted.
+FILL = """<script>
 document.addEventListener('focusin', (event) => {
   const form = event.target.closest?.('#admin-security form');
   if (!form) return;
-  form.current_password.value = 'ValidPass1!';
+  form.current_password.value = CURRENT;
   form.new_password.value = 'NewValidPass1!';
   form.new_password_confirm.value = 'OtherValidPass1!';
 });
@@ -126,6 +128,7 @@ class Proxy(BaseHTTPRequestHandler):
     log_path = ""
     delay = 0.0
     fill = b""
+    answered = ""
     lock = threading.Lock()
 
     def answer(self, status: int, headers: list[tuple[str, str]], body: bytes) -> None:
@@ -148,8 +151,10 @@ class Proxy(BaseHTTPRequestHandler):
     def sign_in(self) -> None:
         query = parse_qs(urlsplit(self.path).query)
         Proxy.delay = int(query.get("delay", ["0"])[0]) / 1000
-        Proxy.fill = FILL if "fill" in query else b""
-        form = urlencode({"username": "admin", "password": os.environ["RV_PASS"]}).encode()
+        password = os.environ["RV_PASS"]
+        current = json.dumps(password).replace("<", "\\u003c")
+        Proxy.fill = FILL.replace("CURRENT", current).encode() if "fill" in query else b""
+        form = urlencode({"username": "admin", "password": password}).encode()
         kind = {"Content-Type": "application/x-www-form-urlencoded"}
         _, headers, _ = self.ask("POST", "/login", form, kind)
         cookies = [(n, v) for n, v in headers if n.lower() == "set-cookie"]
@@ -166,6 +171,10 @@ class Proxy(BaseHTTPRequestHandler):
             gone = [("Set-Cookie", f"{name}=; Path=/; Max-Age=0") for name in COOKIES]
             self.answer(302, [*gone, ("Location", "/login"), ("Cache-Control", "no-store")], b"")
             return
+        if self.path == "/rv/answered":
+            said = json.dumps(self.answered).encode()
+            self.answer(200, [("Content-Type", "application/json")], said)
+            return
         if self.path == "/rv/report":
             with self.lock, open(self.log_path, "a") as log:
                 log.write(json.dumps({"t": round(time.time(), 2)} | json.loads(body)) + "\n")
@@ -175,7 +184,13 @@ class Proxy(BaseHTTPRequestHandler):
         headers.pop("Accept-Encoding", None)
         if self.command == "POST":
             time.sleep(self.delay)
-        status, reply, data = self.ask(self.command, self.path, body, headers)
+        try:
+            status, reply, data = self.ask(self.command, self.path, body, headers)
+        except OSError:
+            self.answer(502, [], b"")
+            return
+        if self.command == "GET" and self.headers.get("HX-Request"):
+            Proxy.answered = f"{status} {self.path}"
         kind = dict(reply).get("content-type", "")
         if kind.startswith("text/html") and b"</body>" in data:
             data = data.replace(b"</body>", REPORTER + self.fill + b"</body>", 1)

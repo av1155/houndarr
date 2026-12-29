@@ -9,8 +9,8 @@
 | Network and mocks | `phone-walk.sh`'s own `$(rv_n phone-<HHMMSS>)`, with a mock Sonarr under the alias `phone-mock` |
 | Volumes and fixtures | `phone-walk.sh`'s own `$(rv_n phone-<HHMMSS>)`, new; no fixture |
 | Locks | `simulator`, from `phone.sh up` to `phone.sh down` |
-| Time | about 6 minutes per iOS version: the phone up in 0.5 to 1.5, the upright walk 2, sideways 1, reading the pictures 2 |
-| Stop conditions | the Houndarr container exits or never logs `Application startup complete`. A machine without Xcode's simulator or the AXe CLI (`brew install cameroncooke/axe/axe`, a host install, so only after the user's yes): `phone.sh up` prints `phone: NOT RUN`, and the scenario is NOT RUN with that reason, never a pass |
+| Time | about 6 minutes per iOS version: the phone up in 0.5 to 1.5, the upright walk 2, sideways 1, reading the pictures 2. In the full tier it runs after lanes B and D, whose timing checks a booting phone would disturb |
+| Stop conditions | the Houndarr container exits or never logs `Application startup complete`. A machine without Xcode's simulator or the AXe CLI (`brew install cameroncooke/axe/axe`, a host install, so only after the user's yes): `phone.sh up` prints `phone: NOT RUN`, and the scenario is NOT RUN with that reason, never a pass. With Safari's remote automation off (quick.md, section 3, says where the user turns it on), step 2's Back part can't run and the scenario ends INCONCLUSIVE |
 | Bullet rows | anything a phone visitor meets: a dialog, a message that has to be seen, the menu, a field and the keyboard, the browser's Back button |
 
 No test browser has an on-screen keyboard, Safari's toolbars or its page cache on iOS, so a layout can pass the browser suite in three engines and still break here. In 1.15.0's cycle the first fix for a message off screen (#1069) did, and the second one broke on iOS 18 only.
@@ -35,7 +35,7 @@ bash ~/houndarr-verify/<run>/bin/phone-walk.sh
 
 It signs in with the on-screen keys, opens the menu and Logs, picks an instance in the Logs filter, opens the instance dialog and types a name, fills in and cancels the Factory reset dialog, and has a password change refused after moving the page up with a thumb. Then `page-cache.py` leaves each page and comes back with Safari's own Back.
 
-Expect: `phone: PASS`, every step `PASS`, and `page-cache-iphone: PASS`. The numbers in a line are points from the top of the page's visible part: `height` is how much of the page shows, less while the keyboard is up, and a box reads `[top, bottom, left, right]`. A `FAIL` that names a control or a key the tool did not find can be the tool's own: look at the picture `stopped-<step>.png` before calling it a finding.
+Expect: `phone: PASS`, every step `PASS`, and `page-cache-iphone: PASS`. The numbers in a line are points from the top of the page's visible part: `height` is how much of the page shows, less while the keyboard is up, and a box reads `[top, bottom, left, right]`. A `FAIL` that names a control or a key the tool did not find can be the tool's own: look at the picture `stopped-<step>.png` before calling it a finding. A phone that shut down, or that is still held sideways from step 3, ends the walk INCONCLUSIVE: `phone.sh down`, then start over at step 1. So does another image: one phone walks one image.
 
 ## 3. Walk sideways
 
@@ -49,7 +49,7 @@ Expect: `phone: PASS`.
 
 ## 4. Look at the pictures
 
-Numbers miss what looks wrong: in the first run of this scenario the picture, not a number, showed text running out of a card. Shrink each file in the two folders that the walks' `pictures:` lines name with `sips -Z 700 <file>` (the sideways ones with `sips -r 90 -Z 700 <file>`) and read it. In each one:
+Numbers miss what looks wrong: in the first run of this scenario the picture, not a number, showed text running out of a card. Read a small copy of each file in the two folders that the walks' `pictures:` lines name: `sips -Z 700 <file> --out <scratch folder>` (the sideways ones with `-r 90` too). In each one:
 
 - the field in use, the message or the buttons the step is about are whole, and nothing sits under the header, Safari's bars or the keyboard (Safari 26's address pill floats over the page while the keyboard is up; that is Safari's);
 - text and buttons stay inside their card or dialog;
@@ -57,7 +57,7 @@ Numbers miss what looks wrong: in the first run of this scenario the picture, no
 
 ## 5. An older iOS
 
-When the range touches focus, scrolling, a dialog or a field, and `xcrun simctl list runtimes` lists an older iOS too, repeat steps 1 to 3 on it after step 6:
+When the range touches focus, scrolling, a dialog or a field, and `xcrun simctl list runtimes` lists an older iOS too, do step 6, then steps 1 to 4 and step 6 again on it:
 
 ```bash
 bash ~/houndarr-verify/<run>/bin/phone.sh up "iPhone SE (3rd generation)" 18.4
@@ -71,7 +71,7 @@ Expect: the same. iOS 18 loses a page's second scroll while its keyboard closes,
 bash ~/houndarr-verify/<run>/bin/phone.sh down
 ```
 
-Expect: `phone: deleted <UDID>` and the lock released. `cleanup.sh --do` does the same for a phone left up.
+Expect: `phone: deleted <UDID>` and the lock released; a phone that is already gone counts as deleted. `cleanup.sh --do` does the same for a phone left up.
 
 ## Evidence to save
 

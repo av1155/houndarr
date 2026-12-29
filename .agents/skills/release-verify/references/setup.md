@@ -14,7 +14,7 @@ Both tiers start here. Steps 1 to 5 take about 2 minutes plus the image build; t
 | Port base (`RV_PORT_BASE`) | the first of 22 free ports given to the session; the quick tier uses offsets 0 to 4 only, and 20 and 21 when it runs the phone scenario |
 | Browser host (`RV_HOST`) | the session's host label; servers open as `<label>.<RV_HOST>.localhost:<port>` |
 | LAN IP (`RV_LAN_IP`) | `ipconfig getifaddr en0` |
-| Password (`RV_PASS`) | a test value, the same in every run: a restored fixture keeps the admin password of the run that built it |
+| Password (`RV_PASS`) | a test value without spaces or accents, which the phone scenario could not type, the same in every run: a restored fixture keeps the admin password of the run that built it |
 | Previous tag and image (`RV_PREV_TAG`, `RV_PREV_IMAGE`) | the newest `v*` tag below the release, `ghcr.io/av1155/houndarr:<tag>` |
 | Full tier only | `RV_OLDER_TAG` and `RV_OLDER_IMAGE`: an older stable tag when its schema or migration path differs from the previous tag's (blank otherwise). `RV_LONG_TAG` and `RV_LONG_IMAGE`: the oldest long-jump tag (v1.9.0 while it stays pullable). `RV_TARGET_VERSION`: the version the bump will set (blank for the quick tier). `RV_TRAEFIK_IMAGE`: the Traefik image proxy-helm runs |
 
@@ -141,7 +141,8 @@ All locks are directories in `~/.cache/houndarr-locks/` with an `owner` file (`<
 
 - `e2e-stack`: the browser suite's singleton stack (containers `houndarr-e2e`, `mock-sonarr`, `mock-radarr`, network `arr-net`, port 8877, image `houndarr:e2e`). `browser-suite.sh` takes it, checks no stack is up without it, runs `just e2e-up`, the suite and `just e2e-down`, and releases it; when it fails or is killed, an EXIT trap tears the stack down and releases the lock (after a SIGKILL, use `unlock.sh` under the id `browser` or the caller's). The main session broadcasts the take and the release when its session rules ask for that: while the suite runs in the background, the take time is in the lock's `owner` file (`~/.cache/houndarr-locks/e2e-stack/owner`), and the script prints the release when it ends.
 - `chrome`: one Claude in Chrome walk at a time. Take it right before a walk and release it right after, not for the whole scenario.
-- `simulator`: one simulated iPhone at a time. `phone.sh up` takes it and `phone.sh down` releases it, and `cleanup.sh --do` runs `down` for a phone left up. It covers this skill's runs only: a phone another project booted stays as it is.
+- `safari`: this Mac's Safari takes one automation window at a time. `page-cache.sh` takes it for its Safari part, waiting up to 2 minutes, and releases it, also when it is stopped.
+- `simulator`: one simulated iPhone at a time. `phone.sh up` takes it and `phone.sh down` releases it, also when the phone is already gone, and `cleanup.sh --do` runs `down` for a phone left up. It covers this skill's runs only: a phone another project booted stays as it is.
 - `fixture-<tag>` (`fixture-v1-2-3`): held from `fixture-build.sh start` to `export`. A `start` that fails releases it and forgets the build, so `start` can run again; to give up a build after a later phase fails, release it with `unlock.sh` under the id the phases ran with (`fixture` by default).
 
 ## Cleanup

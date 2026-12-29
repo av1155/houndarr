@@ -378,6 +378,15 @@ rv_unlock() {  # rv_unlock NAME: release a lock this run and agent hold; never a
   esac
 }
 
+rv_end_children() {  # rv_end_children: for a script's EXIT trap: stop what the script still runs, waiting up to 15 s
+  local _rv_i=0
+  pkill -P $$ 2> /dev/null
+  while pgrep -P $$ > /dev/null && [ "$_rv_i" -lt 75 ]; do
+    sleep 0.2
+    _rv_i=$((_rv_i + 1))
+  done
+}
+
 rv_cleanup() {  # rv_cleanup [--do]: list, or with --do remove, what created.txt records and a phone left up
   local _rv_kind _rv_name
   for _rv_kind in container network volume image; do
@@ -396,12 +405,8 @@ rv_cleanup() {  # rv_cleanup [--do]: list, or with --do remove, what created.txt
       fi
     done
   done
-  [ -f "$RV_TMP/phone-udid" ] || return 0
-  if [ "${1:-}" = --do ]; then
-    bash "$RV_BIN/phone.sh" down
-  else
-    echo "present  phone $(cut -d' ' -f1 "$RV_TMP/phone-udid")"
-  fi
+  [ "${1:-}" = --do ] && set -- down || set -- list
+  bash "$RV_BIN/phone.sh" "$1"
 }
 
 rv_selftest() {  # rv_selftest: print the run's parameters and check worktree, Docker, ports, LAN IP, images, locks and tools

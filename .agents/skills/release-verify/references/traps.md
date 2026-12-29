@@ -162,12 +162,12 @@ Every browser opens a server at `rv_bhost <label> <offset>`, its own host name: 
 
 ## Phone
 
-`phone.sh`, `phone-proxy.py` and `phone.py` already handle these; know them before a check of your own.
+The phone scripts already handle these; know them before a check of your own.
 
 - A first fix for a message off screen passed in three test browsers and failed on an iPhone, because none of them has an on-screen keyboard. A scripted click raises no keyboard either, and safaridriver's taps land too high by the page's scroll distance. Use real taps through AXe.
 - `axe type` counts as a hardware keyboard, and iOS then hides its own until the two `com.apple.keyboard.preferences` values are 0 again and the phone has restarted. Tap the keys instead. An immediate restart loses the values: wait about 4 s.
 - iOS offers to save passwords ("Not Now"): once in place of the keyboard, at any password field, and iOS 18 again after a sign-in, on top of the page.
-- Safari keeps `/static/js/*.js?v=<version>` for good, and two builds share a version, so give each build its own port.
+- Safari keeps `/static/js/*.js?v=<version>` for good, and two builds share a version, so on the same phone and port the second build runs with the first one's scripts: 1.14.0 passed that way. `phone-walk.sh` refuses a second image on one phone; in a check of your own, give each build a new phone or its own port.
 - Safari counts positions from the corner of the page's visible part, also with the keyboard up and the page zoomed, which it does by 1.04 as soon as a field is tapped.
 - A finger that scrolls makes Safari's address bar small and the page 70 points taller, which can hide a bug; a page scrolled by a script keeps the full bar.
 - AXe turns a phone once per start (`axe rotate left` can report a failure the page did follow). After that its taps and the keys count from the upright phone's corner, and the bar above the keys from the turned one's. Turned through the Simulator app's menu, AXe loses track as well.

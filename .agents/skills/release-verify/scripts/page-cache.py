@@ -13,7 +13,7 @@ the fault, so the page acts by itself when it returns and stores what it saw.
 Prints one line per case, then "page-cache-ENGINE: PASS|FAIL|INCONCLUSIVE|NOT RUN".
 Pass: every case came out of the browser's page cache and did its job.
 Exit: 0 PASS, 1 FAIL, 2 usage, 3 INCONCLUSIVE (a page was not kept, a step could not be taken,
-or the run broke off), 4 NOT RUN (the browser did not start: it is not installed, or Safari's
+the browser was busy or the run broke off), 4 NOT RUN (the browser is not installed, or Safari's
 remote automation is off).
 """
 
@@ -21,6 +21,7 @@ import argparse
 import contextlib
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -39,7 +40,7 @@ TOGGLE = """[...document.querySelectorAll('#instance-tbody button')]
   .find((button) => /^(Disable|Enable)$/.test(button.textContent.trim()))"""
 
 SWITCH = f"window.__was = {TOGGLE}.textContent; {TOGGLE}.click()"
-SWITCHED = f"{TOGGLE}?.textContent !== window.__was"
+SWITCHED = f"!!{TOGGLE} && {TOGGLE}.textContent !== window.__was"
 
 # (path, what a person does, the click, true once it worked)
 CASES = [
@@ -70,8 +71,8 @@ CASES = [
         "Run now",
         """const button = document.querySelector('.dash-run-now');
            if (button.disabled) throw 'Run now is disabled, as it is while an instance fails';
-           performance.clearResourceTimings(); button.click()""",
-        "performance.getEntriesByType('resource').some((entry) => entry.name.includes('run-now'))",
+           button.click()""",
+        "!!document.querySelector('.dash-run-now.is-success')",
     ),
     ("/settings", "instance switched", SWITCH, SWITCHED),
     ("/settings", "and back again", SWITCH, SWITCHED),
@@ -79,8 +80,7 @@ CASES = [
 
 ON_RETURN = """
 localStorage.removeItem(KEY);
-addEventListener('pageshow', (event) => {
-  if (!event.persisted) { localStorage.setItem(KEY, 'reloaded'); return; }
+addEventListener('pageshow', () => {
   setTimeout(() => {
     try { ACT } catch (error) { localStorage.setItem(KEY, 'error: ' + error); return; }
     const started = Date.now();
@@ -160,10 +160,10 @@ class SafariDriver:
         try:
             self._wait_until_up()
             reply = self._call("/session", {"capabilities": {"alwaysMatch": wanted}})
-        except (OSError, RuntimeError):
+            self.session = reply["sessionId"]
+        except BaseException:
             self.close()
             raise
-        self.session = reply["sessionId"]
 
     def _wait_until_up(self) -> None:
         for _ in range(100):
@@ -206,11 +206,19 @@ class SafariDriver:
             with contextlib.suppress(OSError, RuntimeError):
                 self._call(f"/session/{self.session}", None, "DELETE")
         self.process.terminate()
-        self.process.wait(10)
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
 
 
 def brief(error: Exception) -> str:
     return (str(error).splitlines() or [type(error).__name__])[0][:200]
+
+
+def cannot_run(error: Exception) -> bool:
+    """Not installed or not allowed on this machine, unlike a browser that is only busy."""
+    return any(sign in str(error) for sign in ("remote automation", "Executable doesn't exist"))
 
 
 def check(driver: PlaywrightDriver | SafariDriver, base: str, case: tuple[str, ...]) -> str:
@@ -251,6 +259,8 @@ def main() -> int:
         print("page-cache: needs RV_PASS, and --udid with iphone only", file=sys.stderr)
         return 2
     base = args.base.rstrip("/")
+    # A killed run still has to close its browser: Safari takes one automation window at a time.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(3))
     seen: list[str] = []
     unproven = ""
     with sync_playwright() as playwright:
@@ -260,9 +270,10 @@ def main() -> int:
                 driver = SafariDriver(args.udid)
             else:
                 driver = PlaywrightDriver(playwright, args.engine, base)
-        except (OSError, RuntimeError, PlaywrightError) as error:
-            print(f"{label}: NOT RUN ({brief(error)})")
-            return 4
+        except Exception as error:  # noqa: BLE001
+            missing = cannot_run(error)
+            print(f"{label}: {'NOT RUN' if missing else 'INCONCLUSIVE'} ({brief(error)})")
+            return 4 if missing else 3
         try:
             if not sign_in(driver, base, password):
                 print(f"{label}: INCONCLUSIVE (signed out, or no enabled instance)")
@@ -271,10 +282,11 @@ def main() -> int:
                 seen.append(check(driver, base, case))
                 verdict = {"works": "PASS", "dead": "FAIL"}.get(seen[-1], "??  ")
                 print(f"{verdict}  {args.engine} {case[0]}, {case[1]}: {seen[-1]}")
-        except (OSError, RuntimeError, PlaywrightError) as error:
+        except Exception as error:  # noqa: BLE001
             unproven = brief(error)
         finally:
-            driver.close()
+            with contextlib.suppress(Exception):
+                driver.close()
     if "dead" in seen:
         print(f"{label}: FAIL")
         return 1

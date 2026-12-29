@@ -33,6 +33,19 @@ class Phone:
             raise RuntimeError(f"axe {args[0]}: {(done.stderr or done.stdout).strip()[:200]}")
         return done.stdout
 
+    def is_on(self) -> bool:
+        """False only when the simulator says so, not when it can't be asked."""
+        try:
+            booted = subprocess.run(
+                ["xcrun", "simctl", "list", "devices", "booted"],  # noqa: S607
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            return True
+        return booted.returncode != 0 or self.udid in booted.stdout
+
     def last(self) -> dict[str, Any]:
         lines = self.log.read_text().splitlines()
         report: dict[str, Any] = json.loads(lines[-1]) if lines else {}
@@ -202,10 +215,9 @@ class Phone:
         if "go" not in keys and "return" not in keys:
             raise RuntimeError("the on-screen keyboard is not up")
         for sign in text:
-            for switch in ("shift", "letters", "numbers", "symbols"):
-                if sign in keys:
-                    break
-                if switch in keys and (switch != "shift" or sign.swapcase() in keys):
+            # From the signs, letters come back small, so shift is the second key to a capital.
+            for switch in ("letters", "shift") if sign.isalpha() else ("numbers", "symbols"):
+                if sign not in keys and switch in keys:
                     self.press(keys[switch])
                     keys = self.keys()
             if sign not in keys:

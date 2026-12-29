@@ -5014,6 +5014,10 @@ def test_admin_cards_hold_their_text_and_buttons(
     # With a key, its card also shows two timestamps, each one long word.
     _open_api_key_reveal(page)
     page.set_viewport_size({"width": width, "height": 700})
+    reveal = "#api-key-reveal-modal"
+    # Without the key itself, which breaks anywhere.
+    assert page.evaluate(_SPLIT_WORDS, f"{reveal} :is(h2, p, .alert, button)") == []
+    assert page.evaluate(_PAST_THE_EDGE, reveal) == []
     page.goto(f"{houndarr_url}/settings")
     message = _refuse_a_password_change(page, console_guard)
     message.evaluate("e => { e.textContent = 'incomprehensibilities'.repeat(4); }")

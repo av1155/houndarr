@@ -4984,6 +4984,24 @@ _PAST_THE_EDGE = """(selectors) => {
 }"""
 
 
+_SPLIT_WORDS = """(selectors) => {
+  const split = [];
+  document.querySelectorAll(selectors).forEach((box) => {
+    const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (texts.nextNode()) {
+      for (const word of texts.currentNode.data.matchAll(/(?<![a-z])[a-z]{2,14}(?![a-z])/gi)) {
+        range.setStart(texts.currentNode, word.index);
+        range.setEnd(texts.currentNode, word.index + word[0].length);
+        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+        if (lines.size > 1) split.push(word[0]);
+      }
+    }
+  });
+  return split;
+}"""
+
+
 @pytest.mark.integration
 # 188 is a 375 px wide phone at 200 percent page zoom.
 @pytest.mark.parametrize("width", [375, 320, 188])
@@ -5009,6 +5027,7 @@ def test_admin_cards_hold_their_text_and_buttons(
     assert message.evaluate("e => e.scrollWidth <= e.clientWidth")
     toggle = page.locator("#admin-toggle")
     _expect_text_to_end_before(toggle.locator("p"), toggle.locator(".admin-chevron"))
+    assert page.evaluate(_SPLIT_WORDS, "#admin-toggle, #admin-body") == []
 
 
 @pytest.mark.integration

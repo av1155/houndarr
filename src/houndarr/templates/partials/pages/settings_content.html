@@ -406,9 +406,12 @@
   }
   /* Phones at 200 percent page zoom. */
   @media (max-width: 319px) {
+    #admin-toggle,
     #admin-body > div,
-    #admin-body .rounded-container,
-    .neutral-row, .danger-row { padding-inline: 0.5rem; }
+    #admin-body .rounded-container:not(dialog),
+    .neutral-row, .danger-row, .toggle-row { padding-inline: 0.5rem; }
+    #admin-toggle { gap: 0.5rem; }
+    #admin-toggle .admin-icon { display: none; }
     .toggle-row { flex-wrap: wrap; }
   }
 

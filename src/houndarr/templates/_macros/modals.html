@@ -1,19 +1,18 @@
 {#-
   Shared modal shell macros.
 
-  Houndarr renders three modals: a native `<dialog>` for the
-  changelog (changelog_modal.html), a native `<dialog>` for
-  add-instance (settings_content.html), and a hand-built
-  `<div class="confirm-dialog">` for the shared admin confirm
-  prompt (admin/confirm_dialog.html).  The first two share an
-  outer surface class string and the same Station shadow stack;
-  the third uses the BEM .confirm-dialog__backdrop /
-  .confirm-dialog__panel pair styled by app.css.
+  Every modal is a native `<dialog>`.  The changelog
+  (changelog_modal.html), add-instance (settings_content.html)
+  and API key (admin/api_key.html) ones share an outer surface
+  class string and the same Station shadow stack.  The shared
+  admin confirm prompt (admin/confirm_dialog.html) fills the
+  window and draws its own BEM .confirm-dialog__backdrop /
+  .confirm-dialog__panel pair, styled in settings_content.html.
 
   Both shells are exposed as `{% call %}` macros so the per-modal
   body, header, and footer markup stays in the consumer template.
   The macros own ONLY the outer wrapper attributes, the
-  shadow-modal utility class on the <dialog> (defined in
+  shadow-modal utility class on the shared <dialog> (defined in
   src/houndarr/static/css/input.css under @utility), and (for
   confirm_dialog_shell) the backdrop + panel divs that every
   consumer composes the same way.
@@ -35,7 +34,7 @@
 
 
 {#- dialog_shell: the native <dialog> shell shared by the
-    changelog modal and the add-instance modal.
+    changelog, add-instance and API key modals.
 
     Args:
       id:       required dialog id.  Used by the per-modal
@@ -48,8 +47,8 @@
                 listed in `@source inline(...)` directives in
                 `static/css/input.css` or the rule disappears from
                 the production CSS bundle.  Two values are used in
-                production: "42rem" (changelog) and "52rem"
-                (add-instance).
+                production: "42rem" (changelog, API key) and
+                "52rem" (add-instance).
       aria_labelledby: optional id of the heading the dialog
                 names.  The changelog modal sets this to its
                 title id; the add-instance modal leaves it None
@@ -78,29 +77,30 @@
 {#- confirm_dialog_shell: the BEM confirm-dialog wrapper shared
     by the admin maintenance + danger flows.
 
-    Renders the outer div, the click-outside backdrop, and the
-    panel div whose inner content (form + bullets + buttons)
-    comes from the caller block.
+    Renders the outer <dialog>, the click-outside backdrop, and
+    the panel div whose inner content (form + bullets + buttons)
+    comes from the caller block.  The panel takes the first focus,
+    which the browser gives as the dialog opens: iOS would not
+    scroll to a field focused that early, and the JS controller
+    focuses it a moment later.
 
     Args:
       id:               outer wrapper id.  Defaults to
                         "confirm-dialog" because the JS
-                        controller (static/js/admin.js) hard-codes
-                        that id; tests can override.
+                        controller (static/js/settings.js)
+                        hard-codes that id; tests can override.
       aria_labelledby:  id of the heading the dialog names.
                         Defaults to "confirm-title", the heading
                         the consumer renders inside the panel. -#}
 {%- macro confirm_dialog_shell(id="confirm-dialog", aria_labelledby="confirm-title") -%}
-<div
+<dialog
   id="{{ id }}"
-  class="confirm-dialog hidden"
-  role="dialog"
-  aria-modal="true"
+  class="confirm-dialog"
   aria-labelledby="{{ aria_labelledby }}"
 >
   <div class="confirm-dialog__backdrop" data-dismiss-confirm></div>
-  <div class="confirm-dialog__panel rounded-container border border-border-default bg-surface-1" data-modal-scroll>
+  <div class="confirm-dialog__panel rounded-container border border-border-default bg-surface-1" data-modal-scroll tabindex="-1" autofocus>
 {{ caller() }}
   </div>
-</div>
+</dialog>
 {%- endmacro %}

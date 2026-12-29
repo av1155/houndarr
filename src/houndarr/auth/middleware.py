@@ -30,6 +30,7 @@ from houndarr.auth.setup import is_setup_complete
 from houndarr.base_path import app_url, route_path
 from houndarr.config import get_settings
 from houndarr.repositories import widget_api_key as _widget_api_key_repo
+from houndarr.routes._htmx import hx_redirect_response, is_hx_request
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,21 @@ _LOGOUT_PATH = "/logout"
 def _is_static_path(path: str) -> bool:
     """Return True for the static mount, bounded so ``/staticx`` stays protected."""
     return path == _STATIC_PATH or path.startswith(f"{_STATIC_PATH}/")
+
+
+def _redirect_page(request: Request, path: str) -> Response:
+    """Send the browser to *path*, also when htmx made the request.
+
+    The browser follows a 302 before htmx sees it, and htmx would swap
+    the page found there into the current one, so it gets ``HX-Redirect``
+    instead.  A history restore keeps the 302: htmx ignores the header
+    there and swaps the answer into the whole body.
+    """
+    url = app_url(request, path)
+    if is_hx_request(request):
+        empty = Response(status_code=204, headers={"Cache-Control": "no-store"})
+        return hx_redirect_response(empty, url)
+    return RedirectResponse(url=url, status_code=302)
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -139,7 +155,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         )
 
     # ------------------------------------------------------------------
-    # Builtin auth path (existing behaviour, unchanged)
+    # Builtin auth path
     # ------------------------------------------------------------------
 
     async def _dispatch_builtin(
@@ -158,10 +174,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         setup_done = await is_setup_complete()
         if not setup_done:
-            return RedirectResponse(url=app_url(request, "/setup"), status_code=302)
+            return _redirect_page(request, "/setup")
 
         if not await validate_session(request):
-            return RedirectResponse(url=app_url(request, "/login"), status_code=302)
+            return _redirect_page(request, "/login")
 
         # CSRF check on state-changing methods
         if request.method in _CSRF_PROTECTED_METHODS and not await validate_csrf(request):

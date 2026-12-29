@@ -357,6 +357,7 @@
 .btn {
   height: auto;
   min-height: 0;
+  max-width: 100%;
   font-weight: 500;
 }
 
@@ -434,6 +435,7 @@
   border-left: 3px solid var(--color-border-default);
   border-radius: 0 var(--radius-inset) var(--radius-inset) 0;
   padding: 0.75rem 1rem;
+  overflow-wrap: anywhere;
 }
 .alert-soft.alert-success {
   background-color: var(--color-success-bg);
@@ -508,7 +510,7 @@
 /* Tailwind v4 Preflight compatibility shims.
    Preflight removed the automatic `margin: auto` on <dialog>, which
    Houndarr relies on for centered modals (changelog, add-instance,
-   confirm), so it's restored here. Preflight also flipped the default
+   API key), so it's restored here. Preflight also flipped the default
    button cursor back to the UA default; an interactive sysadmin button
    should still read as clickable, so pointer is re-enabled. */
 @layer base {

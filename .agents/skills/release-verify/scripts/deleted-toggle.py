@@ -49,11 +49,6 @@ RECORDER = """
 }
 """
 
-CONFIRM_OPEN = (
-    "() => { const d = document.getElementById('confirm-dialog');"
-    " return !!d && !d.classList.contains('hidden'); }"
-)
-
 
 def _utc() -> str:
     return datetime.now(UTC).strftime("%H:%M:%S.%f")[:-3]
@@ -84,7 +79,7 @@ def _run(
     out["name"] = name
 
     row_a.get_by_role("button", name="Delete", exact=True).click(timeout=5000)
-    page_a.wait_for_function(CONFIRM_OPEN, timeout=5000)
+    page_a.locator("#confirm-dialog").wait_for(state="visible", timeout=5000)
     page_a.wait_for_timeout(400)
     body = page_a.locator("#confirm-body").inner_text().strip()
     out["a_confirm_body"] = body

@@ -199,19 +199,17 @@ class TestConfirmDialogShell:
     def test_default_args_byte_equal(self, render_macro: Callable[[str], str]) -> None:
         src = _IMPORT + "{% call modals.confirm_dialog_shell() %}FORM{% endcall %}"
         expected = (
-            "<div\n"
+            "<dialog\n"
             '  id="confirm-dialog"\n'
-            '  class="confirm-dialog hidden"\n'
-            '  role="dialog"\n'
-            '  aria-modal="true"\n'
+            '  class="confirm-dialog"\n'
             '  aria-labelledby="confirm-title"\n'
             ">\n"
             '  <div class="confirm-dialog__backdrop" data-dismiss-confirm></div>\n'
             '  <div class="confirm-dialog__panel rounded-container border '
-            'border-border-default bg-surface-1" data-modal-scroll>\n'
+            'border-border-default bg-surface-1" data-modal-scroll tabindex="-1" autofocus>\n'
             "FORM\n"
             "  </div>\n"
-            "</div>"
+            "</dialog>"
         )
         assert render_macro(src) == expected
 
@@ -221,19 +219,17 @@ class TestConfirmDialogShell:
             'aria_labelledby="other-title") %}X{% endcall %}'
         )
         expected = (
-            "<div\n"
+            "<dialog\n"
             '  id="other-confirm"\n'
-            '  class="confirm-dialog hidden"\n'
-            '  role="dialog"\n'
-            '  aria-modal="true"\n'
+            '  class="confirm-dialog"\n'
             '  aria-labelledby="other-title"\n'
             ">\n"
             '  <div class="confirm-dialog__backdrop" data-dismiss-confirm></div>\n'
             '  <div class="confirm-dialog__panel rounded-container border '
-            'border-border-default bg-surface-1" data-modal-scroll>\n'
+            'border-border-default bg-surface-1" data-modal-scroll tabindex="-1" autofocus>\n'
             "X\n"
             "  </div>\n"
-            "</div>"
+            "</dialog>"
         )
         assert render_macro(src) == expected
 
@@ -249,5 +245,5 @@ class TestConfirmDialogShell:
         result = render_macro(src)
         panel_open = result.index('class="confirm-dialog__panel')
         marker = result.index("MARKER")
-        panel_close_at = result.index("</div>\n</div>")
+        panel_close_at = result.index("</div>\n</dialog>")
         assert panel_open < marker < panel_close_at

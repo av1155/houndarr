@@ -176,7 +176,7 @@ Walk, for each variant:
 
    Expect every request path to start with the base and none to answer 404 or 5xx, with `static/js/app.js` among them answering 200 as the control that the page ran; no console errors.
 5. Open `<base>/logs` with a filter (pick an action in the filter bar), then reload. Expect the filter's query to stay under the base and the reload to give the full page: `RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/page-read.sh" strip-read "$(rv_bhost strip 19)$RV_PX_BASE" '/logs?hide_system=false' headings` shows `shell` all true and `pageKey` `logs`.
-6. Settings, Admin: click `#admin-toggle` before any Admin action. Open What's new (dismiss it with Got it), then Reset instances and Clear logs. `#confirm-dialog` is a div shown by removing its `hidden` class: wait for `!d.classList.contains('hidden')` before clicking `#confirm-go`, and give the click a timeout shorter than any response wait around it. Expect each action's flash, no 4xx or 5xx, every request under the base.
+6. Settings, Admin: click `#admin-toggle` before any Admin action. Open What's new (dismiss it with Got it), then Reset instances and Clear logs. `#confirm-dialog` is a native `<dialog>`: wait for `d.open` before clicking `#confirm-go`, and give the click a timeout shorter than any response wait around it. Expect each action's flash, no 4xx or 5xx, every request under the base.
 7. Settings, Account: change the password to `${RV_PASS}-2`, log out with `button.nav-logout` (a role lookup for Log out finds the hidden mobile button), and log in with the new password. Expect the logout to land on `<base>/login` and the login on `<base>/`.
 8. Last, Admin factory reset with the phrase the dialog asks for and the current password. Expect the page to land on `<base>/setup`.
 

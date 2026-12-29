@@ -81,7 +81,8 @@ function initDashboardPage() {
 
     function completeRunNowRequest(button, statusCode) {
       const startedAtToken = button.dataset.runNowStartedAt;
-      const startedAt  = Number(startedAtToken || 0);
+      if (!startedAtToken) return;
+      const startedAt  = Number(startedAtToken);
       const elapsed    = Math.max(0, Date.now() - startedAt);
       const waitForMin = Math.max(0, RUN_NOW_MIN_RUNNING_MS - elapsed);
       const outcome    = statusCode >= 200 && statusCode < 300 ? 'success' : 'error';
@@ -1000,6 +1001,19 @@ function initDashboardPage() {
         if (!triggerEl || !triggerEl.matches('[data-run-now-btn="true"]')) return;
         const statusCode = evt.detail.xhr ? evt.detail.xhr.status : 0;
         completeRunNowRequest(triggerEl, statusCode);
+      },
+      { signal },
+    );
+
+    // Safari fails a request as its page is left. Without its token, the
+    // button's pending timers no longer show that after Back.
+    window.addEventListener(
+      'pagehide',
+      function () {
+        document.querySelectorAll('[data-run-now-started-at]').forEach(function (button) {
+          delete button.dataset.runNowStartedAt;
+          setRunNowButtonState(button, 'idle');
+        });
       },
       { signal },
     );

@@ -138,6 +138,8 @@ class Proxy(BaseHTTPRequestHandler):
         self.send_response(status)
         for name, value in headers:
             if name.lower() not in HOP:
+                # A line break, as ?to= can hold one, would start a header of its own.
+                name, value = (part.replace("\r", "").replace("\n", "") for part in (name, value))
                 self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

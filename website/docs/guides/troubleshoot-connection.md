@@ -48,11 +48,21 @@ Checks:
 5. Default internal ports: Sonarr 8989, Radarr 7878, Lidarr 8686,
    Readarr 8787, Whisparr v2 and v3 both 6969.
 6. When the *arr instance runs directly on the container host
-   rather than in the same stack, use
+   rather than in the same stack, use the host's own address, such as
+   `http://192.168.1.10:<port>`, or
    `http://host.docker.internal:<port>` (Docker) or
-   `http://host.containers.internal:<port>` (Podman). Both are
-   runtime-provided aliases for the host and use the published
-   port on the host side.
+   `http://host.containers.internal:<port>` (Podman). All three use
+   the published port on the host side. On Linux, Docker knows
+   `host.docker.internal` only when you add it to the Houndarr
+   service in your `docker-compose.yml`:
+
+   ```yaml
+   extra_hosts:
+     - "host.docker.internal:host-gateway"
+   ```
+
+   With `docker run`, add
+   `--add-host host.docker.internal:host-gateway`.
 7. Check that the URL does not have a trailing slash.
 8. When **Test Connection** names an HTTP status, the *arr or a proxy
    in front of it answered with an error.

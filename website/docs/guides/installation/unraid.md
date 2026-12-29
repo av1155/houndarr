@@ -67,7 +67,8 @@ holds two files:
 Lose `houndarr.masterkey` and every stored *arr API key becomes
 unrecoverable. You will have to re-enter each key by hand. Back up
 the whole `/mnt/user/appdata/houndarr` path with whatever tool you
-already use for appdata (CA Backup, rsync, Duplicati).
+already use for appdata, as described in
+[Backup and Restore](/docs/guides/backup-and-restore).
 
 :::
 
@@ -100,18 +101,41 @@ Traefik). Leaving it `false` is correct for plain-HTTP LAN access.
 
 ### Trusted Proxies (`HOUNDARR_TRUSTED_PROXIES`)
 
-Default: empty. When Houndarr sits behind a reverse proxy, set this
-to the proxy container's IP, or to the Docker network's CIDR such as
-`172.17.0.0/16`, so the login rate limiter sees real client IPs via
-`X-Forwarded-For`. Leaving empty is correct when no proxy is in
-front.
+Default: empty. Leaving empty is correct when no proxy is in front.
+Behind a reverse proxy, set this to the proxy container's own IP, so
+the login rate limiter sees real client IPs via `X-Forwarded-For`.
+[Trusted proxies](/docs/guides/reverse-proxy#trusted-proxies) says why
+the whole Docker network doesn't belong here.
+
+The proxy needs an IP that stays the same:
+
+1. Under **Settings > Docker**, in the advanced view, set **Preserve
+   user defined networks** to **Yes**. Then create a network in the
+   Unraid terminal:
+
+   ```bash
+   docker network create --subnet 172.30.0.0/24 proxy
+   ```
+
+2. In the proxy's template, set **Network Type** to **Custom : proxy**
+   and **Fixed IP address** to `172.30.0.250`.
+3. In Houndarr's template, set **Network Type** to **Custom : proxy**
+   and enter `172.30.0.250` in this field.
+4. In the proxy, forward to `http://houndarr:8877`. If it forwards to
+   the server's IP, Houndarr sees Docker's gateway in place of the
+   proxy.
+
+[Nginx Proxy Manager](/docs/guides/reverse-proxy#nginx-proxy-manager)
+needs one more line.
 
 ### Auth Mode (`HOUNDARR_AUTH_MODE`)
 
 Default: `builtin`. Houndarr uses its own login page and session
 cookies. Leave as `builtin` unless you route Houndarr through
 Authentik, Authelia, or oauth2-proxy; in that case switch to
-`proxy`.
+`proxy` and remove the **Web UI Port** field, so nobody can reach
+Houndarr around the proxy. The other settings are in
+[SSO Proxy Auth](/docs/guides/sso-proxy-auth).
 
 ### Auth Proxy Header (`HOUNDARR_AUTH_PROXY_HEADER`)
 
@@ -144,6 +168,9 @@ Apply the template. The container pulls and starts. Then:
 1. Open `http://<your-unraid-ip>:8877` in a browser.
 2. Follow [First-Run Setup](/docs/guides/first-run-setup) to
    create your admin account and add instances.
+
+To move to a new version later, see
+[Updating](/docs/guides/installation/docker#updating).
 
 ## Defaults are conservative on purpose
 

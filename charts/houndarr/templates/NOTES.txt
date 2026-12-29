@@ -6,9 +6,9 @@ Access the UI via port-forward:
 
   kubectl port-forward -n {{ .Release.Namespace }} \
     svc/{{ include "houndarr.fullname" . }}-web \
-    {{ .Values.service.port }}:{{ .Values.service.port }}
+    8877:{{ .Values.service.port }}
 
-  Then open: http://localhost:{{ .Values.service.port }}{{ include "houndarr.urlBase" . }}/
+  Then open: http://localhost:8877{{ include "houndarr.urlBase" . }}/
 
 {{- if .Values.ingress.enabled }}
 

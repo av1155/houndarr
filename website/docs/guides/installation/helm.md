@@ -39,7 +39,7 @@ helm install houndarr oci://ghcr.io/av1155/charts/houndarr \
   --set securityMode=nonroot
 ```
 
-**With Ingress and TLS** (replace CIDRs with your Ingress controller's pod CIDR):
+**With Ingress and TLS** (replace `10.244.0.0/16` with the pod network your Ingress controller is in):
 
 ```bash
 helm install houndarr oci://ghcr.io/av1155/charts/houndarr \
@@ -51,6 +51,8 @@ helm install houndarr oci://ghcr.io/av1155/charts/houndarr \
   --set env.secureCookies=true \
   --set "env.trustedProxies=10.244.0.0/16"
 ```
+
+Houndarr then trusts every pod in that network. With [proxy sign-in](/docs/guides/sso-proxy-auth), any of them can sign in under any name. The [Kubernetes guide](./kubernetes#ingress) shows how to keep them out, and how to create the TLS secret.
 
 ### Upgrading
 
@@ -64,7 +66,7 @@ helm upgrade houndarr oci://ghcr.io/av1155/charts/houndarr \
 `--reset-then-reuse-values` keeps your overrides and picks up defaults that the new chart version adds. Plain `--reuse-values` also reuses the old chart's defaults, so new keys stay unset.
 
 :::danger
-Back up the `/data` PVC before upgrading. It contains the Fernet encryption master key (`houndarr.masterkey`). Loss of the master key makes all stored *arr API keys unrecoverable.
+[Back up the `/data` PVC](./kubernetes#backup-and-restore) before upgrading. It contains the Fernet encryption master key (`houndarr.masterkey`). Loss of the master key makes all stored *arr API keys unrecoverable.
 :::
 
 ## Flux HelmRelease (OCI)
@@ -98,7 +100,7 @@ spec:
     timezone: America/New_York
     env:
       secureCookies: true
-      trustedProxies: "10.244.0.0/16"
+      trustedProxies: "10.244.0.0/16" # your pod network; see Common overrides
     ingress:
       enabled: true
       className: nginx
@@ -123,7 +125,7 @@ The `chartRef` field (instead of `chart.spec.sourceRef`) is what connects a `Hel
 | `pgid` | `1000` | GID for compat mode |
 | `env.secureCookies` | `false` | Set `HOUNDARR_SECURE_COOKIES=true`. Required for HTTPS |
 | `env.cookieSamesite` | `lax` | `HOUNDARR_COOKIE_SAMESITE`: `lax` (allows dashboard links) or `strict` |
-| `env.trustedProxies` | `""` | Comma-separated CIDRs for `HOUNDARR_TRUSTED_PROXIES` |
+| `env.trustedProxies` | `""` | Comma-separated IPs or CIDRs for `HOUNDARR_TRUSTED_PROXIES` |
 | `env.authMode` | `builtin` | `HOUNDARR_AUTH_MODE`: `builtin` or `proxy` |
 | `env.authProxyHeader` | `""` | `HOUNDARR_AUTH_PROXY_HEADER` (e.g., `Remote-User`) |
 | `env.logLevel` | `info` | `HOUNDARR_LOG_LEVEL`: `debug`, `info`, `warning`, `error` |
@@ -147,7 +149,7 @@ The `chartRef` field (instead of `chart.spec.sourceRef`) is what connects a `Hel
 | `resources.requests.cpu` | `100m` | CPU request |
 | `resources.limits.memory` | `256Mi` | Memory limit |
 | `resources.limits.cpu` | `500m` | CPU limit |
-| `service.port` | `8877` | Service port |
+| `service.port` | `8877` | Port of the Services and the Ingress backend. Houndarr's own port stays `8877` unless you change it through `extraEnv` |
 | `ingress.enabled` | `false` | Enable Ingress |
 | `ingress.className` | `""` | `ingressClassName` |
 | `ingress.annotations` | `{}` | Ingress annotations |

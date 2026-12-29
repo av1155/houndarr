@@ -139,6 +139,8 @@ Replace `/path/to/data` with an absolute path on your host where Houndarr should
 
 </details>
 
+To move to a new version later, see [Updating](https://av1155.github.io/houndarr/docs/guides/installation/docker#updating).
+
 For environment variables, reverse proxy setup, Kubernetes, Helm, and building from source, see the [full documentation](https://av1155.github.io/houndarr/docs/guides/installation/docker).
 For Homepage dashboard setup, see the [Homepage integration guide](website/docs/guides/homepage-integration.md).
 
@@ -160,7 +162,7 @@ For Homepage dashboard setup, see the [Homepage integration guide](website/docs/
 - No telemetry, analytics, or call-home. The only outbound connections go to your configured \*arr instances.
 - Instance API keys are encrypted at rest with Fernet (AES-128-CBC + HMAC-SHA256) and never sent back to the browser.
 - Authentication uses bcrypt password hashing, signed session tokens, CSRF protection, and login rate limiting.
-- The container runs as a non-root user after PUID/PGID remapping.
+- The container runs as a non-root user after PUID/PGID remapping, unless you set `PUID=0`.
 - 63 integration tests validate immunity to every finding from the Huntarr.io security review; a live smoke test runs in CI on every PR.
 
 For details on how Houndarr handles credentials, network behavior, and trust boundaries, see [Security Overview](https://av1155.github.io/houndarr/docs/security/overview). To report a vulnerability, see [SECURITY.md](SECURITY.md).

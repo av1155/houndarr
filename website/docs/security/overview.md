@@ -66,8 +66,9 @@ but only loads when clicked.
 
 The Docker container starts as root only to perform PUID/PGID
 remapping. After remapping, the entrypoint uses `gosu` to drop to
-the non-root `appuser` before exec-ing the application. The
-Houndarr process itself never runs as root.
+the user in `PUID` and `PGID` before exec-ing the application. The
+Houndarr process itself runs as root only if you set `PUID=0`, as on
+[LXC and Proxmox hosts](/docs/reference/environment-variables#lxc--proxmox--root-based-hosts).
 
 ### No added capabilities
 
@@ -112,7 +113,8 @@ This mode supports running the container process as non-root. It
 does not guarantee compatibility with every rootless container
 engine or storage backend combination. For rootless Podman, the
 default compat mode with PUID/PGID already works via user namespace
-mapping.
+mapping; [Podman](/docs/guides/installation/docker#podman) says how to
+keep the container running after a logout or reboot.
 
 :::
 
@@ -135,7 +137,8 @@ response contract.
 
 - [ ] Run behind a reverse proxy with TLS termination
 - [ ] Set `HOUNDARR_SECURE_COOKIES=true`
-- [ ] Set `HOUNDARR_TRUSTED_PROXIES` to your proxy IP(s) or subnet(s)
+- [ ] Set `HOUNDARR_TRUSTED_PROXIES` to your proxy's own IP (see
+      [Trusted proxies](/docs/guides/reverse-proxy#trusted-proxies))
 - [ ] Do not expose port 8877 directly to the internet without a
       proxy
 - [ ] Do not run with `--dev` in production (it adds the Swagger UI
@@ -148,8 +151,8 @@ response contract.
 
 When using proxy auth mode (`HOUNDARR_AUTH_MODE=proxy`):
 
-- [ ] Set `HOUNDARR_TRUSTED_PROXIES` to your proxy's specific IP or
-      subnet (avoid broad ranges like `0.0.0.0/0`)
+- [ ] List only that one IP in `HOUNDARR_TRUSTED_PROXIES`, since every
+      address in it can sign in under any name
 - [ ] Confirm port 8877 is not reachable without going through the
       authenticating proxy (direct access bypasses SSO)
 - [ ] Verify your proxy strips or overwrites the auth header from

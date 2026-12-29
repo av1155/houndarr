@@ -68,7 +68,7 @@ spec:
             # - name: HOUNDARR_SECURE_COOKIES
             #   value: "true"
             # - name: HOUNDARR_TRUSTED_PROXIES
-            #   value: "10.244.0.0/16" # your ingress controller pod CIDR
+            #   value: "10.244.0.0/16" # your pod network; see Ingress below
           volumeMounts:
             - name: data
               mountPath: /data
@@ -120,15 +120,15 @@ waits 5 seconds for `/api/health`, since Kubernetes' 1-second default can
 expire while the app is busy.
 
 The `/data` PVC contains the encryption master key and the
-database. Back it up; losing the master key makes every stored
-API key unrecoverable. Full guidance in
-[Backup and Restore](/docs/guides/backup-and-restore).
+database. [Back it up](#backup-and-restore); losing the master key
+makes every stored API key unrecoverable.
 
 ### Non-root alternative with `securityContext`
 
-If your cluster enforces Pod Security Standards or you need `runAsNonRoot:
-true`, replace the PUID/PGID env vars with a `securityContext` block. Do not
-combine both approaches; use one or the other.
+If your namespace enforces the `restricted` Pod Security Standard or you
+need `runAsNonRoot: true`, replace the PUID/PGID env vars with a
+`securityContext` block. Do not combine both approaches; use one or the
+other.
 
 ```yaml
 apiVersion: apps/v1
@@ -151,7 +151,10 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: houndarr
           image: ghcr.io/av1155/houndarr:latest
@@ -170,7 +173,7 @@ spec:
             # - name: HOUNDARR_SECURE_COOKIES
             #   value: "true"
             # - name: HOUNDARR_TRUSTED_PROXIES
-            #   value: "10.244.0.0/16"
+            #   value: "10.244.0.0/16" # your pod network; see Ingress below
           volumeMounts:
             - name: data
               mountPath: /data
@@ -214,16 +217,26 @@ spec:
 
 `fsGroup: 1000` tells the kubelet to set group ownership on the PVC contents,
 so the volume is writable on first run without manual `chown`.
+`fsGroupChangePolicy: OnRootMismatch` stops it from doing so again for every
+new pod, which would make the master key readable for the group.
 
 :::tip[Migrating from PUID/PGID]
 If you have an existing deployment using PUID/PGID and want to switch, the
-PVC contents may be owned by the old UID/GID. Run a one-time pod to fix
-ownership before switching:
+PVC contents may be owned by the old UID/GID. Stop Houndarr, run a one-time
+pod to fix ownership, then apply the non-root manifest:
 
 ```bash
-kubectl run fix-perms -n houndarr --rm -it --image=busybox \
-  --overrides='{"spec":{"containers":[{"name":"fix","image":"busybox","command":["chown","-R","1000:1000","/data"],"volumeMounts":[{"name":"data","mountPath":"/data"}]}],"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"data-houndarr-0"}}]}}'
+kubectl scale -n houndarr statefulset/houndarr --replicas=0
+kubectl wait -n houndarr --for=delete pod/houndarr-0 --timeout=60s
+kubectl run fix-perms -n houndarr --restart=Never --image=busybox \
+  --overrides='{"spec":{"containers":[{"name":"fix","image":"busybox","command":["sh","-c","chown -R 1000:1000 /data && chmod g+rwxs /data"],"volumeMounts":[{"name":"data","mountPath":"/data"}]}],"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"data-houndarr-0"}}]}}'
+kubectl wait -n houndarr --for=jsonpath='{.status.phase}'=Succeeded pod/fix-perms --timeout=120s
+kubectl delete -n houndarr pod/fix-perms
+kubectl apply -f houndarr.yaml
 ```
+
+The one-time pod runs as root, so switch before the namespace enforces the
+`restricted` level.
 :::
 
 ### Services
@@ -272,6 +285,13 @@ Then open `http://localhost:8877`.
 
 ### Ingress
 
+The Ingress takes its certificate from a Secret in the same namespace.
+Create that first, unless cert-manager does it for you:
+
+```bash
+kubectl create secret tls houndarr-tls -n houndarr --cert=tls.crt --key=tls.key
+```
+
 ```yaml
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -279,6 +299,7 @@ metadata:
   name: houndarr
   namespace: houndarr
 spec:
+  ingressClassName: traefik # list yours with: kubectl get ingressclass
   rules:
     - host: houndarr.example.com
       http:
@@ -303,8 +324,41 @@ see [Serving from a sub-path](/docs/guides/reverse-proxy#serving-from-a-sub-path
 When using TLS, uncomment the security env vars in the StatefulSet:
 
 - `HOUNDARR_SECURE_COOKIES=true`: marks session cookies as HTTPS-only
-- `HOUNDARR_TRUSTED_PROXIES`: set to your ingress controller's pod CIDR so
-  the rate limiter sees real client IPs
+- `HOUNDARR_TRUSTED_PROXIES`: set to the pod network your ingress controller
+  is in (`10.42.0.0/16` in k3s), so the rate limiter sees real client IPs
+
+Every pod in that network then counts as your proxy. A pod that connects to
+Houndarr directly gets unlimited password tries, and with
+[proxy sign-in](/docs/guides/sso-proxy-auth) it can sign in under any name.
+This policy lets only the ingress controller in. Add Homepage's namespace if
+it reads the widget.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: houndarr
+  namespace: houndarr
+spec:
+  podSelector:
+    matchLabels:
+      app: houndarr # with Helm: app.kubernetes.io/name: houndarr
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik # the controller's namespace; kube-system in k3s
+```
+
+It does nothing unless your cluster's network plugin supports
+[network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/),
+as the one in k3s does.
+
+If all visitors still share one sign-in limit, the Service in front of your
+ingress controller hides their addresses, which is the default in k3s. Set
+[`externalTrafficPolicy: Local`](https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip)
+on that Service; for the Traefik that comes with k3s, do it in a
+[HelmChartConfig](https://docs.k3s.io/networking/networking-services#traefik-ingress-controller).
 
 See [Environment Variables](/docs/reference/environment-variables) and
 [Security Overview](/docs/security/overview) for details.
@@ -319,9 +373,83 @@ kubectl get pods -n houndarr
 kubectl logs -n houndarr houndarr-0
 
 # Test the health endpoint
-kubectl exec -n houndarr houndarr-0 -- wget -qO- http://localhost:8877/api/health
+kubectl exec -n houndarr houndarr-0 -- curl -fsS http://localhost:8877/api/health
 # Should return: {"status":"ok"}
 ```
+
+## Updating
+
+[Back up the volume](#backup-and-restore) first. Kubernetes pulls the
+`latest` tag again each time the pod starts, so a restart updates Houndarr:
+
+```bash
+kubectl rollout restart -n houndarr statefulset/houndarr
+kubectl rollout status -n houndarr statefulset/houndarr
+```
+
+If you replaced `latest` with a version such as `vX.Y.Z`, change it in
+`houndarr.yaml` and run `kubectl apply -f houndarr.yaml`.
+
+## Backup and restore
+
+Stop Houndarr and let a second pod read the volume, so the database can't
+change during the copy. Save that pod as `houndarr-volume.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: houndarr-volume
+  namespace: houndarr
+spec:
+  containers:
+    - name: volume
+      image: ghcr.io/av1155/houndarr:latest
+      command: ["sleep", "infinity"]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: data-houndarr-0
+```
+
+In non-root mode, give it both `securityContext` blocks of the
+[non-root manifest](#non-root-alternative-with-securitycontext). On a new
+cluster, apply `houndarr.yaml` first so the volume exists.
+
+```bash
+kubectl scale -n houndarr statefulset/houndarr --replicas=0
+kubectl wait -n houndarr --for=delete pod/houndarr-0 --timeout=60s
+kubectl apply -f houndarr-volume.yaml
+kubectl wait -n houndarr --for=condition=Ready pod/houndarr-volume --timeout=120s
+```
+
+To back up:
+
+```bash
+kubectl exec -n houndarr houndarr-volume -- sh -c 'cd /data && tar czf - houndarr.*' > houndarr-backup.tar.gz
+tar tzf houndarr-backup.tar.gz
+# Should list houndarr.db and houndarr.masterkey
+```
+
+To restore:
+
+```bash
+kubectl exec -i -n houndarr houndarr-volume -- sh -c 'cd /data && rm -f houndarr.db-* && tar xzf -' < houndarr-backup.tar.gz
+```
+
+Then start Houndarr again:
+
+```bash
+kubectl delete -n houndarr pod/houndarr-volume --now
+kubectl scale -n houndarr statefulset/houndarr --replicas=1
+```
+
+The archive holds the master key, so store it like a password. See
+[Backup and Restore](/docs/guides/backup-and-restore) for what each file
+is.
 
 ## Helm
 

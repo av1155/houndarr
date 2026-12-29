@@ -64,8 +64,10 @@ configuration examples.
 When running behind a reverse proxy with HTTPS:
 
 1. Set `HOUNDARR_SECURE_COOKIES=true` so cookies only go over HTTPS.
-2. Set `HOUNDARR_TRUSTED_PROXIES` to your proxy's IP or subnet so
-   the rate limiter sees real client IPs via `X-Forwarded-For`.
+2. Set `HOUNDARR_TRUSTED_PROXIES` to your proxy's own IP so the rate
+   limiter sees real client IPs via `X-Forwarded-For`. Every address
+   in this list is trusted; see
+   [Trusted proxies](/docs/guides/reverse-proxy#trusted-proxies).
 
 ### Instance URL validation (SSRF protection)
 
@@ -88,8 +90,9 @@ the blocked ranges to prevent DNS rebinding to loopback addresses.
 
 The container-to-host bridge hostnames `host.docker.internal` and
 `host.containers.internal` are exempt from the link-local check.
-Docker and Podman inject these names into the container's
-`/etc/hosts` as the documented way to reach services on the host.
+Docker and Podman document these names as the way to reach services on
+the host. On Linux, Docker knows its name only when you
+[add it yourself](/docs/guides/troubleshoot-connection).
 They do not overlap with cloud metadata service names or IPs.
 
 ## Known limitations

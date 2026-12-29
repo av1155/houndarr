@@ -24,7 +24,11 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+        # The default, Always, makes the master key group-readable in every new pod.
+        fsGroupChangePolicy: OnRootMismatch
         runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       {{- end }}
       containers:
         - name: houndarr
@@ -39,7 +43,7 @@ spec:
           {{- end }}
           ports:
             - name: http
-              containerPort: {{ .Values.service.port }}
+              containerPort: {{ include "houndarr.containerPort" . }}
               protocol: TCP
           env:
             - name: TZ

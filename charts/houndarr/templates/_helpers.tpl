@@ -24,9 +24,10 @@ Truncated at 63 characters to respect DNS name limits.
 
 {{/*
 Common labels applied to all resources.
+Flux ends the chart version with "+<digest>", and a label can't hold a "+".
 */}}
 {{- define "houndarr.labels" -}}
-helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | quote }}
 {{ include "houndarr.selectorLabels" . }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
@@ -38,6 +39,21 @@ Selector labels used by matchLabels and service selectors.
 {{- define "houndarr.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "houndarr.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{/*
+The port Houndarr listens on: HOUNDARR_PORT from extraEnv, else 8877.
+A HOUNDARR_PORT set through valueFrom can't be read here, so service.port has
+to name it.
+*/}}
+{{- define "houndarr.containerPort" -}}
+{{- $port := 8877 -}}
+{{- range .Values.extraEnv -}}
+{{- if eq .name "HOUNDARR_PORT" -}}
+{{- $port = .value | default $.Values.service.port -}}
+{{- end -}}
+{{- end -}}
+{{- $port -}}
 {{- end }}
 
 {{/*

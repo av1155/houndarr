@@ -52,7 +52,8 @@ behavior, see [Security Overview](https://av1155.github.io/houndarr/docs/securit
   debug ports.
 - SSRF guard on the \*arr URL field blocks loopback / link-local /
   unspecified targets at configuration time.
-- Container runs as non-root after PUID / PGID remapping.
+- Container runs as non-root after PUID / PGID remapping, unless
+  `PUID=0` is set.
 
 ## Scope
 

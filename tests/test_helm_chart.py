@@ -1,4 +1,4 @@
-"""Helm chart rendering: probes (#830) and the URL base (#918, #956).
+"""Helm chart rendering: probes (#830), URL base (#918, #956), labels, ports, security (#1086).
 
 Kubernetes gives a probe 1 s when ``timeoutSeconds`` is unset, while the Docker
 HEALTHCHECK allows 10 s, so the chart sets every probe's timings explicitly.
@@ -55,24 +55,29 @@ _DEFAULT_PROBES: dict[str, dict[str, int]] = {
 }
 
 
-def _helm_template(*helm_args: str) -> subprocess.CompletedProcess[str]:
-    cmd = ["helm", "template", "houndarr", str(_CHART), *helm_args]
+def _helm_template(*helm_args: str, chart: Path = _CHART) -> subprocess.CompletedProcess[str]:
+    cmd = ["helm", "template", "houndarr", str(chart), *helm_args]
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
-def _render(kind: str, *helm_args: str) -> dict[str, Any]:
-    result = _helm_template(*helm_args)
+def _render_all(*helm_args: str, chart: Path = _CHART) -> list[dict[str, Any]]:
+    result = _helm_template(*helm_args, chart=chart)
     assert result.returncode == 0, result.stderr
-    document: dict[str, Any] = next(
-        doc for doc in yaml.safe_load_all(result.stdout) if doc is not None and doc["kind"] == kind
-    )
-    return document
+    return [doc for doc in yaml.safe_load_all(result.stdout) if doc is not None]
+
+
+def _render(kind: str, *helm_args: str) -> dict[str, Any]:
+    return next(doc for doc in _render_all(*helm_args) if doc["kind"] == kind)
+
+
+def _render_pod(*helm_args: str) -> dict[str, Any]:
+    pod: dict[str, Any] = _render("StatefulSet", *helm_args)["spec"]["template"]["spec"]
+    return pod
 
 
 def _render_container(*set_args: str) -> dict[str, Any]:
     helm_args = [token for arg in set_args for token in ("--set", arg)]
-    statefulset = _render("StatefulSet", *helm_args)
-    container: dict[str, Any] = statefulset["spec"]["template"]["spec"]["containers"][0]
+    container: dict[str, Any] = _render_pod(*helm_args)["containers"][0]
     return container
 
 
@@ -178,7 +183,7 @@ def _render_error(*helm_args: str) -> str:
 
 
 def _container_env(*helm_args: str) -> dict[str, Any]:
-    container = _render("StatefulSet", *helm_args)["spec"]["template"]["spec"]["containers"][0]
+    container = _render_pod(*helm_args)["containers"][0]
     return {e["name"]: e.get("value") for e in container["env"]}
 
 
@@ -242,6 +247,82 @@ def test_numeric_url_base_renders() -> None:
     path = _render("Ingress", *helm_args)["spec"]["rules"][0]["http"]["paths"][0]
     assert path["path"] == "/123"
     assert _container_env(*helm_args)["HOUNDARR_URL_BASE"] == "123"
+
+
+def test_labels_are_valid_for_a_chart_version_with_build_metadata(tmp_path: Path) -> None:
+    """Flux ends the version of an OCI chart with ``+<digest>``; a label can't hold the ``+``."""
+    package = ["helm", "package", str(_CHART), "--version", "1.15.0+0123456789ab"]
+    subprocess.run([*package, "--destination", str(tmp_path)], check=True, capture_output=True)
+    (chart,) = tmp_path.iterdir()
+
+    for doc in _render_all("--set", "ingress.enabled=true", chart=chart):
+        labels = doc["metadata"]["labels"]
+        assert labels["helm.sh/chart"] == "houndarr-1.15.0_0123456789ab"
+        for value in labels.values():
+            assert re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?", value)
+
+
+def test_nonroot_mode_meets_the_restricted_pod_security_standard() -> None:
+    pod = _render_pod("--set", "securityMode=nonroot")
+    assert pod["securityContext"] == {
+        "runAsUser": 1000,
+        "runAsGroup": 1000,
+        "fsGroup": 1000,
+        # Without it a new pod makes the master key readable for the group.
+        "fsGroupChangePolicy": "OnRootMismatch",
+        "runAsNonRoot": True,
+        "seccompProfile": {"type": "RuntimeDefault"},
+    }
+    assert pod["containers"][0]["securityContext"] == {
+        "allowPrivilegeEscalation": False,
+        "capabilities": {"drop": ["ALL"]},
+    }
+
+
+def test_compat_mode_sets_no_security_context() -> None:
+    pod = _render_pod()
+    assert "securityContext" not in pod
+    assert "securityContext" not in pod["containers"][0]
+
+
+_PORT_9000 = ("--set", "extraEnv[0].name=HOUNDARR_PORT", "--set-string", "extraEnv[0].value=9000")
+_PORT_FROM_SECRET = (
+    *("--set", "extraEnv[0].name=HOUNDARR_PORT"),
+    *("--set", "extraEnv[0].valueFrom.secretKeyRef.name=ports"),
+    *("--set", "extraEnv[0].valueFrom.secretKeyRef.key=houndarr"),
+)
+
+
+@pytest.mark.parametrize(
+    ("helm_args", "container_port", "service_port"),
+    [
+        pytest.param((), 8877, 8877, id="default"),
+        pytest.param(("--set", "service.port=80"), 8877, 80, id="service-port"),
+        pytest.param(_PORT_9000, 9000, 8877, id="houndarr-port"),
+        pytest.param(("--set", "service.port=9000", *_PORT_9000), 9000, 9000, id="both"),
+        pytest.param(
+            ("--set", "service.port=9000", *_PORT_FROM_SECRET),
+            9000,
+            9000,
+            id="houndarr-port-unread",
+        ),
+    ],
+)
+def test_container_port_is_the_port_houndarr_listens_on(
+    helm_args: tuple[str, ...], container_port: int, service_port: int
+) -> None:
+    documents = _render_all("--set", "ingress.enabled=true", *helm_args)
+    specs = [(doc["kind"], doc["spec"]) for doc in documents]
+
+    (pod,) = [spec["template"]["spec"] for kind, spec in specs if kind == "StatefulSet"]
+    (port,) = pod["containers"][0]["ports"]
+    assert (port["name"], port["containerPort"]) == ("http", container_port)
+
+    services = [spec["ports"] for kind, spec in specs if kind == "Service"]
+    assert services == [[{"name": "http", "port": service_port, "targetPort": "http"}]] * 2
+
+    (rule,) = [spec["rules"][0] for kind, spec in specs if kind == "Ingress"]
+    assert rule["http"]["paths"][0]["backend"]["service"]["port"] == {"number": service_port}
 
 
 def test_chart_passes_strict_lint() -> None:

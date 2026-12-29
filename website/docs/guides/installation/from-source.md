@@ -14,7 +14,8 @@ is for development.
 
 ## Prerequisites
 
-- Python 3.13 or later
+- Python 3.13 or 3.14 (on 3.15, some packages need a C compiler). uv
+  downloads 3.14 when it is missing
 - [uv](https://docs.astral.sh/uv/) (preferred) or pip
 - Node.js 22.14 or later
 - pnpm 11 or later (via `corepack enable`; Node.js 25 and later need
@@ -30,7 +31,7 @@ cd houndarr
 # Create the Python virtual environment and install runtime + dev deps.
 # uv reads pyproject.toml + uv.lock and installs the PEP 735 `dev` group
 # by default.
-uv sync
+uv sync --python 3.14
 
 # Compile the Tailwind + daisyUI CSS bundle
 corepack enable
@@ -42,6 +43,19 @@ uv run houndarr --data-dir ./data-dev --dev
 ```
 
 The dev server listens on `http://localhost:8877`.
+
+### With pip
+
+In place of `uv sync`:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e .
+```
+
+Keep the `-e`: a plain `pip install .` leaves out the CSS bundle.
+Start Houndarr with
+`.venv/bin/houndarr --data-dir ./data-dev --dev`.
 
 ## Rebuild the CSS bundle
 

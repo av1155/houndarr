@@ -1,7 +1,7 @@
 #!/bin/sh
 # Houndarr container entrypoint
 # Supports two startup modes:
-#   1. Compat mode (default): starts as root, remaps UID/GID via PUID/PGID, drops to appuser
+#   1. Compat mode (default): starts as root, gives /data to PUID:PGID, drops to that user
 #   2. Explicit non-root mode: starts as non-root via user:/runAsUser, skips remapping
 set -e
 
@@ -66,13 +66,15 @@ fi
 
 # ---------------------------------------------------------------------------
 # Root startup with PUID/PGID remapping (compat mode, default)
-# Remap the appuser UID/GID to match host PUID/PGID, chown /data,
-# then drop privileges via gosu.
+# Chown /data to PUID:PGID, then start the application with those numbers.
+# Remapping appuser only gives them a name inside the container, so it may
+# fail: the number can belong to one of the image's own users (33, 65534),
+# or the root file system can be read-only.
 # ---------------------------------------------------------------------------
 
 # Update group if needed
 if ! getent group "$PGID" > /dev/null 2>&1; then
-    groupmod -g "$PGID" appgroup 2>/dev/null || groupadd -g "$PGID" appgroup
+    groupmod -g "$PGID" appgroup 2>/dev/null || true
 fi
 
 # Update user if needed
@@ -81,9 +83,8 @@ if [ "$APPUSER_UID" != "$PUID" ]; then
     usermod -u "$PUID" -g "$PGID" appuser 2>/dev/null || true
 fi
 
-# Ensure /data is owned by the mapped user
 mkdir -p /data
 chown -R "${PUID}:${PGID}" /data
 
-# Drop privileges and exec the application
-exec gosu appuser "$@"
+# Drop privileges by number; appuser may still have its old ones
+exec gosu "${PUID}:${PGID}" "$@"

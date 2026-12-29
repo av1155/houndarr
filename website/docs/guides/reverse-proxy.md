@@ -20,10 +20,14 @@ When running behind a reverse proxy with HTTPS:
 
 1. Set `HOUNDARR_SECURE_COOKIES=true` so session cookies require
    HTTPS.
-2. Set `HOUNDARR_TRUSTED_PROXIES` to your proxy's IP or subnet
-   (e.g. `172.18.0.5` or `172.18.0.0/16`) so the login rate limiter
-   sees real client IPs via `X-Forwarded-For`.
-3. Proxy all traffic to `http://houndarr:8877`.
+2. Set `HOUNDARR_TRUSTED_PROXIES` to your proxy's own IP so the login
+   rate limiter sees real client IPs via `X-Forwarded-For`. The
+   examples use `172.30.0.250`;
+   [give your proxy a fixed address](#give-the-proxy-a-fixed-address)
+   first.
+3. Proxy all traffic to `http://houndarr:8877`. When the proxy runs in
+   Docker too, remove `ports:` from the Houndarr service, so nobody can
+   go around the proxy.
 
 Without `HOUNDARR_SECURE_COOKIES=true`, session cookies and login
 credentials travel in cleartext on the wire. Full details in
@@ -48,6 +52,11 @@ server {
     }
 }
 ```
+
+Keep the `X-Forwarded-For` line: Houndarr reads the visitor's address
+from it. Nginx looks up `houndarr` only when it starts. If pages stop
+loading after you update Houndarr, run `nginx -s reload` in the Nginx
+container.
 
 ## Example: Caddy
 
@@ -74,7 +83,7 @@ services:
       - "traefik.http.services.houndarr.loadbalancer.server.port=8877"
     environment:
       - HOUNDARR_SECURE_COOKIES=true
-      - HOUNDARR_TRUSTED_PROXIES=172.18.0.0/16
+      - HOUNDARR_TRUSTED_PROXIES=172.30.0.250
 ```
 
 ## Serving from a sub-path
@@ -149,22 +158,21 @@ see [Credential Handling](/docs/security/credential-handling#cookies).
 ## Trusted proxies
 
 The `HOUNDARR_TRUSTED_PROXIES` variable accepts a comma-separated
-list of IP addresses or CIDR subnets (for example `172.18.0.5` or
-`172.18.0.0/16`), not host names. For a request from one of them, Houndarr takes the
-visitor's address from the `X-Forwarded-For` header: the last entry
-that isn't a trusted proxy itself. The limit on failed sign-ins
-counts that address.
+list of IP addresses or CIDR subnets, not host names. For a request
+from one of them, Houndarr takes the visitor's address from the
+`X-Forwarded-For` header: the last entry that isn't a trusted proxy
+itself. The limit on failed sign-ins counts that address. Houndarr
+ignores `FORWARDED_ALLOW_IPS`.
 
-List every proxy on the way, including a CDN in front of your own
-proxy. Otherwise the CDN's address counts for everyone behind it.
-A proxy on the same machine that connects to `localhost` or
+List every proxy on the way, including a [CDN](#behind-a-cdn) in front
+of your own proxy. Otherwise the CDN's address counts for everyone
+behind it. A proxy on the same machine that connects to `localhost` or
 `127.0.0.1`, without Docker in between, comes from `127.0.0.1`.
 
 Leave everyone else out. A visitor whose own address is in the list
-can claim any other address, so a proxy's IP is safer than a whole
-subnet that others share. With some Docker setups the proxy sees every
-visitor as the network's gateway, such as `172.18.0.1`, which is
-inside the subnet; list the proxy's own IP there.
+can claim any other address, so never list a whole Docker network. Your
+other containers are in it, and Docker shows some visitors as its
+gateway, such as `172.30.0.1`.
 
 With [proxy sign-in](/docs/guides/sso-proxy-auth), list only the proxy
 that connects to Houndarr. Every address in the list can sign in under
@@ -173,3 +181,105 @@ any name.
 When no trusted proxies are configured (the default), the
 `X-Forwarded-For` header is ignored entirely, preventing IP
 spoofing.
+
+### Give the proxy a fixed address
+
+Docker can give a container another address each time it starts. Put
+the proxy and Houndarr on a network with its own range, and choose the
+proxy's address yourself:
+
+```yaml
+services:
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    volumes:
+      - ./houndarr.conf:/etc/nginx/conf.d/houndarr.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    networks:
+      proxy:
+        ipv4_address: 172.30.0.250
+
+  houndarr:
+    image: ghcr.io/av1155/houndarr:latest
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    environment:
+      - HOUNDARR_SECURE_COOKIES=true
+      - HOUNDARR_TRUSTED_PROXIES=172.30.0.250
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    name: proxy
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+```
+
+`houndarr.conf` is the [Nginx example](#example-nginx). Another proxy
+takes the same `networks:` lines. Let it forward to `houndarr:8877`: if
+it goes through the server's own address, Houndarr sees Docker's gateway
+in place of the proxy.
+
+Any private range that no other network uses will do. Docker hands out
+addresses from the start of the range, so pick one near the end.
+
+If the proxy has a Compose file of its own, keep the network there, and
+in Houndarr's file write `external: true` in place of the `ipam:` lines.
+
+### A proxy outside Docker
+
+When the proxy runs on the Docker host itself, Houndarr sees it as the
+network's gateway, `172.30.0.1` in the example above. List that
+address, and publish the port to that machine only. Otherwise some
+visitors to the port come from the gateway too:
+
+```yaml
+ports:
+  - "127.0.0.1:8877:8877"
+```
+
+The proxy then forwards to `http://127.0.0.1:8877`.
+
+### Behind a CDN
+
+With Houndarr's own sign-in, add the CDN's ranges to
+`HOUNDARR_TRUSTED_PROXIES`, after your proxy's IP. Caddy and Traefik
+drop the CDN's `X-Forwarded-For` unless you name the ranges there too,
+here `203.0.113.0/24`.
+
+Caddy, at the top of the Caddyfile:
+
+```text
+{
+    servers {
+        trusted_proxies static 203.0.113.0/24
+    }
+}
+```
+
+Traefik, in its `command:`:
+
+```yaml
+- "--entrypoints.websecure.forwardedheaders.trustedips=203.0.113.0/24"
+```
+
+### Nginx Proxy Manager
+
+Nginx Proxy Manager believes a made-up `X-Real-IP` header from your
+home network and from the CDNs it knows, which gets a visitor around
+the limit on failed sign-ins. To stop that, edit Houndarr's proxy host,
+open the gear tab (**Advanced** in older versions) and add this line
+under **Custom Nginx Configuration**:
+
+```nginx
+set_real_ip_from 127.0.0.1;
+```
+
+When you serve Houndarr from a sub-path, leave **Cache Assets** off, or
+its pages lose their styles.

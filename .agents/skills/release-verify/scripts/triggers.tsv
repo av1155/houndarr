@@ -25,6 +25,8 @@ browser-chromium	scripts/e2e_browser/*
 browser-chromium	package.json
 browser-chromium	pnpm-lock.yaml
 browser-chromium	hatch_build.py
+page-cache	src/houndarr/templates/*
+page-cache	src/houndarr/static/*
 fresh-boot	src/*
 fresh-boot	Dockerfile
 fresh-boot	entrypoint.sh
@@ -96,4 +98,6 @@ full:dialog-chrome	src/houndarr/templates/partials/instance_form.html
 full:real-sonarr	src/houndarr/clients/sonarr.py
 full:real-sonarr	src/houndarr/clients/_wire_models/*
 full:real-sonarr	src/houndarr/engine/adapters/sonarr.py
+full:phone	src/houndarr/templates/*
+full:phone	src/houndarr/static/*
 full:kind	charts/*

@@ -112,6 +112,8 @@ When a bullet fits two classes, take the higher. The GO rule needs every P0 row 
 | a log level, or what a debug-level log holds | debug-level | |
 | the What's-new modal or how CHANGELOG text renders | whatsnew | |
 | an Admin action, the Settings page, toasts, rate-limit messages, Run now responses | admin | |
+| how a page looks or works on a phone: a dialog, a message that has to be seen, the menu, a field with the keyboard up, Safari on iOS | phone | admin |
+| what a page does after the browser's Back button | g0 (page-cache) | phone (Safari on iOS) |
 | search order, selection, tags, rotation, cooldowns, wanted-list walks, snapshot, dashboard or widget counts | engine | |
 | offsets and edits while a cycle runs | midcycle | |
 | behaviour that depends on a real Sonarr build's API | real-sonarr | engine, on the mock |

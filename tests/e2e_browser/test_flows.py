@@ -4955,6 +4955,8 @@ def test_page_brought_back_shows_no_message_from_before(
 
     _leave_and_come_back(page)
 
+    # A toast hides itself after about three seconds, so waiting longer proves nothing.
+    expect(toast).to_be_hidden(timeout=500)
     # The button says Running… for 700 ms at least, and only then what came of it.
     labels = button.evaluate(
         """(button) => new Promise((resolve) => {
@@ -4964,7 +4966,6 @@ def test_page_brought_back_shows_no_message_from_before(
         })"""
     )
     assert labels == ["Run now"]
-    expect(toast).to_be_hidden()
 
 
 _PAST_THE_EDGE = """(selectors) => {

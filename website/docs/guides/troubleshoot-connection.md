@@ -159,9 +159,9 @@ Check the end of the container log:
   failed; the traceback above it names the step. Houndarr exits with
   code 3.
 
-## Dashboard shows "next patrol" but nothing happens
+## Dashboard shows "next cycle" but nothing happens
 
-The "next patrol" countdown on each card is an estimate based on the
+The "next cycle" countdown on each card is an estimate based on the
 sleep interval. After a container restart, the first cycle runs after
 one full sleep interval. Check the Logs page to confirm whether a
 cycle actually completed.

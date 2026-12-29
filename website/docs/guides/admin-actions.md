@@ -129,7 +129,7 @@ Nothing else is touched. Cooldown rows and the `search_log` table are
 left alone so an accidental click does not flood your indexers on the
 next cycle.
 
-A single info row is written to the Activity log so you can tell when
+A single info row is written to the Logs page so you can tell when
 the reset happened.
 
 If the reset fails, no instance changes: the panel shows an error and
@@ -138,11 +138,15 @@ instance table shows the new values right away.
 
 ### Clear all logs
 
-Empties the `search_log` table (what the Activity log page displays).
+Empties the `search_log` table (what the Logs page displays).
 A single breadcrumb row is inserted with the truncate ("Audit log
-cleared by admin (N rows removed)") so the wipe is itself visible.
+cleared by admin (N rows removed)") so the wipe is itself visible;
+turn off **Hide system** on the Logs page to see it.
 Cooldowns, settings, and instances are not touched. If the clear
 fails, every row stays and the panel shows an error.
+
+The search counts on the dashboard and the hourly caps are read from
+the log, so both start again at zero.
 
 The log also tells Houndarr which pass searched a season, artist, or
 author last. After a clear, one that the upgrade pass searched no
@@ -191,7 +195,7 @@ If you want defaults without losing the data:
 
 - Use **Reset all instance settings** to wipe only the policy
   configuration (keeps your connections and history).
-- Use **Clear all logs** to only empty the Activity log.
+- Use **Clear all logs** to only empty the Logs page.
 - Reach for **Factory reset** only when you want the on-disk database
   and master key gone.
 

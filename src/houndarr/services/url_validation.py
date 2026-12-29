@@ -201,8 +201,8 @@ async def validate_instance_url(url: str) -> str | None:
         for resolved in resolved_ips:
             if is_blocked_address(resolved):
                 return (
-                    f"Instance URL host '{host}' resolves to a blocked address range ({resolved}). "
-                    "Use a container name or routable hostname."
+                    f"Instance URL host '{host}' points to a blocked address range ({resolved}). "
+                    "Use the app's container name or its address on your network."
                 )
 
         # If hostname does not currently resolve, defer the operator-facing
@@ -212,7 +212,7 @@ async def validate_instance_url(url: str) -> str | None:
     if is_blocked_address(addr):
         return (
             f"Instance URL points to a blocked address range ({addr}). "
-            "Use a container name or routable hostname."
+            "Use the app's container name or its address on your network."
         )
 
     return None

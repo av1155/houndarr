@@ -12,9 +12,9 @@
       <div class="min-w-0">
         <h4 class="text-sm font-semibold text-slate-100">Reset all instance settings</h4>
         <p class="text-xs text-slate-500 mt-0.5">
-          Reverts policy settings (missing search, batch, cadence, cooldowns,
-          search window and order, cutoff, upgrade) to defaults. Connections,
-          API keys, tag filters, and each instance's enabled toggle are kept.
+          Sets the limits, cooldowns, Allowed Search Window and other search settings of every
+          instance back to their defaults. Missing search turns on; cutoff and upgrade search turn
+          off. Names, URLs, API keys and tag filters stay, and disabled instances stay disabled.
         </p>
       </div>
       {% call buttons.btn(variant="soft-neutral", size="sm", extra="font-medium shrink-0", attrs={
@@ -26,8 +26,8 @@
       <div class="min-w-0">
         <h4 class="text-sm font-semibold text-slate-100">Clear all logs</h4>
         <p class="text-xs text-slate-500 mt-0.5">
-          Empties the Activity log on disk. A single audit breadcrumb stays
-          so you know when the wipe happened.
+          Deletes every row on the Logs page. One new row shows when you did this; turn off Hide
+          system to see it.
         </p>
       </div>
       {% call buttons.btn(variant="soft-neutral", size="sm", extra="font-medium shrink-0", attrs={

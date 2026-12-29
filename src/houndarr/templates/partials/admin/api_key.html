@@ -26,9 +26,9 @@
       <div class="min-w-0 max-w-2xl">
         <h4 class="text-sm font-semibold text-slate-100">Houndarr API key</h4>
         <p class="text-xs text-slate-500 mt-0.5">
-          Lets external read-only clients call
+          Lets a dashboard such as Homepage read Houndarr's totals at
           <code class="text-slate-400">{{ base_path }}/api/v1/widget</code>.
-          Regenerating invalidates the old key immediately.
+          The key can't change anything.
         </p>
       </div>
       {% if api_key %}
@@ -74,7 +74,7 @@
         {% if api_key %}
         hx-confirm="Regenerate the Houndarr API key?"
         data-confirm-title="Regenerate Houndarr API key?"
-        data-confirm-body="The old key stops working immediately. Update external clients after copying the new key."
+        data-confirm-body="The old key stops working right away. Give the new one to every app that uses it."
         data-confirm-cta="Regenerate key"
         data-confirm-tone="danger"
         {% endif %}
@@ -95,7 +95,7 @@
         hx-disabled-elt="find button"
         hx-confirm="Revoke the Houndarr API key?"
         data-confirm-title="Revoke Houndarr API key?"
-        data-confirm-body="External clients will receive 401 from {{ base_path }}/api/v1/widget until a new key is generated."
+        data-confirm-body="Apps that use this key, such as Homepage, can't read Houndarr's totals until you give them a new key."
         data-confirm-cta="Revoke key"
         data-confirm-tone="danger"
       >
@@ -108,7 +108,7 @@
     </div>
 
     <p class="text-xs text-slate-500">
-      Full key lifecycle and usage details live in the
+      You can read more about this key in the
       <a
         href="https://av1155.github.io/houndarr/docs/reference/api-keys"
         target="_blank"
@@ -126,18 +126,18 @@
     aria_describedby="api-key-reveal-description"
   ) %}
     <div class="border-b border-border-subtle px-6 py-5">
-      <p class="text-xs font-medium uppercase tracking-wide text-brand-300">One-time secret</p>
+      <p class="text-xs font-medium uppercase tracking-wide text-brand-300">New key</p>
       <h2 id="api-key-reveal-title" class="mt-1 text-xl font-semibold tracking-tight text-white">
         Copy your Houndarr API key
       </h2>
       <p id="api-key-reveal-description" class="mt-2 text-sm leading-relaxed text-slate-400">
-        This plaintext key is shown only now. Copy it before closing this dialog.
+        Copy it before you close this window. Houndarr can't show it again.
       </p>
     </div>
 
     <div class="space-y-4 px-6 py-5">
       {% call alerts.alert("warning", extra="text-sm text-amber-50") %}
-        Store this key in your external client's configuration. Houndarr keeps only a hash.
+        Paste the key into the app that will use it. If you lose it, click Regenerate key.
       {% endcall %}
       <div class="rounded-inset border border-border-subtle bg-slate-950/70 p-3">
         <code id="houndarr-api-key-token" class="block break-all font-mono text-sm text-brand-100">{{ plaintext_key }}</code>

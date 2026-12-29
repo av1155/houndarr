@@ -145,7 +145,7 @@ class TestValidatorMessages:
     def test_empty_piece_message_is_literal(self) -> None:
         """Pin the exact literal used for empty-piece rejection."""
         msg = validate_allowed_time_window("09:00-12:00,,14:00-22:00")
-        assert msg == "Empty time range in allowed-window spec."
+        assert msg == "Empty time range. Remove the extra comma."
 
     def test_invalid_format_message_is_literal(self) -> None:
         """Pin the exact literal used for format-rejection."""

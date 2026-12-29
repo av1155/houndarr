@@ -1598,7 +1598,7 @@ def test_admin_reset_instances_empty_state_flash(logged_in_page: Page, houndarr_
     page.goto(f"{houndarr_url}/settings")
     _open_admin_dropdown(page)
     page.locator('button[data-confirm-reset="instances"]').click()
-    expect(page.locator("#confirm-title")).to_contain_text("Reset policy settings")
+    expect(page.locator("#confirm-title")).to_contain_text("Reset all instance settings")
     page.locator("#confirm-go").click()
     expect(page.locator("#admin-flash")).to_contain_text(
         re.compile(r"No instances configured|Policy settings reset", re.I),
@@ -3495,7 +3495,7 @@ def test_dashboard_calls_only_an_unreachable_instance_offline(
         _render_dashboard_from_stub(page, houndarr_url, instances)
 
         expect(page.locator(".dash-alert__head")).to_have_text(
-            "Degraded · 2 instances need attention, 1 offline"
+            "2 instances need attention, 1 offline"
         )
         expect(page.locator(".dash-sub__sentence")).to_have_text(
             "0 of 2 hounds on patrol. 2 instances need attention."
@@ -3507,10 +3507,10 @@ def test_dashboard_calls_only_an_unreachable_instance_offline(
             "needs attention since 3h ago"
         )
         expect(unreachable.locator(".dash-unlocks--empty")).to_have_text(
-            "Instance offline. Unable to compute unlocks."
+            "Instance offline. Cooldowns are hidden until it works again."
         )
         expect(rejected.locator(".dash-unlocks--empty")).to_have_text(
-            "Instance needs attention. Unable to compute unlocks."
+            "Instance needs attention. Cooldowns are hidden until it works again."
         )
         for card in (unreachable, rejected):
             expect(card.locator('[data-run-now-btn="true"]')).to_be_disabled()
@@ -3521,7 +3521,7 @@ def test_dashboard_calls_only_an_unreachable_instance_offline(
 @pytest.mark.integration
 @pytest.mark.parametrize(
     ("failing", "head"),
-    [(1, "Degraded · 1 instance needs attention"), (2, "Degraded · 2 instances need attention")],
+    [(1, "1 instance needs attention"), (2, "2 instances need attention")],
 )
 def test_dashboard_says_needs_attention_when_nothing_is_unreachable(
     logged_in_page: Page, houndarr_url: str, failing: int, head: str
@@ -3546,7 +3546,7 @@ def test_dashboard_says_needs_attention_when_nothing_is_unreachable(
 @pytest.mark.integration
 @pytest.mark.parametrize(
     ("failing", "head"),
-    [(1, "Degraded · 1 instance offline"), (2, "Degraded · 2 instances offline")],
+    [(1, "1 instance offline"), (2, "2 instances offline")],
 )
 def test_dashboard_keeps_offline_wording_for_an_outage(
     logged_in_page: Page, houndarr_url: str, failing: int, head: str

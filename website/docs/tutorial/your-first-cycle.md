@@ -131,8 +131,9 @@ internal port confusion.
 The first cycle is the boring part. The more useful parts:
 
 1. Let Houndarr run for 24 hours. Come back to the Logs page. You
-   should see 4 to 8 searched rows across the day per instance,
-   plus many skips. That is pacing working as designed.
+   should see at most 4 searched rows per hour per instance, plus
+   many skips. The searches get fewer once most items are on
+   cooldown. That is pacing working as designed.
 2. Add any other *arr instances you want on the schedule. Each one
    gets its own budget.
 3. When you hit a plateau (cooldowns filling up, nothing new to

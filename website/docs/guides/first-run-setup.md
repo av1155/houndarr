@@ -61,7 +61,7 @@ to stay well under typical indexer limits:
 
 | Setting                  | Default      | Purpose                                                    |
 | ------------------------ | ------------ | ---------------------------------------------------------- |
-| Batch Size               | 2            | Items per search cycle                                     |
+| Batch Size               | 2            | Max missing searches per cycle                             |
 | Sleep (minutes)          | 30           | Wait between cycles                                        |
 | Hourly Cap               | 4            | Max searches per hour                                      |
 | Cooldown (days)          | 14           | Min days before re-searching an item                       |
@@ -120,7 +120,7 @@ The lower section lays out one **card per instance** with:
 
 - A type eyebrow, instance name, and a 3-stat row (`WANTED`
   monitored total, `ELIGIBLE` ready-to-search count, and `SEARCHED`
-  lifetime dispatches)
+  searches in the last 24 hours)
 - A **Cooldown schedule** inset panel showing the soonest, median,
   and latest items to unlock, each with title and time-until-unlock
 - A policy chip row with tooltips, and a type-colored **Run Now**

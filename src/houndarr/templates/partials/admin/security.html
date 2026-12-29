@@ -24,12 +24,11 @@
 
     {% if auth_mode == "proxy" %}
     <p class="text-sm text-slate-400">
-      Password management is handled by your SSO or reverse-proxy provider.
-      Houndarr trusts the authenticated identity forwarded by the configured
-      <code class="text-slate-300">auth header</code> for every request.
+      Your reverse proxy or sign-in provider handles passwords.
+      Houndarr uses the username your proxy sends with each request.
     </p>
     <p class="mt-2 text-xs text-slate-500">
-      See
+      To change your password, use your reverse proxy or sign-in provider. More in the
       <a
         href="https://av1155.github.io/houndarr/docs/guides/sso-proxy-auth"
         target="_blank"
@@ -38,7 +37,6 @@
       >
         SSO / proxy auth guide<svg class="inline-link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
       </a>
-      for how to rotate credentials at the proxy layer.
     </p>
     {% else %}
     <form
@@ -97,7 +95,7 @@
         >
           Update Password
         </button>
-        <p class="text-xs text-slate-500">Changes take effect immediately.</p>
+        <p class="text-xs text-slate-500">Your new password works right away, and every other browser is signed out.</p>
       </div>
 
       {% if account_error is defined and account_error %}

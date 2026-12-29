@@ -13,7 +13,7 @@ What the 1.14.0 verification ran into, rewritten for this skill's helpers. Read 
 - `docker system prune`, `docker volume prune`, removing anything `created.txt` does not list, `playwright-cli close-all`, or a `kill` of a PID the run did not start.
 - The e2e stack's names and ports (`houndarr-e2e`, `mock-sonarr`, `mock-radarr`, `arr-net`, ports 8877 and 9100) outside `browser-suite.sh`, which takes the `e2e-stack` lock first and refuses a stack that is up without it.
 - `:latest` as the old version: it moves at each release. Use `RV_PREV_IMAGE` and the other pinned tags.
-- Houndarr pointed at an *arr the run did not start, an image pull, `pnpm install` on the host, a manual `playwright install` (the one `browser-suite.sh` runs is the repo's own `just test-browser` step and downloads only a browser that is missing) or a kind node image, before the user's yes ([full.md](full.md), section 1).
+- Houndarr pointed at an *arr the run did not start, an image pull, `pnpm install` on the host, a manual `playwright install` (the ones `browser-suite.sh` and `page-cache.sh` run are the repo's own `just test-browser` step and download only a browser that is missing) or a kind node image, before the user's yes ([full.md](full.md), section 1).
 - Printing a secret: a master key file, a real API key or password, the widget key a check generates, a real *arr container's API key. The fixture's URL password, the `rv-<type>-key` keys `rv_add` sends and `RV_PASS` are test values and may appear in evidence. The leak check for `RV_PASS` in proxy-helm searches only proxy-helm's own files.
 
 ## Bash tool and shells

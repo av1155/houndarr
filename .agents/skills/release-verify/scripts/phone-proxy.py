@@ -87,7 +87,8 @@ REPORTER = b"""<script>
       header: box('header'),
       message: box('#admin-security .alert'),
       inUse: inUse(),
-      dialog: box('dialog[open], .confirm-dialog:not(.hidden) .confirm-dialog__panel'),
+      // The confirm prompt's own element covers the window; what one sees of it is its panel.
+      dialog: box('dialog[open]:not(.confirm-dialog), .confirm-dialog__panel'),
       scrolled: Math.round(shown('[data-modal-scroll]')?.scrollTop ?? 0),
       controls: controls(view),
       blank: blank(),

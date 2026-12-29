@@ -63,7 +63,7 @@ for engine in "$@"; do
     "$(rv_bhost cache 0)" "$engine"
   case "$?:$engine" in
     0:*) passed="$passed $engine" ;;
-    1:*) failed=1 ;;
+    6:*) failed=1 ;;
     4:safari) note="; safari NOT RUN: see its line" ;;
     *) unproven="$unproven $engine" ;;
   esac

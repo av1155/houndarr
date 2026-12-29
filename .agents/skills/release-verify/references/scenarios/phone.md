@@ -10,7 +10,7 @@
 | Volumes and fixtures | `phone-walk.sh`'s own `$(rv_n phone-<HHMMSS>)`, new; no fixture |
 | Locks | `simulator`, from `phone.sh up` to `phone.sh down` |
 | Time | about 6 minutes per iOS version: the phone up in 0.5 to 1.5, the upright walk 2, sideways 1, reading the pictures 2. In the full tier it runs after lanes B and D, whose timing checks a booting phone would disturb |
-| Stop conditions | the Houndarr container exits or never logs `Application startup complete`. A machine without Xcode's simulator or the AXe CLI (`brew install cameroncooke/axe/axe`, a host install, so only after the user's yes): `phone.sh up` prints `phone: NOT RUN`, and the scenario is NOT RUN with that reason, never a pass. With Safari's remote automation off (quick.md, section 3, says where the user turns it on), step 2's Back part can't run and the scenario ends INCONCLUSIVE |
+| Stop conditions | the Houndarr container exits or never logs `Application startup complete`. A machine without Xcode's simulator or the AXe CLI (`brew install cameroncooke/axe/axe`, a host install, so only after the user's yes): `phone.sh up` prints `phone: NOT RUN`, and the scenario is NOT RUN with that reason, never a pass. With Safari's remote automation off (quick.md, section 3, says where the user turns it on), step 2's Back part can't run and the walk ends INCONCLUSIVE: return NEEDS_USER with its line |
 | Bullet rows | anything a phone visitor meets: a dialog, a message that has to be seen, the menu, a field and the keyboard, the browser's Back button |
 
 No test browser has an on-screen keyboard, Safari's toolbars or its page cache on iOS, so a layout can pass the browser suite in three engines and still break here. In 1.15.0's cycle the first fix for a message off screen (#1069) did, and the second one broke on iOS 18 only.
@@ -35,7 +35,7 @@ bash ~/houndarr-verify/<run>/bin/phone-walk.sh
 
 It signs in with the on-screen keys, opens the menu and Logs, picks an instance in the Logs filter, opens the instance dialog and types a name, fills in and cancels the Factory reset dialog, and has a password change refused after moving the page up with a thumb. Then `page-cache.py` leaves each page and comes back with Safari's own Back.
 
-Expect: `phone: PASS`, every step `PASS`, and `page-cache-iphone: PASS`. The numbers in a line are points from the top of the page's visible part: `height` is how much of the page shows, less while the keyboard is up, and a box reads `[top, bottom, left, right]`. A `FAIL` that names a control or a key the tool did not find can be the tool's own: look at the picture `stopped-<step>.png` before calling it a finding. A phone that shut down, or that is still held sideways from step 3, ends the walk INCONCLUSIVE: `phone.sh down`, then start over at step 1. So does another image: one phone walks one image.
+Expect: `phone: PASS`, every step `PASS`, and `page-cache-iphone: PASS`. The numbers in a line are points from the top of the page's visible part: `height` is how much of the page shows, less while the keyboard is up, and a box reads `[top, bottom, left, right]`. A `FAIL` that names a control or a key the tool did not find can be the tool's own: look at the picture `stopped-<step>.png` before calling it a finding. A phone that shut down, or that is still held sideways from step 3, ends the walk INCONCLUSIVE: `phone.sh down`, then start over at step 1. So does another image: one phone walks one image. A second INCONCLUSIVE in a row is NEEDS_USER, with the line that names the reason.
 
 ## 3. Walk sideways
 
@@ -54,6 +54,8 @@ Numbers miss what looks wrong: in the first run of this scenario the picture, no
 - the field in use, the message or the buttons the step is about are whole, and nothing sits under the header, Safari's bars or the keyboard (Safari 26's address pill floats over the page while the keyboard is up; that is Safari's);
 - text and buttons stay inside their card or dialog;
 - the page fills the width, with no sideways scroll.
+
+A picture that breaks one of these fails the scenario, also when the walk printed PASS.
 
 ## 5. An older iOS
 
@@ -82,4 +84,4 @@ Expect: `phone: deleted <UDID>` and the lock released; a phone that is already g
 
 - A simulator is no iPhone: touch, scrolling and the keyboard are iOS's own, speed and memory are the Mac's.
 - VoiceOver does not run in it, and Android and iPad are not covered.
-- `phone-proxy.py` adds a script to each page that reads positions, and fills in the refused password form by script; typing is checked in the sign-in and the reset dialog.
+- `phone-proxy.py` adds a script to each page that reads positions, and fills in the refused password form by script. Typing is checked in the sign-in and in the reset dialog's `RESET` field; what lands in that dialog's password field is not read.

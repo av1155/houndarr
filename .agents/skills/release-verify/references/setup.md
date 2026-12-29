@@ -126,8 +126,8 @@ Run every container or dry run on a restored fixture with `-e HOUNDARR_LOG_RETEN
 | 17 | | real Sonarr (Houndarr) |
 | 18 | | Traefik pass-through entrypoint |
 | 19 | | Traefik strip entrypoint |
-| 20 | | phone (Houndarr) |
-| 21 | | phone (the proxy the phone opens) |
+| 20 | phone, when it runs (Houndarr) | phone (Houndarr) |
+| 21 | phone, when it runs (the proxy the phone opens) | phone (the proxy the phone opens) |
 
 A W-verify repro takes offset 4 in the quick tier. In the full tier it takes offset 1 or 2 once g0 has ended, or the own offset of a scenario that has ended, and never offset 4, which proxy-helm holds. `debug-values.sh` takes an optional offset argument (default 2). Each scenario file's header repeats its offsets.
 

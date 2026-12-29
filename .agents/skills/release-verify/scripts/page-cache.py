@@ -12,9 +12,10 @@ the fault, so the page acts by itself when it returns and stores what it saw.
 
 Prints one line per case, then "page-cache-ENGINE: PASS|FAIL|INCONCLUSIVE|NOT RUN".
 Pass: every case came out of the browser's page cache and did its job.
-Exit: 0 PASS, 1 FAIL, 2 usage, 3 INCONCLUSIVE (a page was not kept, a step could not be taken,
-the browser was busy or the run broke off), 4 NOT RUN (the browser is not installed, or Safari's
-remote automation is off).
+Exit: 0 PASS, 2 usage, 3 INCONCLUSIVE (a page was not kept, a step could not be taken, the browser
+was busy or the run broke off), 4 NOT RUN (the browser is not installed, or Safari's remote
+automation is off), 6 FAIL. uv and Python themselves exit 1 when they can't run this, which says
+nothing about Houndarr.
 """
 
 import argparse
@@ -290,7 +291,7 @@ def main() -> int:
                 driver.close()
     if "dead" in seen:
         print(f"{label}: FAIL")
-        return 1
+        return 6
     if any(word != "works" for word in seen):
         unproven = unproven or "a page was not kept, or the step could not be taken"
     if unproven:

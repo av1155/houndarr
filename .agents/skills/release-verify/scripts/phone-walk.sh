@@ -62,14 +62,14 @@ echo "$image" > "$RV_TMP/phone-image"
   "$shots" ${held:+"$held"}
 case "$?" in
   0) ;;
-  1) failed=1 ;;
+  6) failed=1 ;;
   *) unproven="the walk broke off" ;;
 esac
 if [ -z "$held" ]; then
   uv run --frozen --group e2e python "$RV_BIN/page-cache.py" "$base" iphone --udid "$udid"
   case "$?" in
     0) ;;
-    1) failed=1 ;;
+    6) failed=1 ;;
     *) unproven="${unproven:+$unproven; }Back in Safari: see its line" ;;
   esac
 fi

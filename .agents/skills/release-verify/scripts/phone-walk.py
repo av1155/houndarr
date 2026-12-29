@@ -5,7 +5,8 @@
 phone-walk.sh starts Houndarr, the proxy and this. Prints PASS or FAIL per step with the numbers
 the page reported, saves a picture per step, and ends with "phone-walk: PASS|FAIL|INCONCLUSIVE".
 The pictures still need a look: numbers can't tell whether something looks wrong.
-Exit: 0 PASS, 1 FAIL, 2 usage, 3 INCONCLUSIVE (the phone shut down, or is held the wrong way).
+Exit: 0 PASS, 2 usage, 3 INCONCLUSIVE (the phone shut down, or is held the wrong way), 6 FAIL.
+Python itself exits 1 when it can't run this, which says nothing about Houndarr.
 """
 
 import contextlib
@@ -28,7 +29,11 @@ INSTANCE = "Phone"
 
 def inside(box: list[int] | None, seen: Seen, *, under_header: bool = False) -> bool:
     top = max(0, seen["header"][1]) if under_header and seen["header"] else 0
-    return bool(box) and box[0] >= top and box[1] <= seen["height"]
+    bottom = seen["height"]
+    if seen["dialog"]:
+        # An open dialog cuts off what does not fit in it, also in the middle of the page.
+        top, bottom = max(top, seen["dialog"][0]), min(bottom, seen["dialog"][1])
+    return bool(box) and box[0] >= top and box[1] <= bottom
 
 
 class Walk:
@@ -113,7 +118,7 @@ class Walk:
         self.judge("instance dialog fits", inside(seen["dialog"], seen), seen, "dialog", "controls")
         phone.tap("Name")
         seen = phone.settle()
-        self.judge("name field in use", inside(seen["inUse"], seen), seen, "inUse")
+        self.judge("name field in use", inside(seen["inUse"], seen), seen, "inUse", "dialog")
         phone.type("rv")
         phone.key("Done", "done")
         time.sleep(0.8)
@@ -127,8 +132,9 @@ class Walk:
         phone.tap("Factory reset")
         time.sleep(0.6)
         seen = phone.settle()
-        self.judge(f"reset dialog {held} field in use", inside(seen["inUse"], seen), seen, "inUse")
-        # The red button takes no touch before both fields are filled in.
+        whole = inside(seen["inUse"], seen)
+        self.judge(f"reset dialog {held} field in use", whole, seen, "inUse", "dialog")
+        # The red button takes no touch before RESET is typed.
         phone.type("RESET")
         phone.tap_field("Current password")
         phone.type(os.environ["RV_PASS"])
@@ -192,7 +198,7 @@ def main() -> int:
         walk.step(run)
     if walk.bad:
         print(f"phone-walk: FAIL ({walk.bad})")
-        return 1
+        return 6
     if walk.lost:
         print(f"phone-walk: INCONCLUSIVE ({walk.lost})")
         return 3

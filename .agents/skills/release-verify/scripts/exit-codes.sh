@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Quick tier: startup failures must exit with their code and message, never hang or keep running.
-# Usage: bash exit-codes.sh   (no ports; about 2 minutes)
+# Usage: bash exit-codes.sh   (no ports; under 1 minute)
 # Exit 1: a data dir whose database is not SQLite, a reserved URL base, proxy auth with no header.
 # Exit 3: a startup write the database refuses, on a copy of the previous tag's fixture (needs
 # fixture-build.sh; reported NOT RUN without it). Last line: exit-codes: PASS|FAIL|INCONCLUSIVE.
@@ -14,7 +14,14 @@ fails=0
 notrun=0
 n=0
 verdict_printed=0
-trap '[ "$verdict_printed" = 1 ] || echo "exit-codes: FAIL (a setup step failed; see the lines above)"' EXIT
+finish() {
+  rv_end_children
+  # shellcheck disable=SC2046  # a list of ids
+  docker stop -t 5 $(docker ps -q --filter "name=^/$(rv_n x)[0-9]+-$sfx\$") > /dev/null 2>&1
+  [ "$verdict_printed" = 1 ] || echo "exit-codes: FAIL (a setup step failed; see the lines above)"
+}
+trap finish EXIT
+rv_image
 case_run() {  # case_run LABEL WANT_CODE WANT_TEXT [docker run args]
   local label="$1" code="$2" text="$3" ctr ex found
   shift 3

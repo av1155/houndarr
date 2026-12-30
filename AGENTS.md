@@ -239,9 +239,13 @@ picks its checks from the paths the PR changes: probes, the browser
 suite, a fresh boot, an upgrade dry run on a database built by the
 previous tag, exit codes, credential masking, debug-level log content,
 the browser's Back button and the What's-new render. The full tier
-reruns every recurring scenario, walks through the app on a simulated
-iPhone when pages changed, adds checks built from the `[Unreleased]`
-block, and ends in GO, GO WITH NOTES or NO-GO, which `/bump` asks for.
+reruns every recurring scenario, runs every install method and
+integration the docs name end to end or lists why it can't, walks
+through the app on a simulated iPhone when pages changed, adds checks
+built from the `[Unreleased]` block, and ends in GO, GO WITH NOTES or
+NO-GO, which `/bump` asks for. A PR that adds or changes an install
+method or an integration in the docs updates the skill's list of them
+too.
 
 Tiers, triggers, helper scripts, safety rules, and the release bar that
 decides which findings hold a bump live in the `release-verify` skill.

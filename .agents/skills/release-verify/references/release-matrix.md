@@ -2,7 +2,7 @@
 
 Full tier only. The matrix ties every bullet of `[Unreleased]` to the live check that verifies it and the tests that cover it, and the GO rule reads it ([evidence.md](evidence.md), Verdict). Build it fresh for each run at `$RV_ART/matrix.md`. Release-specific checks live only there, never in the skill: copy no row from an earlier run's matrix, only its shape.
 
-Code blocks leave out the prefix `. ~/houndarr-verify/<run>/bin/rv.sh <agent-id> || exit 1;`; like the rest of the full tier they run from a session that is not isolated in a worktree ([traps.md](traps.md), Bash tool and shells). The main session builds the matrix; W0's agents check it.
+Code blocks leave out the prefix `. ~/houndarr-verify/<run>/bin/rv.sh <agent-id> || exit 1;`; like the rest of the full tier they run from a session that is not isolated in a worktree ([traps.md](traps.md), Bash tool and shells). The main session builds the matrix, with one drafting agent per 15 rows or so when the block is long; W0's agents check it. Each drafter also writes `$RV_ART/matrix-work/concerns-<block>.md`: where an entry claims more than the code does or leaves something out, and where the code itself looks wrong. The main session records those as candidate findings before the first container starts; reading the code for the matrix is where many of them show first.
 
 ## 1. Rows from [Unreleased]
 
@@ -33,7 +33,7 @@ git -C "$RV_WT" diff --stat "$RV_RANGE" -- Dockerfile pyproject.toml uv.lock pac
 uv export --frozen --no-dev --no-hashes --no-emit-project | grep -i '^<package>=='
 ```
 
-A commit that changes the image's base digest, a runtime dependency (`uv export --no-dev` lists it) or the CSS toolchain becomes a row `R1`, `R2` and so on: P1, owned by every scenario that runs on the image, with g0's image facts (Python and SQLite versions) and, for an HTTP client library, the HTTP-boundary probe. The block leaves out what no user would notice, so a commit that changes `src/houndarr` and whose issue and PR no bullet names gets an `R` row too, with its P from section 4. A dev-only, CI, test or docs change gets no row; list it under "No row" with a one-line reason.
+A package can stand in the lock twice, split by Python version; the image holds the one whose marker fits its Python. A commit that changes the image's base digest, a runtime dependency (`uv export --no-dev` lists it) or the CSS toolchain becomes a row `R1`, `R2` and so on: P1, owned by every scenario that runs on the image, with g0's image facts (versions and packages) and, for an HTTP client library, the HTTP-boundary probe. The block leaves out what no user would notice, so a commit that changes `src/houndarr` and whose issue and PR no bullet names gets an `R` row too, with its P from section 4. A dev-only, CI, test or docs change gets no row; list it under "No row" with a one-line reason.
 
 ## 3. The matrix file
 
@@ -44,11 +44,13 @@ Columns, in this order:
 | # | the row number, or `R<n>` for a runtime row |
 | Line | the bullet's CHANGELOG line at `RV_SHA` |
 | Bullet | a short paraphrase, the issue and the PR |
-| How to observe | what the code at `RV_SHA` produces when the bullet holds: the log line, row text or message, the route and status, the stored value, each with file:line; and, where an A/B against the previous tag matters, what `RV_PREV_IMAGE` does instead (read with `git -C "$RV_WT" show "$RV_PREV_TAG:<path>"`) |
+| How to observe | what the code at `RV_SHA` produces when the bullet holds: the log line, row text or message, the route and status, the stored value, each with file:line |
+| Control | the side that has to differ, and how: what `RV_PREV_IMAGE` does instead (read with `git -C "$RV_WT" show "$RV_PREV_TAG:<path>"`), a changed copy of the file, or planted data. A check that passes on the previous tag too proves nothing about the row; write `none` and why when no side can differ |
 | Fixture | the state the live check needs: instances, mock flags, fault rules, an old database, planted values |
 | Coverage | test node ids, each collected (section 6) |
 | P | P0, P1 or P2 (section 4) |
 | Scen | owning scenario ids, first the one that verifies it live (section 5); `tests only` with the reason when no live check is practical |
+| Limits | the part of the bullet the live check does not reach, and the test that holds it; completed from the audits |
 | W0 | `ok`, `plan_wrong` (the row was fixed; cite the source) or `unclear` (what the live check must settle) |
 
 Write a string Houndarr's own code must produce in backtick and double quote form, such as `"Database initialized at schema version"`, using only a fragment that appears verbatim in `src/houndarr` at `RV_SHA` and splitting at format placeholders; `expect-check.sh` checks those mechanically (section 7). Third-party lines (uvicorn, httpx, sqlite, aiosqlite) and commands take plain backticks.
@@ -65,9 +67,9 @@ Target version: <RV_TARGET_VERSION> (run.env)
 [Unreleased] at CHANGELOG.md:<first>-<last>. Rows: <n> (<a> Added, <c> Changed, <f> Fixed, <s> Security), plus <r> runtime rows. P0 <x>, P1 <y>, P2 <z>. Tests only: <rows>.
 
 ## Rows
-| # | Line | Bullet | How to observe | Fixture | Coverage | P | Scen | W0 |
-|---|---|---|---|---|---|---|---|---|
-| <n> | <line> | <paraphrase> (#<issue>, PR #<pr>) | <expected text as a code string, file:line at the commit; the previous tag's behaviour when A/B> | <state> | <node ids> | <P> | <scenario ids> | <verdict> |
+| # | Line | Bullet | How to observe | Control | Fixture | Coverage | P | Scen | Limits | W0 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| <n> | <line> | <paraphrase> (#<issue>, PR #<pr>) | <expected text as a code string, file:line at the commit> | <what differs where> | <state> | <node ids> | <P> | <scenario ids> | <what is not reached> | <verdict> |
 
 ## Runtime rows and no-row commits
 
@@ -107,8 +109,13 @@ When a bullet fits two classes, take the higher. The GO rule needs every P0 row 
 | startup, a configuration error, an exit code, a signal or shutdown | exit-codes | fresh-install (boot lines) |
 | master key handling, decryption and the rows a lost key writes | key-loss | |
 | setup, the instance dialog (fields, limits, Test Connection, Save) or a style class the image must ship | fresh-install | admin (dialog races) |
-| the URL base, proxy auth, trusted proxies, the Helm chart or its Ingress | proxy-helm | |
-| credential masking in rows, the log, `/api/status` or a page; outage, health and error rows; failing cards; Logs page cards and links | outages-masking (its step 14 reads rows the previous tag stored) | upgrade |
+| the URL base, proxy auth, trusted proxies | proxy-helm | proxies, sso |
+| the reverse proxy guide, a proxy's own headers, the sign-in limit behind it, secure cookies | proxies | proxy-helm |
+| the sign-in guide, or signing in through a provider | sso | proxy-helm |
+| the start script, `PUID`, `PGID` or `user:`, the Dockerfile's last stage, the compose file, the install pages for Docker, Unraid and from source, backup and restore | install-docker | fresh-install |
+| the Helm chart, its Ingress, the Kubernetes page, Flux | install-k8s | proxy-helm |
+| the widget address and its key, links from a dashboard, one *arr app or fork, the compatibility page | integrations | engine, on the mock |
+| credential masking in rows, the log, `/api/status` or a page; outage, health and error rows; failing cards; Logs page cards and links | outages-masking (its step 15 reads rows an older release stored) | upgrade |
 | a log level, or what a debug-level log holds | debug-level | |
 | the What's-new modal or how CHANGELOG text renders | whatsnew | |
 | an Admin action, the Settings page, toasts, rate-limit messages, Run now responses | admin | |
@@ -129,27 +136,21 @@ Rules:
 
 g0's ledger step runs the matrix's tests by node id, so a passing, unskipped run of each cited id is what "covered by tests" means for the verdict.
 
-1. For each row, read the tests the bullet's PR added or changed (`gh pr view <pr> -R av1155/houndarr --json files`) and pick those that assert the bullet's behaviour; a test file the PR touched for another reason covers nothing. Never take an id from memory, a docstring or an earlier matrix: in the 1.14.0 run the plan's id for one row selected nothing.
+1. For each row, read the tests the bullet's PR added or changed (`gh pr view <pr> -R av1155/houndarr --json files`) and pick those that assert the bullet's behaviour; a test file the PR touched for another reason covers nothing. Never take an id from memory, a docstring or an earlier matrix.
 2. Write full node ids, `tests/<path>.py::<test>` or `tests/<path>.py::<Class>::<test>`, one per line: non-browser ids in `$RV_ART/logs/g0-ledger-ids.txt`, ids under `tests/e2e_browser/` in `$RV_ART/logs/g0-ledger-browser-ids.txt`.
-3. Collect them before anything relies on them. `-o addopts=` clears the repo's `-q`, so the output lists one collected node id per line:
+3. Collect them before anything relies on them. `-o addopts=` clears the repo's `-q`, so the output lists one collected node id per line. The braces in `${id}[` keep zsh from reading a subscript, and an empty browser file must not reach pytest, which then collects the default suite:
 
    ```bash
    .venv/bin/pytest -o addopts= --collect-only -q -p no:cacheprovider "@$RV_ART/logs/g0-ledger-ids.txt" > "$RV_ART/logs/g0-ledger-collect.txt" 2>&1; echo "exit $?"
    grep -F 'ERROR: not found' "$RV_ART/logs/g0-ledger-collect.txt"
-   while IFS= read -r id; do grep -qxF -- "$id" "$RV_ART/logs/g0-ledger-collect.txt" || grep -qF -- "$id[" "$RV_ART/logs/g0-ledger-collect.txt" || echo "NOT COLLECTED $id"; done < "$RV_ART/logs/g0-ledger-ids.txt"
-   uv run --frozen --group e2e pytest -o addopts= --collect-only -q -p no:cacheprovider --confcutdir tests/e2e_browser "@$RV_ART/logs/g0-ledger-browser-ids.txt" > "$RV_ART/logs/g0-ledger-browser-collect.txt" 2>&1; echo "exit $?"
+   while IFS= read -r id; do grep -qxF -- "$id" "$RV_ART/logs/g0-ledger-collect.txt" || grep -qF -- "${id}[" "$RV_ART/logs/g0-ledger-collect.txt" || echo "NOT COLLECTED $id"; done < "$RV_ART/logs/g0-ledger-ids.txt"
+   if grep -q . "$RV_ART/logs/g0-ledger-browser-ids.txt"; then
+     uv run --frozen --group e2e pytest -o addopts= --collect-only -q -p no:cacheprovider --confcutdir tests/e2e_browser "@$RV_ART/logs/g0-ledger-browser-ids.txt" > "$RV_ART/logs/g0-ledger-browser-collect.txt" 2>&1; echo "exit $?"
+   else echo "no browser ids"; fi
    ```
 
    An id that selects nothing stops collection with `ERROR: not found: <id>` and exit 4, and then none of the other ids collect either (pytest 9.2 at 4f2098c). Fix every such id and collect again until the exit is 0 and no line reads `NOT COLLECTED`. Put the collected ids in the Coverage column.
-4. g0's ledger step runs the non-browser ids, after W0, with a JUnit report:
-
-   ```bash
-   .venv/bin/pytest -n auto -rA -p no:cacheprovider --junitxml="$RV_ART/logs/g0-ledger-junit.xml" "@$RV_ART/logs/g0-ledger-ids.txt" > "$RV_ART/logs/g0-ledger.log" 2>&1; echo "exit $?"
-   grep '::' "$RV_ART/logs/g0-ledger-collect.txt" | sed 's/.*:://' | tr '\n' '\0' | xargs -0 .venv/bin/python "$RV_BIN/junit.py" "$RV_ART/logs/g0-ledger-junit.xml" > "$RV_ART/logs/g0-ledger-outcomes.txt"
-   head -1 "$RV_ART/logs/g0-ledger-outcomes.txt"; grep -c ': passed$' "$RV_ART/logs/g0-ledger-outcomes.txt"; grep -v -e ': passed$' -e '^tests=' "$RV_ART/logs/g0-ledger-outcomes.txt"
-   ```
-
-   Pass: the totals line reads `failures=0 errors=0 skipped=0` with `tests=` equal to the collected count, and the last command prints nothing. A skipped test covers nothing, whatever its reason. The browser ids' outcomes come from g0's browser-suite reports, `$RV_ART/logs/browser-<engine>-junit.xml`; their names carry the engine in brackets, as the collect file shows.
+4. g0's step 7 runs the collected ids and matches them to the reports by full id ([scenarios/g0.md](scenarios/g0.md)). A skipped test covers nothing, whatever its reason.
 
 ## 7. W0, the pre-flight audit
 
@@ -157,8 +158,9 @@ W0 reads every claim the run will act on and checks it against the code before a
 
 ### What it checks
 
-- Every matrix row: the How to observe text, its code strings and file:line references, routes and statuses, test ids, fixture preconditions, the P class and the owner.
+- Every matrix row: the How to observe text, its control, its code strings and file:line references, routes and statuses, test ids, fixture preconditions, the P class and the owner.
 - In each scenario file the run will use: every Expect line, code string, route, timing or constant, fact about an old release, precondition (can the fixture reach the state the step needs?) and step that relies on an earlier one.
+- Whether each check can fail. One that can't gets a control, written into the matrix beside its scenario.
 - The facts from [setup.md](setup.md) and [traps.md](traps.md) that a scenario leans on.
 
 Check each claim against the code at `RV_SHA` in `RV_WT`, and claims about an old release against its tag: `git -C "$RV_WT" show "$RV_PREV_TAG:src/houndarr/<path>"`, and the same for `RV_OLDER_TAG` and `RV_LONG_TAG` when the run uses them. The tags arrive with setup's fetch. The code strings are also checked mechanically. With no folder named, `expect-check.sh` checks `RV_SKILL`, which the prefix exports, and only without it the folder above the script (the run folder, for the copy in `$RV_BIN`); name the folder anyway, as below:
@@ -178,13 +180,13 @@ Both must end with `0 missing`.
 
 ### Shards
 
-Split W0 across fresh read-only agents running at once: one per scenario that will run (pair small ones), one for the matrix's rows, one for old-version facts across the run's tags (schema version by tag, the version below which each old tag migrates, request shapes an A/B relies on), and then one refuter that rechecks every `plan_wrong` and `unclear` and a sample of `ok` verdicts, and looks for claims no shard read. The 1.14.0 W0 ran eight shards and a refuter over the whole plan in 53 minutes: 533 claims, 26 plan_wrong, 5 unclear. One scenario met seven of those wrong lines, and each would have been a false FAIL or an unexplained deviation without its correction.
+Split W0 across fresh read-only agents running at once: one per scenario that will run (pair small ones), one for the matrix's rows, one for old-version facts across the run's tags (schema version by tag, the version below which each old tag migrates, request shapes an A/B relies on), and then one refuter that rechecks every `plan_wrong` and `unclear` and a sample of `ok` verdicts, and looks for claims no shard read. Plan for an hour: 57 rows and 16 scenario files took four drafters, nine shards and three refuters 61 minutes.
 
 Shard brief:
 
-> You are W0 shard `<shard>` of Houndarr release verification run `<run>`, read-only. Read `<RV_SKILL>/references/release-matrix.md` section 7, `<RV_ART>/matrix.md`, and `<the files and line ranges of this shard>`. For every claim there (an Expect line, a code string, a file:line, a route and its status, a test id, a constant or timing, a fact about an old release, a fixture precondition, a step that relies on an earlier one), read the code at the commit under test in `<RV_WT>`, and for an old release `git -C <RV_WT> show <tag>:<path>`. Write `<RV_ART>/evidence/w0-<shard>.json`: `{"claims": [{"file": "...", "line": 0, "claim": "...", "verdict": "ok|plan_wrong|unclear", "correct": "...", "source": "<path>:<line> at <sha or tag>"}]}`. Create, start and change nothing else. Return the path and the count per verdict.
+> You are W0 shard `<shard>` of Houndarr release verification run `<run>`, read-only. Read `<RV_SKILL>/references/release-matrix.md` section 7, `<RV_ART>/matrix.md`, and `<the files and line ranges of this shard>`. For every claim there (an Expect line, a code string, a file:line, a route and its status, a test id, a constant or timing, a fact about an old release, a fixture precondition, a step that relies on an earlier one), read the code at the commit under test in `<RV_WT>`, and for an old release `git -C <RV_WT> show <tag>:<path>`. Write `<RV_ART>/evidence/w0-<shard>.json`: `{"claims": [{"file": "...", "line": 0, "claim": "...", "verdict": "ok|plan_wrong|unclear", "correct": "...", "source": "<path>:<line> at <sha or tag>"}], "cannot_fail": [{"step": "...", "control": "<a command that shows the check red>"}]}`. Create, start and change nothing else. Return the path and the count per verdict.
 
-The main session merges every `plan_wrong` and `unclear` into the matrix (rows fixed in place, corrections under each scenario's heading), and records in the evidence log each shard's claim counts and its start and end times.
+The main session merges every `plan_wrong`, `unclear` and `cannot_fail` into the matrix (rows fixed in place, corrections and controls under each scenario's heading), and records in the evidence log each shard's claim counts and its start and end times.
 
 ### Later runs: only what changed
 
@@ -198,6 +200,7 @@ The matrix is new each release, so W0 checks all of its rows every run. For the 
   ```
 
 - the lines that cite code the release changed: compare `git -C "$RV_WT" diff --name-only "$RV_RANGE" -- src/ tests/` with the paths and code strings each scenario file cites;
+- the Pre-flight corrections in that run's `matrix.md` and the edits its `debrief.md` lists, for any that have not reached the skill;
 - old-version facts for any tag new to this run;
 - `expect-check.sh` over the whole skill.
 

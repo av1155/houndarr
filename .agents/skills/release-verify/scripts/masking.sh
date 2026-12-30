@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Quick tier: a URL password must not reach the log, the rows, /api/status, the Logs page or the
 # Settings table.
-# Usage: bash masking.sh   (port offset 1; about 4 minutes)
+# Usage: bash masking.sh   (port offset 1; about 1 minute)
 # Adds two instances whose URLs carry a random sentinel password, lets them cycle, cuts the mock
 # off so each writes a Could not reach row, then counts the sentinel (grep -cF) on every surface.
 # Controls: the sentinel is stored in instances.url, both instances wrote a Could not reach row, and
-# httpx lines show [secure]. Last line: masking: PASS|FAIL. Exit: 0 PASS, 1 FAIL.
+# httpx lines show [secure]. To see the zeros fail, run it on v1.13.4 with an evidence folder of its
+# own: RV_IMAGE=<that image> RV_ART=<folder> before bash.
+# Last line: masking: PASS|FAIL. Exit: 0 PASS, 1 FAIL.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-mask}" || exit 1
@@ -22,7 +24,12 @@ judge() {
   if [ "$2" = OK ]; then echo "PASS  $1: $3"; else echo "FAIL  $1: $3"; fails=$((fails + 1)); fi
 }
 verdict_printed=0
-trap '[ "$verdict_printed" = 1 ] || echo "masking: FAIL (a setup step failed; see the lines above)"' EXIT
+finish() {
+  [ "$verdict_printed" = 1 ] || echo "masking: FAIL (a setup step failed; see the lines above)"
+  docker stop -t 30 "$ctr" "$mock" > /dev/null 2>&1
+}
+trap finish EXIT
+rv_image
 
 rv_net "$net" || exit 1
 rv_mock "$mock" "$net" mask-mock --items 200 --seed 42 > /dev/null || exit 1
@@ -92,10 +99,9 @@ judge api-logs "$([ "$in_api_logs" = 0 ] && [ "$api_code" = 200 ] && [ "$api_row
 judge settings-page "$([ "$in_settings" = 0 ] && [ "$settings_code" = 200 ] && [ "$settings_names" -ge 1 ] && echo OK || echo NO)" \
   "sentinel in /settings: $in_settings (control: HTTP $settings_code, Mask A x$settings_names)"
 
-docker network connect --alias mask-mock "$net" "$mock"
 docker stop -t 30 "$ctr" > /dev/null
 rv_logs "$ctr" masking
-echo "evidence: $RV_ART/logs/masking.log; containers $ctr, $mock and network $net stay until cleanup"
+echo "evidence: $RV_ART/logs/masking.log; containers $ctr, $mock and network $net stay, stopped, until cleanup"
 verdict_printed=1
 echo "masking: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")"
 [ "$fails" -eq 0 ] || exit 1

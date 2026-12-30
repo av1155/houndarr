@@ -20,31 +20,39 @@ Updated: <UTC>
 - Next step: ...
 
 ## Setup facts
-Worktree HEAD, range, image ids (under test, previous, older, long-jump), Python and SQLite in the image, LAN IP, tool versions, fixture manifests used.
+Worktree HEAD, range, image ids (under test, previous, older, long-jump), Python and SQLite in the image, tool versions, fixture manifests used.
 
 ## <check or scenario id> <title>
 | Check | Rows | Command or action | Observed (verbatim excerpt or artifact path) | Verdict |
 |---|---|---|---|---|
-| fresh-boot.1 | | `bash ~/houndarr-verify/<run>/bin/fresh-boot.sh` | `PASS  key-lines: generated x1 at line 9, loaded at line 14` | PASS, verified |
+| g0.5a | | `bash ~/houndarr-verify/<run>/bin/fresh-boot.sh` | `PASS  key-lines: generated x1 at line 9, loaded at line 14` (logs/g0-fresh-boot.txt) | PASS, verified |
 
 Result: PASS, FAIL, PARTIAL or NOT RUN (one line why).
 
 ## Findings
 ## Observations
-## Bullet ledger (full tier)
+## Bullet ledger (full tier: a link to art/ledger.md)
 ## After-release list
 ```
 
-Paste short outputs verbatim; long ones go to `$RV_ART/logs/` (`rv_rec <label> <command>` keeps the command, its time, output and exit code together) and the row cites the path and the decisive line. A screenshot counts only for what it visibly shows. Never paste a debug-level log line or a secret.
+A row's id is `<scenario>.<check>` in the full tier, `<check>.<n>` in the quick tier. Every row names a file that holds its deciding value, exit codes included; without one the row does not count:
 
-Row verdicts: PASS, FAIL, INCONCLUSIVE, NOT RUN (with the reason), KNOWN #<n>. A check that fails the way open issue #<n> describes is KNOWN #<n> while `gh issue view <n> -R av1155/houndarr --json state -q .state` prints `OPEN`, and a FAIL once the issue is closed; record the state you read. A KNOWN row counts toward GO WITH NOTES, never GO (in the full tier the open issue also holds the bump: see Verdict). An outcome with no issue behind it is never KNOWN: record it under Observations and classify it under the release bar on every run. Ledger statuses, one for each matrix row, so a bullet that stands for several fixes gets several: verified live (check ids), covered by tests (test node ids that passed, not skipped, in this run's junit), not verified (why).
+- a command: `rv_rec <label> <command>`, which keeps the command, its time, output and exit code in `$RV_ART/logs/<label>.txt`;
+- a browser read: a JSON in `$RV_ART/logs/`;
+- a screenshot, only for what it visibly shows.
+
+Paste the decisive line beside the path. Never paste a debug-level log line or a secret.
+
+A count of 0 needs its control on the same surface at the same step: a page that shows no masked URL either proves nothing about the password. "0 restarts" proves nothing on a container without a restart policy. A check that passes on the old image too proves nothing about a change.
+
+Row verdicts are [SKILL.md](../SKILL.md)'s: PASS, FAIL, INCONCLUSIVE, NOT RUN (with the reason) and KNOWN #<n>, for which you record the issue state you read. An outcome that is neither goes under Observations. Ledger statuses, one for each matrix row, so a bullet that stands for several fixes gets several: verified live (check ids), covered by tests (test node ids that passed, not skipped, in this run's junit), not verified (why).
 
 ## Findings
 
 Record each finding before deciding anything about it:
 
 ```markdown
-### F<n> <one-line title>
+### <scenario>-F<n> <one-line title>
 - Where: check or scenario id, bullet row.
 - Repro from a clean state: numbered steps, with the run's names and offsets.
 - Expected (and its source: code line at the commit, docs, CHANGELOG bullet) and observed (verbatim).
@@ -52,21 +60,23 @@ Record each finding before deciding anything about it:
 - Severity: blocker, high, medium or low, and why.
 - Release bar: holds the bump (new in this release | severe | older, medium or worse) or after-release list (older, low).
 - Evidence: paths. Confidence: verified, strongly supported or hypothesis.
-- W-verify: the three lenses' verdicts (roles.md).
+- W-verify: the verdicts of the code, repro and classification lenses (roles.md), and where they disagree.
 - Recommendation, and the user's decision.
 ```
 
 Before calling engine behaviour (order, distribution, cooldowns, rotation) a bug, take it through the verify-algorithms skill. Check the falsifier first: rerun from a clean state and read the expected text in the code at the commit under test, not only in this skill.
 
-Ask the user at once about anything P0-shaped. Batch the rest into AskUserQuestion at a natural pause, one decision per question, recommendation first, with options such as "file an issue and fix it in a separate session", "after-release list", "release-note line", "not a bug". Say which release-bar class the finding falls in, and that every open issue holds the bump.
+Ask the user at once about anything P0-shaped. Batch the rest into AskUserQuestion at a natural pause, one decision per question, recommendation first, with options such as "fix it before the release", "after-release list", "release-note line", "not a bug". Say which release-bar class the finding falls in, and that every open issue holds the bump.
 
 ## Verdict
 
 Full tier:
 
-- NO-GO when any of these holds: an issue is open (the user's rule: every open issue holds the bump); a finding that holds the bump is undecided or unfixed; a P0 bullet row fails live, or cannot be verified live and no passing test covers it; G0 fails after one rerun of a single browser case; the image fails to build, start healthy or pass either smoke script; an upgrade path (previous tag, long jump, older tag when run) fails to start, loses or alters data beyond the documented resets, or leaves integrity or foreign-key errors; the previous tag fails to start or work on the new schema; a password appears in a new row, the log, `/api/status` or a page where the release masks it; Trivy finds a fixable HIGH or CRITICAL.
+- NO-GO when any of these holds: an issue is open that the user has not named as not holding this release; a finding that holds the bump is undecided or unfixed; a P0 bullet row fails live, or cannot be verified live and no passing test covers it; G0 fails after one rerun of a single browser case; the image fails to build, start healthy or pass either smoke script; an upgrade path (previous tag, long jump, older tag when run) fails to start, loses or alters data beyond the documented resets, or leaves integrity or foreign-key errors; the previous tag fails to start or work on the new schema; a password appears in a new row, the log, `/api/status` or a page where the release masks it; Trivy finds a fixable HIGH or CRITICAL; `methods-check.py` fails, or a documented install method or integration was not run without a reason the user has accepted.
 - GO WITH NOTES when only findings below the release bar remain and the user has decided each one (after-release list, release-note line, not a bug).
-- GO when every P0 row is verified live, every other row is verified live or covered by a passing test with the reason stated, and nothing is open.
+- GO when every P0 row is verified live, every other row is verified live or covered by a passing test with the reason stated, every documented setup was run or has its accepted reason, and nothing is open.
+
+A NO-GO names what has to run again ([full.md](full.md), section 9).
 
 Quick tier: GO, GO WITH NOTES or NO-GO by [quick.md](quick.md), section 5.
 
@@ -87,9 +97,15 @@ followed by the reasons, one line each.
 
 ## Issue drafts
 
-Only with the user's yes, and only after showing the draft through AskUserQuestion. Follow the repo's issue rules: title `type: short imperative description` (lowercase, no period); exactly one `type:` and one `priority:` label; a body with What, Why, Proposed change, Acceptance criteria and Out of scope; the maintainer's voice from AGENTS.md's Public-Facing Voice (no finding ids, no audit narration, no tool recitals, no em dashes). Write the body to a file with the Write tool and file it with `gh issue create -R av1155/houndarr --title "<title>" --label "type: <type>" --label "priority: <priority>" --body-file <file>`. Nothing secret, and nothing from a debug-level log, goes in the body.
+Only with the user's yes, and only after showing the draft through AskUserQuestion. Group the findings into few batches by the part they touch, such as the app, the setup guides with the chart, and this skill: one issue and one pull request per batch. Follow the repo's issue rules: title `type: short imperative description` (lowercase, no period); exactly one `type:` and one `priority:` label; a body with What, Why, Proposed change, Acceptance criteria and Out of scope; the maintainer's voice from AGENTS.md's Public-Facing Voice (no finding ids, no audit narration, no tool recitals, no em dashes). Write the body to a file with the Write tool and file it with `gh issue create -R av1155/houndarr --title "<title>" --label "type: <type>" --label "priority: <priority>" --body-file <file>`. Nothing secret, and nothing from a debug-level log, goes in the body.
 
-Then write a self-contained prompt for a separate fix session and give it to the user: the issue number, the repro with names and offsets the fixer can reuse, the evidence paths, the expected behaviour and acceptance criteria, which check of this skill re-verifies the fix, and that the fixer works in its own worktree and ports. Fix nothing in the verification session.
+Then write a self-contained prompt for a separate fix session and give it to the user: the issue number, the repro with names and offsets the fixer can reuse, the evidence paths, the expected behaviour and acceptance criteria, which check of this skill re-verifies the fix, and that the fixer works in its own worktree and ports. The prompt also carries the rules for a fix:
+
+- it goes through the skills it needs: fix-issue, end-to-end and build-loop for the work, evidence-driven-engineering for its claims, find-docs for a library, and security, python or verify-algorithms where they apply;
+- the user sees every changelog line and screenshot that changes before the merge;
+- progress reports stay short.
+
+Fix nothing in the verification session.
 
 ## Closing report and debrief
 
@@ -102,4 +118,4 @@ Closing report to the user, short:
 5. The verdict, its reasons and the verdict file path. The bump stays the user's call.
 6. Cleanup: what was removed and what was kept.
 
-Debrief, last, at `$RV_ART/debrief.md` (by default `~/houndarr-verify/<run>/art/debrief.md`), written for whoever improves this skill: commands that needed changes (with the working form), traps hit, real timings per check and scenario, gaps no tool closed, what each check caught or only confirmed, and the expectations a scenario corrected. Changes to the skill go through their own issue and PR, never inside a verification run.
+Debrief, before the verdict file, at `$RV_ART/debrief.md` (by default `~/houndarr-verify/<run>/art/debrief.md`), written for whoever improves this skill: commands that needed changes (with the working form), traps hit, real timings per check and scenario, gaps no tool closed, what each check caught or only confirmed, the checks that could not fail, and the expectations a scenario corrected. Order it by skill file, one bullet per edit, so it can be worked off. Changes to the skill go through their own issue and PR, never inside a verification run.

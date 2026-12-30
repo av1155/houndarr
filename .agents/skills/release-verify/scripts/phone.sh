@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Full tier: one throwaway simulated iPhone for the phone scenario, driven by the AXe CLI.
-# Usage: bash phone.sh up [DEVICE [IOS]]   create and boot it, on-screen keyboard on (about 1.5 minutes)
+# Usage: bash phone.sh up [DEVICE [IOS]]   create and boot it, on-screen keyboard on (about 1 minute,
+#                                          up to 8 on a busy Mac: start it with run_in_background)
 #        bash phone.sh down                delete it and release the simulator lock
 #        bash phone.sh list                name this run's phone, if there is one
 #   DEVICE defaults to "iPhone SE (3rd generation)", the smallest screen; IOS to the newest runtime.

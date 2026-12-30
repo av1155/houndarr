@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Quick tier: at HOUNDARR_LOG_LEVEL=debug, setup, a password change, and adding and editing an
-# instance must write no statement parameter values to the container log.
+# Quick tier: at HOUNDARR_LOG_LEVEL=debug, setup, a password change, adding and editing an instance
+# and its first search cycle must write no statement parameter values to the container log.
 # Usage: bash debug-values.sh [OFFSET]   (port offset, default 2; the full tier's debug-level
-# passes 15; about 1.5 minutes)
+# passes 15; about 40 seconds)
 # Counts only, through debug-values-count.sh; the log is never printed or saved. Last line:
 # debug-values: PASS|FAIL|INCONCLUSIVE, INCONCLUSIVE (exit 4) when a write step did not happen
-# (setup, both logins 303, the instance added, batch_size 6 after the edit) or no control lines.
+# (setup, both logins 303, the instance added, batch_size 6 after the edit, a cycle with a search)
+# or no control lines. The control is RV_IMAGE=<v1.13.4's image> before bash: it must FAIL, since
+# that release still logged the values.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-debug}" || exit 1
@@ -23,7 +25,12 @@ base="$(rv_url "$off")"
 jar="$(rv_jar dbg)"
 newpass="${RV_PASS}-2"
 verdict_printed=0
-trap '[ "$verdict_printed" = 1 ] || echo "debug-values: FAIL (a setup step failed; see the lines above)"' EXIT
+finish() {
+  [ "$verdict_printed" = 1 ] || echo "debug-values: FAIL (a setup step failed; see the lines above)"
+  docker stop -t 30 "$ctr" "$mock" > /dev/null 2>&1
+}
+trap finish EXIT
+rv_image
 
 rv_net "$net" || exit 1
 rv_mock "$mock" "$net" dbg-mock --items 200 --seed 42 > /dev/null || exit 1
@@ -53,23 +60,25 @@ echo "edit instance ${id:-none} $(rv_req POST "$base" "$jar" "/settings/instance
   --data-urlencode upgrade_hourly_cap=5)"
 batch="$(rv_q "$ctr" "SELECT batch_size FROM instances WHERE id = ${id:-0}" | jq -r '.[0].batch_size // empty')"
 echo "stored batch_size after the edit: ${batch:-none} (6 means the edit saved)"
-sleep 5
+rv_wait "$ctr" '[Debug Sonarr] cycle complete' 90
+searched="$(rv_q "$ctr" "SELECT COUNT(*) AS n FROM search_log WHERE action = 'searched'" | jq -r '.[0].n')"
+echo "searched rows: $searched"
 bash "$here/debug-values-count.sh" "$ctr" | sed '$d'
 result=${PIPESTATUS[0]}
 steps_ok=0
-[ "$setup" = 303 ] && [ "$login" = 303 ] && [ "$relogin" = 303 ] && [ -n "$id" ] && [ "$batch" = 6 ] && steps_ok=1
+[ "$setup" = 303 ] && [ "$login" = 303 ] && [ "$relogin" = 303 ] && [ -n "$id" ] && [ "$batch" = 6 ] \
+  && [ "${searched:-0}" -ge 1 ] && steps_ok=1
+echo "container $ctr (debug level: never save its log), $mock and $net stay, stopped, until cleanup"
 verdict_printed=1
 if [ "$result" = 1 ]; then
   echo "debug-values: FAIL"
 elif [ "$result" = 0 ] && [ "$steps_ok" = 1 ]; then
   echo "debug-values: PASS"
 elif [ "$result" = 0 ] || [ "$result" = 4 ]; then
-  echo "debug-values: INCONCLUSIVE (want setup, both logins 303, the instance added and batch_size 6; or no DEBUG control lines)"
+  echo "debug-values: INCONCLUSIVE (want setup, both logins 303, the instance added, batch_size 6 and a searched row; or no DEBUG control lines)"
   result=4
 else
   echo "debug-values: FAIL (debug-values-count.sh exited ${result:-unknown})"
   result=1
 fi
-docker stop -t 30 "$ctr" > /dev/null
-echo "container $ctr (debug level: never save its log), $mock and $net stay until cleanup"
 exit "$result"

@@ -14,10 +14,11 @@ ACTION is one of:
 Every action but double-run acts once this cycle's first searched row exists (in the missing
 pass), then waits for the cycle's upgrade pass to end. Writes $RV_ART/logs/midcycle-LABEL.json
 (times, HTTP statuses, offsets and counts of log lines) and $RV_ART/shots/midcycle-LABEL-*.png.
-Log lines are counted and never stored, so a debug-level log stays out of every file.
+Log lines are counted from this script's start on and never stored, so a debug-level log stays out
+of every file. midcycle.sh runs this in a scenario and has midcycle-judge.py judge the JSON.
 
-Exit: 0 done (judge the JSON), 2 bad usage or a failed precondition, 3 no searched row within
-45 s, 4 the cycle's end not seen within 200 s, or the container stopped while waiting for it.
+Exit: 0 done (the JSON says how it went), 2 bad usage or a failed precondition, 3 no searched row
+within 45 s, 4 the cycle's end not seen within 200 s, or the container stopped while waiting for it.
 The caps add up to under 8 minutes (double-run: 45 + 200 + 20 + 200 s).
 """
 
@@ -38,7 +39,11 @@ MARKERS = {
     "cycle_start": "starting search cycle",
     "missing_end": "missing pass complete: ",
     "upgrade_end": "upgrade pass complete: ",
-    "not_written": "not written: the instance changed during the cycle",
+    # The DEBUG lines of an offset write the database refused, one count per offset.
+    "refused_missing_page": "missing_page_offset not written: the instance changed",
+    "refused_cutoff_page": "cutoff_page_offset not written: the instance changed",
+    "refused_upgrade_item": "upgrade_item_offset not written: the instance changed",
+    "refused_upgrade_series": "upgrade_series_offset not written: the instance changed",
 }
 FIRST_ROW_CAP = 45.0
 CYCLE_END_CAP = 200.0

@@ -12,10 +12,13 @@
 # Pass: outside the base every path is 404 (no router); inside it the routes answer as the
 # code routes them, and every Location is the exact base-prefixed path with no scheme or host;
 # the dashboard carries the base in basePath and the CSS link; the bundle served under the
-# base defines both connection colors; an HX request gets a fragment; X-Forwarded-Prefix
-# changes nothing; the widget answers with the key (schema as routes/api/widget.py sets it)
-# through the proxy and on the direct port without the base, and refuses without it; logout
-# ends the session. Last line: proxy-LABEL: PASS|FAIL. Exit: 0 PASS, 1 FAIL, 2 usage.
+# base defines both connection colors; an HX request gets a fragment; on the direct port doubled
+# slashes still reach the sign-in page, which a page that is not public (nologin) does not show,
+# and X-Forwarded-Prefix changes nothing; the widget answers with the key (schema as
+# routes/api/widget.py sets it) through the proxy and on the direct port without the base, and
+# refuses without it; logout ends the session, and a menu click after it gets HX-Redirect to the
+# sign-in page under the base, a page restored by Back a redirect.
+# Last line: proxy-LABEL: PASS|FAIL. Exit: 0 PASS, 1 FAIL, 2 usage.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-proxy}" || exit 1
@@ -36,6 +39,7 @@ case "$doff" in '' | *[!0-9]*) usage ;; esac
 p="$(rv_url "$eoff")"
 d="$(rv_url "$doff")"
 jar="$(rv_jar "px-$label")"
+djar="$(rv_jar "px-$label-direct")"
 hdr="$RV_TMP/px-key-$label.hdr"
 css="$RV_ART/logs/px-$label-app.built.css"
 want_schema="$(sed -n 's/.*"schema": \([0-9][0-9]*\),.*/\1/p' "$RV_WT/src/houndarr/routes/api/widget.py" | head -1)"
@@ -77,6 +81,8 @@ rm -f "$jar"
 login="$(curl -s -o /dev/null -w '%{http_code} %header{location}\n' -b "$jar" -c "$jar" -X POST \
   "$p$b/login" --data-urlencode username=admin --data-urlencode "password=$RV_PASS")"
 judge login "$([ "$login" = "303 $b/" ] && echo OK || echo NO)" "$login (want 303 $b/)"
+direct="$(rv_login "$d$b" "$djar")"
+judge direct-login "$([ "$direct" = 303 ] && echo OK || echo NO)" "$direct on $d$b/login"
 
 curl -s -b "$jar" -o "$RV_BODY" "$p$b/"
 bp="$(grep -cF "basePath: \"$b\"" "$RV_BODY")"
@@ -92,10 +98,14 @@ judge hx-fragment "$([ "$html" = 0 ] && [ "$marker" -ge 1 ] && echo OK || echo N
   "<html x$html (control: the logs page key x$marker)"
 expect api-status 200 - -b "$jar" "$p$b/api/status"
 
-curl -s -b "$jar" -H 'X-Forwarded-Prefix: /evil' -o "$RV_BODY" "$p$b/"
+# Traefik drops X-Forwarded-Prefix and tidies doubled slashes, so Houndarr meets both only here.
+expect direct-slashes 200 - "$d//login"
+expect direct-slashes-in-base 200 - "$d$b//login"
+expect direct-no-such-page 302 "$b/login" "$d$b/nologin"
+curl -s -b "$djar" -H 'X-Forwarded-Prefix: /evil' -o "$RV_BODY" "$d$b/"
 evil="$(grep -cF '/evil' "$RV_BODY")"
 bp="$(grep -cF "basePath: \"$b\"" "$RV_BODY")"
-judge forwarded-prefix "$([ "$evil" = 0 ] && [ "$bp" -ge 1 ] && echo OK || echo NO)" \
+judge direct-forwarded-prefix "$([ "$evil" = 0 ] && [ "$bp" -ge 1 ] && echo OK || echo NO)" \
   "/evil x$evil (control: basePath \"$b\" x$bp)"
 
 gen="$(rv_req POST "$p$b" "$jar" /settings/api-key/generate)"
@@ -118,6 +128,11 @@ expect widget-without-key-again 401 - "$p$b/api/v1/widget"
 
 expect logout 303 "$b/login" -b "$jar" -c "$jar" -X POST -H "X-CSRF-Token: $(rv_csrf "$jar")" "$p$b/logout"
 expect after-logout 302 "$b/login" -b "$jar" "$p$b/"
+click="$(curl -s -o /dev/null -w '%{http_code} %header{hx-redirect} %header{cache-control}' -H 'HX-Request: true' "$p$b/logs")"
+judge menu-click-signed-out "$([ "$click" = "204 $b/login no-store" ] && echo OK || echo NO)" \
+  "$click (want 204 $b/login no-store)"
+expect back-signed-out 302 "$b/login" -H 'HX-Request: true' -H 'HX-History-Restore-Request: true' "$p$b/logs"
+rm -f "$djar"
 
 echo "proxy-$label: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")"
 [ "$fails" -eq 0 ]

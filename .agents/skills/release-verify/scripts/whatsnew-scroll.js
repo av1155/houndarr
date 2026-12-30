@@ -4,7 +4,7 @@ async page => {
   const start = await metrics();
   const box = await scroller.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.wheel(0, 1500);
+  await page.mouse.wheel(0, Math.round(start.max / 2));
   await page.waitForTimeout(500);
   const mid = await metrics();
   await page.screenshot({ path: `${P.shots}/whatsnew-modal-mid.png` });
@@ -14,6 +14,8 @@ async page => {
     wheels += 1;
     await page.waitForTimeout(200);
   }
+  // At the end already: a page behind that still scrolls would take this turn.
+  await page.mouse.wheel(0, 600);
   await page.waitForTimeout(400);
   const end = await metrics();
   const last = await page.evaluate(() => {

@@ -8,6 +8,8 @@
 # range's end commit (the part after the dots, or HEAD when the range has none).
 # A check fires on any changed file its globs match; touched-tests counts only test_*.py files
 # outside tests/e2e_browser and tests/mock_arr, the files TESTS lists (deleted ones aside).
+# The setup scenarios run in every full check, so FULL names them for any range; their own line
+# still says whether the diff touched what they install or connect.
 # Last lines, for scripts: QUICK: <checks>, FULL: <scenarios>, TESTS: <changed test files>.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
@@ -37,8 +39,9 @@ echo "range $range: $total changed file(s) at $(git rev-parse --short "${end:-HE
 
 rows="$(grep -v '^#' "$table")"
 checks="$(printf '%s\n' "$rows" | awk -F '\t' 'NF == 2 && !seen[$1]++ {print $1}')"
+always="install-docker install-k8s proxies sso integrations real-sonarr"
 quick=""
-full=""
+full=" $always"
 for check in $checks; do
   globs="$(printf '%s\n' "$rows" | awk -F '\t' -v c="$check" '$1 == c {print $2}')"
   hits=0
@@ -60,12 +63,17 @@ for check in $checks; do
   done <<< "$src"
   if [ "$hits" -gt 0 ]; then
     printf 'fires  %-22s %4d file(s), e.g. %s\n' "$check" "$hits" "$first"
-    case "$check" in
-      full:*) full="$full ${check#full:}" ;;
-      *) quick="$quick $check" ;;
-    esac
+    name="${check#full:}"
+    if [ "$name" = "$check" ]; then
+      quick="$quick $check"
+    else
+      case " $full " in *" $name "*) ;; *) full="$full $name" ;; esac
+    fi
   else
-    printf 'quiet  %s\n' "$check"
+    case " $always " in
+      *" ${check#full:} "*) printf 'always %s\n' "$check" ;;
+      *) printf 'quiet  %s\n' "$check" ;;
+    esac
   fi
 done
 

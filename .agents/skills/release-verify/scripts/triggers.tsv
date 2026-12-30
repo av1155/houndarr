@@ -1,6 +1,8 @@
 # check<TAB>path glob, read by select.sh. A glob is a shell case pattern on a repo-relative
 # path, so * also matches across /. Quick-tier checks have plain names (quick.md), and
-# conditional full-tier scenarios start with full: (full.md). One glob per line.
+# full-tier scenarios start with full: (full.md). One glob per line. The setup scenarios
+# (install-docker, install-k8s, proxies, sso, integrations, real-sonarr) run in every full check;
+# their rows say which changes concern them.
 just-check	*
 probe-reconcile	src/houndarr/engine/*
 probe-reconcile	src/houndarr/services/cooldown*.py
@@ -86,6 +88,8 @@ full:midcycle	src/houndarr/engine/supervisor.py
 full:midcycle	src/houndarr/repositories/instances.py
 full:midcycle	src/houndarr/services/instance_submit.py
 full:midcycle	src/houndarr/routes/settings/instances.py
+full:midcycle	src/houndarr/services/cooldown*.py
+full:admin	src/houndarr/auth/middleware.py
 full:admin	src/houndarr/routes/admin.py
 full:admin	src/houndarr/routes/settings/*
 full:admin	src/houndarr/services/admin.py
@@ -100,4 +104,42 @@ full:real-sonarr	src/houndarr/clients/_wire_models/*
 full:real-sonarr	src/houndarr/engine/adapters/sonarr.py
 full:phone	src/houndarr/templates/*
 full:phone	src/houndarr/static/*
-full:kind	charts/*
+full:install-docker	Dockerfile
+full:install-docker	entrypoint.sh
+full:install-docker	docker-compose.yml
+full:install-docker	README.md
+full:install-docker	hatch_build.py
+full:install-docker	pyproject.toml
+full:install-docker	uv.lock
+full:install-docker	website/docs/guides/installation/docker*.md
+full:install-docker	website/docs/guides/installation/from-source.md
+full:install-docker	website/docs/guides/installation/unraid.md
+full:install-docker	website/docs/guides/backup-and-restore.md
+full:install-docker	website/docs/reference/environment-variables.md
+full:install-docker	website/docs/security/overview.md
+full:install-k8s	charts/*
+full:install-k8s	Dockerfile
+full:install-k8s	entrypoint.sh
+full:install-k8s	.github/workflows/chart.yml
+full:install-k8s	website/docs/guides/installation/helm.md
+full:install-k8s	website/docs/guides/installation/kubernetes.md
+full:proxies	website/docs/guides/reverse-proxy.md
+full:proxies	docker-compose.yml
+full:proxies	src/houndarr/auth/*
+full:proxies	src/houndarr/config.py
+full:proxies	src/houndarr/__main__.py
+full:sso	website/docs/guides/sso-proxy-auth.md
+full:sso	website/docs/reference/environment-variables.md
+full:sso	src/houndarr/auth/*
+full:sso	src/houndarr/config.py
+full:integrations	website/docs/guides/homepage-integration.md
+full:integrations	website/docs/guides/troubleshoot-connection.md
+full:integrations	website/docs/reference/api-keys.md
+full:integrations	website/docs/reference/compatibility.md
+full:integrations	website/docs/reference/search-commands.md
+full:integrations	website/docs/reference/widget-api.md
+full:integrations	src/houndarr/clients/*
+full:integrations	src/houndarr/routes/api/*
+full:integrations	src/houndarr/services/instance_validation.py
+full:integrations	src/houndarr/services/url_validation.py
+full:integrations	src/houndarr/services/widget_metrics.py

@@ -1,8 +1,9 @@
 """Touch a simulated iPhone the way a finger does, by the names of the controls on the page.
 
-A module for phone-walk.py and for one-off checks: import Phone. It needs a phone from phone.sh
-and Houndarr opened through phone-proxy.py, whose log says where each control is. AXe sends the
-taps (`axe type` would count as a hardware keyboard, and iOS then hides its own).
+A module for phone-walk.py, phone-edit.py, phone-whatsnew.py and one-off checks: import Phone. It
+needs a phone from phone.sh and Houndarr opened through phone-proxy.py, whose log says where each
+control is. AXe sends the taps (`axe type` would count as a hardware keyboard, and iOS then hides
+its own).
 """
 
 import contextlib
@@ -11,6 +12,9 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Any
+
+# Safari keeps a strip along the screen's edges for its own swipe back, and a page there stays put.
+EDGE = 30
 
 
 class Phone:
@@ -148,14 +152,17 @@ class Phone:
         self.measure()
 
     def tap(self, name: str, search: int = -220) -> dict[str, Any]:
-        """Tap a control by its name; until it shows, swipe the page by `search` points."""
+        """Tap a control by its name; until it shows, swipe the page by `search` points.
+
+        Inside a dialog by 100 at most: on iOS 18 a longer swipe runs on, past a low window.
+        """
         for _ in range(20):
             seen = self.settle()
             if spots := [at for n, at in seen["controls"].items() if n.startswith(name)]:
                 self.tap_at(*spots[0])
                 time.sleep(0.4)
                 return self.settle()
-            self.swipe(search)
+            self.swipe(max(-100, min(100, search)) if seen["dialog"] else search)
         raise RuntimeError(f"no control named {name!r}; the page shows {list(seen['controls'])}")
 
     def say_no(self) -> bool:
@@ -176,12 +183,12 @@ class Phone:
         """Move the page by a thumb's swipe; negative moves it up."""
         seen = self.last()
         zoom, width = seen["zoom"], seen["page"][0] * seen["zoom"]
-        top, bottom, x = 0.0, seen["height"] * zoom, width - 12
+        top, bottom, x = 0.0, seen["height"] * zoom, width - EDGE
         if seen["dialog"]:
             # An open dialog moves only under a finger on it, and on a text field a finger moves
             # the cursor instead, so swipe along the dialog's edge.
             top, bottom = max(top, seen["dialog"][0] * zoom), min(bottom, seen["dialog"][1] * zoom)
-            x = seen["dialog"][2] * zoom + 8
+            x = max(EDGE, seen["dialog"][2] * zoom + 8)
         room = round((bottom - top) * 0.7)
         by = max(min(by, room), -room)
         middle = (top + bottom) / 2

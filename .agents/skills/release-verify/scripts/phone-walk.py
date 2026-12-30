@@ -3,7 +3,9 @@
     python phone-walk.py PROXY_URL LOGFILE UDID SHOTS [--sideways]
 
 phone-walk.sh starts Houndarr, the proxy and this. Prints PASS or FAIL per step with the numbers
-the page reported, saves a picture per step, and ends with "phone-walk: PASS|FAIL|INCONCLUSIVE".
+the page reported, saves a picture per step, and judges two things over the whole walk: the page
+never zooms, though fields were in use with the keyboard up, and is never wider than the screen.
+Ends with "phone-walk: PASS|FAIL|INCONCLUSIVE".
 The pictures still need a look: numbers can't tell whether something looks wrong.
 Exit: 0 PASS, 2 usage, 3 INCONCLUSIVE (the phone shut down, or is held the wrong way), 6 FAIL.
 Python itself exits 1 when it can't run this, which says nothing about Houndarr.
@@ -41,15 +43,19 @@ class Walk:
         self.phone, self.url = phone, url
         self.bad = 0
         self.count = 0
+        self.widest = 0
         self.lost = ""
+
+    def result(self, what: str, ok: bool, facts: str) -> None:
+        self.bad += not ok
+        print(f"{'PASS' if ok else 'FAIL'}  {what}: {facts}", flush=True)
 
     def judge(self, what: str, ok: bool, seen: Seen, *facts: str) -> None:
         self.count += 1
         # First, since it fails on a phone that shut down, whose last report proves nothing.
         self.phone.shot(f"{self.count:02d}-{what.replace(' ', '-')}")
-        self.bad += not ok
-        numbers = ", ".join(f"{fact} {seen[fact]}" for fact in ("height", *facts))
-        print(f"{'PASS' if ok else 'FAIL'}  {what}: {numbers}", flush=True)
+        self.widest = max(self.widest, seen["wider"])
+        self.result(what, ok, ", ".join(f"{fact} {seen[fact]}" for fact in ("height", *facts)))
 
     def step(self, run: Callable[[], None]) -> None:
         if self.lost:
@@ -143,10 +149,14 @@ class Walk:
         time.sleep(0.8)
         for _ in range(4):
             seen = phone.settle()
-            if both := {"Cancel", "Factory reset"} <= set(seen["controls"]):
+            if both := {"Cancel", "Factory reset"} <= set(seen["whole"]):
                 break
             phone.swipe(-90)
-        self.judge(f"reset dialog {held} buttons", both, seen, "dialog", "scrolled")
+        # Upright the whole prompt fits; sideways it has to scroll.
+        fits = seen["cutOff"] == 0 or held != "upright"
+        self.judge(
+            f"reset dialog {held} buttons", both and fits, seen, "dialog", "scrolled", "cutOff"
+        )
         phone.tap("Cancel")
         time.sleep(0.5)
         seen = phone.settle()
@@ -167,6 +177,16 @@ class Walk:
     def sideways(self) -> None:
         self.phone.open(f"{self.url}/rv/go")
         self.phone.turn_sideways()
+
+    def zoom_and_width(self) -> None:
+        reports = [json.loads(line) for line in self.phone.log.read_text().splitlines()]
+        zooms = sorted({report["zoom"] for report in reports})
+        # The page is 80 points lower at least while the keyboard is up.
+        typing = sum(bool(r["inUse"]) and r["height"] < r["page"][1] - 80 for r in reports)
+        self.result(
+            "never zoomed", zooms == [1] and typing > 0, f"zooms {zooms}, {typing} reports typing"
+        )
+        self.result("never wider than the screen", self.widest == 0, f"{self.widest} points")
 
     def reset_dialog_sideways(self) -> None:
         self.reset_dialog("sideways")
@@ -192,8 +212,14 @@ def main() -> int:
         walk.add_instance,
         walk.reset_dialog,
         walk.refused_password,
+        walk.zoom_and_width,
     )
-    turned = (walk.sideways, walk.reset_dialog_sideways, walk.refused_password_sideways)
+    turned = (
+        walk.sideways,
+        walk.reset_dialog_sideways,
+        walk.refused_password_sideways,
+        walk.zoom_and_width,
+    )
     for run in turned if "--sideways" in sys.argv else upright:
         walk.step(run)
     if walk.bad:

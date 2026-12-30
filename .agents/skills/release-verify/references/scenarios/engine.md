@@ -1,30 +1,31 @@
-# Search behaviour: order, tags, rotation, reconcile walks, counts
+# Search behaviour: order, turns, tags, limits, reconcile walks, counts
 
 | Field | Value |
 |---|---|
 | Id | `engine` |
 | Runs | when `select.sh` prints `engine` (the `full:engine` globs in `scripts/triggers.tsv`: `src/houndarr/engine/*`, `src/houndarr/clients/*`, `src/houndarr/services/cooldown*.py`, `tests/mock_arr/*`), or when the matrix gives it a row ([release-matrix.md](../release-matrix.md), section 5) |
-| Inputs from other scenarios | none; it needs setup's `RV_IMAGE`. `rv_faults` runs `scripts/fault_runner.py`, whose header documents its flags and rule fields |
-| Port offsets | 13: curl and Python use `$(rv_url 13)`; a browser opens `$(rv_bhost engine 13)` (host label `engine`) |
-| Network and mocks | `$(rv_n engine-net)`, with `rv_mock` mocks `$(rv_n engine-mock)` (alias `engine-mock`, `--items 2000 --seed 42 --shuffle-dates`: order, counts), `$(rv_n engine-tags)` (alias `engine-tags`, `--items 50 --seed 42`: tags), `$(rv_n engine-small)` (alias `engine-small`, `--items 50 --seed 42`, 10 series of 5 episodes: rotation), `$(rv_n engine-sparse)` (alias `engine-sparse`, `--items 50 --seed 42 --missing-ratio 0.95`: empty upgrade slices), `$(rv_n engine-shift)` (alias `engine-shift`, `--items 2000 --seed 42`: a list that moves, walk counts), and `rv_faults` runners `$(rv_n engine-cap)` (alias `engine-cap`, a Radarr list past the page cap) and `$(rv_n engine-sort)` (alias `engine-sort`, a rewritten sort echo) |
+| Inputs from other scenarios | none; it needs setup's `RV_IMAGE` and `RV_PREV_IMAGE`, and `RV_CONTROL_IMAGE` (v1.14.0) for step 10 |
+| Port offsets | 13: curl and Python use `$(rv_url 13)`; a browser opens `$(rv_bhost engine 13)` (host label `engine`). Step 10's own container takes it after step 9 has stopped the first |
+| Network and mocks | `$(rv_n engine-net)`, with `rv_mock` mocks `$(rv_n engine-mock)` (alias `engine-mock`, `--items 2000 --seed 42 --shuffle-dates`: order, counts), `$(rv_n engine-tags)` (alias `engine-tags`, `--items 50 --seed 42`, 10 series of 5 episodes: tags, limits, grouped searches, an import), `$(rv_n engine-small)` (alias `engine-small`, the same flags: rotation, the budget bar), `$(rv_n engine-sparse)` (alias `engine-sparse`, `--items 50 --seed 42 --missing-ratio 0.95`: groups with nothing to upgrade), `$(rv_n engine-shift)` (alias `engine-shift`, `--items 2000 --seed 42`: a list that moves, walk counts), and `rv_faults` runners `$(rv_n engine-cap)` (alias `engine-cap`, a Radarr list past the page cap) and `$(rv_n engine-sort)` (alias `engine-sort`, a rewritten sort echo) |
 | Volumes and fixtures | `$(rv_n engine)`, new; no fixture |
 | Locks | none |
-| Time | about 50 minutes: setup 3, order 4, tags 8, tag failure 6, rotation 10, moving list 4, restart reads 6, counts 5, sort warning 4. 1.14.0 run: 48 minutes, 8.5 of them on rotation cycles |
+| Time | about 35 minutes: setup and order 3, tags 5, limits 2, rotation 6 in the background beside steps 5 and 7, moving list 1, restart 2, counts and warning 4, grouped searches and the import 4, close 1, step 10 5 |
 | Stop conditions | the container exits, restarts or never logs `Application startup complete`; a `Traceback` that `rv_pair_errors` ties to no injected fault (a crash in the engine) |
-| Bullet rows | search order and the sort parameters sent; tag include and exclude filters, per pass, and what a failed `/tag` read does; the upgrade rotation (series window, item offset); reconcile walks and which cooldowns a refresh keeps (page cap, a list that moves, one walk per list); Gated, Eligible and the widget totals; the sort-mismatch warning; prime refreshes, and what Edit and Enable restart |
+| Bullet rows | search order and the sort parameters sent; how long a series waits for its first upgrade search; tag include and exclude filters, per pass, and what a failed `/tag` read does; the upgrade rotation (series window, item offset) and the hourly limit; searches by season, artist or author and their cooldowns; what follows an import; reconcile walks and which cooldowns a refresh keeps (page cap, a list that moves, one walk per list); Gated, Eligible, the widget totals and the budget bar; the sort-mismatch warning |
 
 Code blocks leave out this prefix, which every Bash call needs (the names it sets are used throughout):
 
 ```bash
-. ~/houndarr-verify/<run>/bin/rv.sh engine || exit 1; c="$(rv_n engine)"; base="$(rv_url 13)"; jar="$(rv_jar engine)"; . "$RV_BIN/form.sh" "$c" "$base" "$jar"; alive() { [ "$(docker inspect -f '{{.State.Status}}' "$1" 2> /dev/null)" = running ] || { echo "$1 is not running: $(rv_exit "$1")"; return 1; }; };
+. ~/houndarr-verify/<run>/bin/rv.sh engine || exit 1; c="$(rv_n engine)"; base="$(rv_url 13)"; jar="$(rv_jar engine)"; . "$RV_BIN/form.sh" "$c" "$base" "$jar"; . "$RV_BIN/engine-steps.sh";
 ```
 
-`alive <container>` ends a polling loop early once that container has stopped, and says so. Scripts called from here take this scenario's agent id through `RV_AGENT_ID="$RV_AGENT"`, so their body files and keys stay under it. The container runs at the default log level, so DEBUG lines are out of reach here (Known limits). Find an instance's id by name with `rv_q "$c" "SELECT id FROM instances WHERE name = '<name>'" | jq -r '.[0].id'`. Keep these engine facts in mind ([traps.md](../traps.md)):
+`engine-steps.sh` holds the checks (`eng_*`); its header says what each does. A check prints what it read and ends in PASS or FAIL. Save each one with `rv_rec`, for example `rv_rec engine-3-limit-sonarr eng_limit 'Limit Sonarr' sonarr`. Keep these engine facts in mind ([traps.md](../traps.md)):
 
 - Every instance start (an add, an Enable, a container start) runs a prime snapshot refresh within a second or two, and the container's refresh loop runs 20 s after start, then every 600 s. Each refresh walks every wanted list once.
 - An added or enabled instance runs its first cycle 10 s after it starts; at container start the first cycles come 10 s plus 30 s per instance index after boot.
 - An Edit save neither restarts the instance's loop nor runs a prime refresh; toggling Enabled does both. Any Edit save resets the missing and cutoff page offsets to 1.
-- Each searched id gets its own command, so a cycle of batch N is the last N commands of `/__commands__/<app>`. This scenario reads `search_log` rows by instance and `search_kind` instead, which stay apart when instances share a mock.
+- httpx's request lines carry no instance name, so an instance whose series are read from the container log needs a mock app of its own.
+- `[<name>] cycle complete` is a cycle's last line. On v1.14.0 it comes right after the missing pass, so wait there for `upgrade pass complete` or `cutoff pass complete`.
 - The skip-log throttle lives in memory: after a restart each skipped item is logged once more. Count rows by reason; raw totals move with the throttle.
 
 ## 0. Start
@@ -46,264 +47,272 @@ for m in engine-mock engine-tags engine-small engine-sparse engine-shift engine-
 echo "setup $(rv_setup "$base") login $(rv_login "$base" "$jar")"
 ```
 
-`engine-cap` needs a Radarr missing list longer than `_RECONCILE_MAX_PAGES` pages of 250 (`engine/adapters/_common.py`): `--radarr-movies 60000 --missing-ratio 0.9` seeds 60,000 movies, 54,000 of them missing, which is 216 pages (`partition_leaf_ids` in `tests/mock_arr/_common.py` takes `int(n * ratio)`); the other apps keep the default `--items 500`. `engine-sort` runs with the defaults. The runners log uvicorn's startup line, as the mocks do.
+`engine-cap` needs a Radarr missing list longer than `_RECONCILE_MAX_PAGES` pages of 250 (`engine/adapters/_common.py`): 54,000 of its 60,000 movies are missing, which is 216 pages.
 
-Expect: setup 303, login 303, every mock and runner up. `--shuffle-dates` stores release dates out of id order, so only a real sort puts `engine-mock`'s lists in date order and the order check below can fail.
+Expect: setup 303, login 303, every mock and runner up.
 
-## 1. Chronological order on every paginated app
-
-Five instances on `engine-mock`, Chronological, Cutoff only, cutoff batch 5, Sleep 60:
+## 1. Chronological order in every app
 
 ```bash
-rv_form_add 'Chrono Sonarr' sonarr http://engine-mock:9100/sonarr search_order=chronological missing_enabled=off upgrade_enabled=off cutoff_batch_size=5 sleep_interval_mins=60
-rv_form_add 'Chrono Radarr' radarr http://engine-mock:9100/radarr search_order=chronological missing_enabled=off upgrade_enabled=off cutoff_batch_size=5 sleep_interval_mins=60
-rv_form_add 'Chrono Lidarr' lidarr http://engine-mock:9100/lidarr search_order=chronological missing_enabled=off upgrade_enabled=off cutoff_batch_size=5 sleep_interval_mins=60
-rv_form_add 'Chrono Readarr' readarr http://engine-mock:9100/readarr search_order=chronological missing_enabled=off upgrade_enabled=off cutoff_batch_size=5 sleep_interval_mins=60
-rv_form_add 'Chrono Whisparr' whisparr_v2 http://engine-mock:9100/whisparr_v2 search_order=chronological missing_enabled=off upgrade_enabled=off cutoff_batch_size=5 sleep_interval_mins=60
-rv_wait "$c" '[Chrono Whisparr] cutoff pass complete' 180
+for a in sonarr radarr lidarr readarr whisparr_v2; do rv_form_add "Chrono $a" "$a" "http://engine-mock:9100/$a" search_order=chronological missing_enabled=off upgrade_enabled=off cutoff_batch_size=5 sleep_interval_mins=60; done
+rv_wait "$c" '[Chrono whisparr_v2] cycle complete' 100
+for a in sonarr radarr lidarr readarr whisparr_v2; do rv_rec "engine-1-$a" eng_order "$a"; done
+rv_rec engine-1-whisparr_v3 eng_whisparr3_order
+rv_q "$c" "SELECT COUNT(*) n FROM search_log WHERE action = 'error'" | jq -r '.[0].n'
 ```
 
-Then the sort parameters Houndarr sent, and the keys the code declares:
+Expect: six times PASS. For the five apps with a wanted list, the first cycle's cutoff rows follow the head of the list sorted by that client's `_WANTED_SORT_KEY`, the five searched ids are its first ones, and every request Houndarr sent for the list carries that key and `ascending`. Whisparr v3 has no such list: Houndarr sorts the library itself, by release date. The control is `by_id` false: `--shuffle-dates` stores the dates out of id order, so an unsorted list gives other ids. 0 error rows.
+
+## 2. Tag filters
+
+Tag every Sonarr episode on `engine-tags`, so every item a pass can reach carries the tag, then give each of three new instances an exclude on one pass:
 
 ```bash
-docker logs "$(rv_n engine-mock)" 2>&1 | grep -oE '/[a-z_0-9]+/api/v[0-9]/wanted/cutoff\?[^ ]*' | sed -E 's/page=[0-9]+&pageSize=[0-9]+&//' | sort | uniq -c | tee "$RV_ART/logs/engine-1-sort-params.txt"
-grep -n '_WANTED_SORT_KEY: ClassVar\|_WANTED_SORT_DIRECTION =' "$RV_WT"/src/houndarr/clients/*.py
+m="$(rv_n engine-tags)"
+for s in $(seq 1 10); do rv_mcall "$m" GET "/sonarr/api/v3/episode?seriesId=$s"; done | jq -s -c '{tags: [{id: 9, label: "rv-skip"}], items: (map(.[].id) | map({key: tostring, value: [9]}) | from_entries)}' > "$RV_TMP/engine-tags.json"
+rv_mcall "$m" PUT /__tags__/sonarr "$(cat "$RV_TMP/engine-tags.json")" | jq -c '{tags, tagged: (.tagged | length)}'
+for p in missing cutoff upgrade; do rv_form_add "Tag $p" sonarr http://engine-tags:9100/sonarr search_order=chronological sleep_interval_mins=60 batch_size=1 cutoff_batch_size=1 upgrade_batch_size=1 cooldown_days=0 cutoff_cooldown_days=0 upgrade_hourly_cap=0 "tag_filter_${p}_exclude=rv-skip"; done
+rv_wait "$c" '[Tag upgrade] cycle complete' 100
+rv_rec engine-2-tag-rows rv_q "$c" "SELECT i.name, s.search_kind, s.action, s.reason, COUNT(*) n FROM search_log s JOIN instances i ON i.id = s.instance_id WHERE i.name LIKE 'Tag %' AND s.search_kind IS NOT NULL GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3"
+echo "nothing left to upgrade x$(rv_count "$c" '[Tag upgrade] upgrade pool empty, nothing to upgrade')"
 ```
 
-For each instance, its cutoff rows in order and the head of the list sorted the way the mock's log shows it was asked (`<app path>` such as `/sonarr/api/v3`, `<key>` that app's key):
+Expect, for each instance:
 
-```bash
-id="$(rv_q "$c" "SELECT id FROM instances WHERE name = 'Chrono Sonarr'" | jq -r '.[0].id')"
-rv_q "$c" "SELECT id, item_id, action, reason FROM search_log WHERE instance_id = $id AND search_kind = 'cutoff' ORDER BY id" | jq -c '.[]' | tee "$RV_ART/logs/engine-1-sonarr-rows.txt"
-rv_mcall "$(rv_n engine-mock)" GET '<app path>/wanted/cutoff?page=1&pageSize=40&sortKey=<key>&sortDirection=ascending' | jq -c '[.records[].id]' | tee "$RV_ART/logs/engine-1-sonarr-head.txt"
-rv_q "$c" "SELECT COUNT(*) n FROM search_log WHERE action = 'error' AND instance_id IN (SELECT id FROM instances WHERE name LIKE 'Chrono %')"
-```
+- 0 `searched` rows for the pass with the exclude, and at least one for each of its two other passes, which shows that the exclude binds its own pass only;
+- on the missing and the cutoff pass, `skipped` rows with reason `"tag filter (excluded tag)"`;
+- on the upgrade pass no such row: series the filter rules out leave the list before a group is cut from it (`series_slice` in `engine/adapters/_common.py`), so the pass finds nothing and says so once in the log. v1.14.0 writes `skipped` rows there.
 
-Expect, from the code at the commit under test:
-
-- Every `wanted/cutoff` request from Houndarr carries `sortKey=` with that client's `_WANTED_SORT_KEY` and `sortDirection=` with `_WANTED_SORT_DIRECTION` from `clients/base.py`. `_fetch_wanted_page` there decides which requests send them; at 4f2098c every wanted-list read did, in both orders.
-- For each instance, the first cycle's cutoff rows, in row order, follow the head of the sorted list, and the `searched` ones are the first `cutoff_batch_size` ids of that head that the cycle did not log as skipped (an unreleased item, for example). The searched ids differ from the head of the unsorted list, which is what `--shuffle-dates` makes possible; if they happen to match, the check could not fail: rerun on a mock with another `--seed`.
-- 0 error rows for the five instances, beside a positive control of at least 5 `searched` cutoff rows each.
-
-If you read commands instead of rows, take the last N commands of the app with `jq --argjson n <N> '[.commands[-$n:][] | (.episodeIds // .movieIds // .albumIds // .bookIds // [])[]]'`; a form without `.movieIds` and the `// []` fallback errors on Radarr and Whisparr v3 commands.
-
-## 2. Per-pass tag excludes
-
-Tag every Sonarr episode on `engine-tags` (10 series of 5), so every item a pass can reach carries the tag and a check that misses the case cannot pass:
-
-```bash
-for s in $(seq 1 10); do rv_mcall "$(rv_n engine-tags)" GET "/sonarr/api/v3/episode?seriesId=$s"; done | jq -s -c '{tags: [{id: 9, label: "rv-skip"}], items: (map(.[].id) | map({key: tostring, value: [9]}) | from_entries)}' > "$RV_TMP/engine-tags.json"
-rv_mcall "$(rv_n engine-tags)" PUT /__tags__/sonarr "$(cat "$RV_TMP/engine-tags.json")" | jq -c '{tags, tagged: (.tagged | length)}'
-```
-
-One fresh instance per pass, each excluding the tag on its own pass only (a fresh instance starts its series window at offset 0; on a reused one the rotation can move the tagged series out of the window). Cooldowns at 0 and no upgrade cap keep every pass supplied with candidates:
-
-```bash
-rv_form_add 'Tag Missing' sonarr http://engine-tags:9100/sonarr search_order=chronological sleep_interval_mins=60 cooldown_days=0 cutoff_cooldown_days=0 upgrade_hourly_cap=0 tag_filter_missing_exclude=rv-skip
-rv_form_add 'Tag Cutoff' sonarr http://engine-tags:9100/sonarr search_order=chronological sleep_interval_mins=60 cooldown_days=0 cutoff_cooldown_days=0 upgrade_hourly_cap=0 tag_filter_cutoff_exclude=rv-skip
-rv_form_add 'Tag Upgrade' sonarr http://engine-tags:9100/sonarr search_order=chronological sleep_interval_mins=60 cooldown_days=0 cutoff_cooldown_days=0 upgrade_hourly_cap=0 tag_filter_upgrade_exclude=rv-skip
-rv_wait "$c" '[Tag Upgrade] upgrade pass complete' 180
-rv_q "$c" "SELECT i.name, s.search_kind, s.action, s.reason, COUNT(*) n FROM search_log s JOIN instances i ON i.id = s.instance_id WHERE i.name LIKE 'Tag %' AND s.search_kind IS NOT NULL GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3" | jq -c '.[]' | tee "$RV_ART/logs/engine-2-tag-rows.txt"
-```
-
-Expect, for each instance and the pass P it excludes: 0 `searched` rows of kind P; at least one `skipped` row of kind P with reason `"tag filter (excluded tag)"` (the positive control); and at least one `searched` row for each of its other passes, which shows the exclude binds its own pass only (`_resolve_tag_filter_ids` in `engine/search_loop.py`: a pass's exclude is the instance-wide exclude plus its own).
-
-Then the control the other way: untag, Run now the missing-exclude instance, and its missing pass searches again:
+Untag, and the excluded passes search again:
 
 ```bash
 rv_tag_clear "$(rv_n engine-tags)" sonarr rv-skip | jq -c '{tags, tagged: (.tagged | length)}'
-id="$(rv_q "$c" "SELECT id FROM instances WHERE name = 'Tag Missing'" | jq -r '.[0].id')"
-rv_q "$c" "SELECT MAX(id) n FROM search_log" | jq -r '.[0].n' > "$RV_TMP/engine-2-max"
-rv_now > "$RV_TMP/engine-2-since"
-rv_form_run "$id"
-rv_wait "$c" '[Tag Missing] upgrade pass complete' 120 "$(cat "$RV_TMP/engine-2-since")"
-rv_q "$c" "SELECT search_kind, action, COUNT(*) n FROM search_log WHERE instance_id = $id AND id > $(cat "$RV_TMP/engine-2-max") GROUP BY 1, 2" | jq -c '.[]'
+n="$(eng_max)"; for p in missing cutoff upgrade; do eng_run "Tag $p"; done
+rv_rec engine-2-untagged rv_q "$c" "SELECT i.name, s.search_kind, COUNT(*) n FROM search_log s JOIN instances i ON i.id = s.instance_id WHERE i.name LIKE 'Tag %' AND s.id > $n AND s.action = 'searched' GROUP BY 1, 2 ORDER BY 1, 2"
+rv_rec engine-2-readarr eng_readarr_tags
 ```
 
-Expect: Run now 202, and at least one `searched` row of kind `missing` in the new cycle.
+Expect: nine lines, each instance with each kind; `eng_readarr_tags: PASS`. Readarr keeps its tags on the author, and the library names authors by id only, so its upgrade pass reads the author list for them.
 
 ## 3. A failed tag lookup
 
-The missing-exclude instance from step 2 has a label on its missing pass only. Make `/tag` answer 503, then a login page, then heal it, with one Run now each:
+`Tag missing` has a label on its missing pass only. Make `/tag` answer 503, then a login page, then heal it, with one Run now each:
 
 ```bash
-id="$(rv_q "$c" "SELECT id FROM instances WHERE name = 'Tag Missing'" | jq -r '.[0].id')"
-rv_mcall "$(rv_n engine-tags)" PUT /__tags__/sonarr '{"status": 503}' | jq -c '{status, html}'
-rv_q "$c" "SELECT MAX(id) n FROM search_log" | jq -r '.[0].n' > "$RV_TMP/engine-3-max"
-rv_now > "$RV_TMP/engine-3-since"
-rv_form_run "$id"
-rv_wait "$c" "Supervisor: search cycle for 'Tag Missing' failed" 120 "$(cat "$RV_TMP/engine-3-since")"
-rv_q "$c" "SELECT id, cycle_id, search_kind, action, reason, replace(message, char(10), '\n') AS message FROM search_log WHERE instance_id = $id AND id > $(cat "$RV_TMP/engine-3-max") ORDER BY id" | jq -c '.[]' | tee "$RV_ART/logs/engine-3-503-rows.txt"
-curl -s -b "$jar" "$base/api/status" | jq -c --argjson id "$id" '.instances[] | select(.id == $id) | {id, active_error: (.active_error != null)}'
+m="$(rv_n engine-tags)"; id="$(eng_id 'Tag missing')"
+tagrows() { rv_q "$c" "SELECT cycle_id, search_kind, action, reason, message FROM search_log WHERE instance_id = $id AND id > $1 ORDER BY id" | jq -c '.[]'; curl -s -b "$jar" "$base/api/status" | jq -c --argjson id "$id" '.instances[] | select(.id == $id) | {failing: (.active_error != null)}'; }
+i=0; for f in '{"status": 503}' '{"html": true}' '{}'; do
+  i=$((i + 1)); n="$(eng_max)"; k="$(rv_count "$c" "search cycle for 'Tag missing' failed")"
+  rv_mcall "$m" PUT /__tags__/sonarr "$f" | jq -c '{status, html}'
+  if [ "$f" = '{}' ]; then eng_run 'Tag missing'; else rv_form_run "$id"; eng_until $((k + 1)) "search cycle for 'Tag missing' failed" 40; fi
+  sleep 21; rv_rec "engine-3-tag-$i" tagrows "$n"
+done
 ```
 
-Repeat with `'{"html": true}'` (a 200 with a login page), then heal with `'{}'` (status and html return to healthy; the tag list and item tags stay) and Run now once more, saving the rows to `engine-3-html-rows.txt` and `engine-3-healed-rows.txt`. Each repeat records a new max id and time first; the wait for the healed cycle is on `[Tag Missing] upgrade pass complete`.
-
-Expect, for each failing cycle (rows after the recorded id, one `cycle_id`):
+Expect, for each failing cycle (one `cycle_id`):
 
 - one `info` row with reason `"tag filter (fetch failed)"` whose message starts `"tag filter unavailable, skipping the "` and names the missing pass only;
-- no `missing` rows, and at least one `searched` row from the unlabelled cutoff or upgrade pass in the same cycle (with cooldowns at 0 the cutoff pass always has candidates);
-- then an `error` row in the same cycle whose message is the tag-list error the client raises (`get_tags` and `_get_json_list` in `clients/base.py`: the HTTP status for the 503, `"non-JSON body from "` for the login page), the container log's ERROR line `"Supervisor: search cycle for "` naming the instance, and `active_error` true in `/api/status`, which is what turns the dashboard card to failing.
+- no `missing` rows, and a `searched` row from each of the two passes without a label;
+- then an `error` row: `tag list: HTTP 503 from /api/v3/tag`, for the login page `tag list: non-JSON body from /api/v3/tag`; `failing` true.
 
-After the heal: the next cycle ends with a row `"is healthy again"` for the instance and `active_error` false.
+After the heal: a `missing` search, a last row that ends in `"is healthy again"`, and `failing` false. `/api/status` is cached for 20 s, which is why the loop waits.
 
-## 4. Rotation
-
-An upgrade-only Sonarr on `engine-small` with Sleep 1 and a series window of 3:
+## 4. The hourly limit and the group of series
 
 ```bash
-rv_form_add 'Rot' sonarr http://engine-small:9100/sonarr search_order=chronological missing_enabled=off cutoff_enabled=off upgrade_hourly_cap=0 upgrade_series_window_size=3 sleep_interval_mins=1
-rv_now > "$RV_TMP/engine-4-since"
-id="$(rv_q "$c" "SELECT id FROM instances WHERE name = 'Rot'" | jq -r '.[0].id')"
-RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/poll-offset.sh" "$c" "$id" 150 2 | tee "$RV_ART/logs/engine-4-offsets-w3.txt"
-docker logs -t --since "$(cat "$RV_TMP/engine-4-since")" "$c" 2>&1 | grep -E '\[Rot\] (starting upgrade|upgrade pass complete)|engine-small:9100/sonarr/api/v3/episode' | grep -oE '\[Rot\] (starting upgrade|upgrade pass complete)|seriesId=[0-9]+' > "$RV_ART/logs/engine-4-series-w3.txt"
+rv_rec engine-4-limit-sonarr eng_limit 'Limit Sonarr' sonarr
+rv_rec engine-4-limit-whisparr eng_limit 'Limit Whisparr' whisparr_v2
+for a in sonarr whisparr_v2; do rv_rec "engine-4-empty-$a" eng_limit_empty "$a"; done
 ```
 
-Then `rv_form_upd "$id" upgrade_series_window_size=20`, record the time again, and repeat the poll and the series read into `-w20` files. Optional, for slices with nothing to upgrade: the same instance as `Rot Sparse` on `engine-sparse` with window 3.
+Expect: four times PASS. With the limit used up a cycle keeps its three series, so `upgrade_series_offset` reads 3, 3, 3 and, with the limit off, 6. A group with nothing to upgrade is passed over all the same: 3, 6, 9. The two are each other's control, since the same limit is used up in both. v1.14.0 fails `eng_limit` with 3, 6, 9, 12.
 
-Expect, from `_run_upgrade_pass` in `engine/search_loop.py` and `fetch_upgrade_pool` in `engine/adapters/sonarr.py`:
+## 5. Rotation
 
-- `so` (`upgrade_series_offset`) rises by the configured window once per cycle, also in Random order, and keeps growing past the series count (the adapter reads it modulo the count). That is with the cap off, as here: a cycle that starts with `Upgrade Hourly Cap` used up keeps its series and leaves `so` alone;
-- `io` (`upgrade_item_offset`) stays 0: a Sonarr pass takes never-searched episodes first instead of keeping a position;
-- between each `"starting upgrade pass (upgrade_batch_size="` line and the next `"upgrade pass complete: "` line, the `seriesId=` values name `min(window, series count)` distinct series that continue where the last cycle stopped, wrapping at the end: 3 per cycle with window 3, each of the 10 series once per cycle with window 20;
-- on `engine-sparse` the offset still moves on cycles that log `"upgrade pool empty, nothing to upgrade"`.
-
-Refreshes walk every series too, under the same per-instance lock, so a series read outside a start and complete pair belongs to a refresh.
-
-## 5. A list that moves while it is read
-
-A Sonarr on `engine-shift` (four missing pages of 250) with a cycle's worth of cooldowns:
+Upgrade-only instances with Sleep 1 and a window of 3, each on a mock app of its own:
 
 ```bash
-rv_form_add 'Shift Sonarr' sonarr http://engine-shift:9100/sonarr cutoff_enabled=off upgrade_enabled=off batch_size=10 sleep_interval_mins=60
-rv_wait "$c" '[Shift Sonarr] cycle complete' 120
+rot() { rv_form_add "$1" "$2" "http://$3:9100/$2" "search_order=$4" missing_enabled=off cutoff_enabled=off upgrade_hourly_cap=0 upgrade_series_window_size=3 sleep_interval_mins=1; }
+rot Rot sonarr engine-small chronological; rot 'Rot Random' whisparr_v2 engine-small random; rot 'Rot Sparse' sonarr engine-sparse chronological
 ```
 
-The item that will slide is the first of page 2 at size 250, in the order Houndarr reads it (Sonarr's `_WANTED_SORT_KEY`, ascending). It rarely holds a cooldown on its own, so give it one by copying an existing row's timestamp and kind:
+Then with `run_in_background`, while step 6 runs (step 7's restart would end the polls):
 
 ```bash
-id="$(rv_q "$c" "SELECT id FROM instances WHERE name = 'Shift Sonarr'" | jq -r '.[0].id')"
-x="$(rv_mcall "$(rv_n engine-shift)" GET '/sonarr/api/v3/wanted/missing?page=2&pageSize=250&sortKey=<key>&sortDirection=ascending' | jq -r '.records[0].id')"
-echo "$x" > "$RV_TMP/engine-5-x"
-rv_x "$c" "INSERT OR IGNORE INTO cooldowns (instance_id, item_id, item_type, search_kind, searched_at) SELECT instance_id, $x, item_type, search_kind, searched_at FROM cooldowns WHERE instance_id = $id LIMIT 1"
-rv_q "$c" "SELECT COUNT(*) n FROM cooldowns WHERE instance_id = $id AND item_id = $x"
-rv_mcall "$(rv_n engine-shift)" PUT /__faults__/sonarr '{"faults": [{"kind": "missing", "page": 2, "op": "leave"}]}'
-rv_now > "$RV_TMP/engine-5-since"
-echo "disable $(rv_form_toggle "$id") enable $(rv_form_toggle "$id")"
-for i in $(seq 1 30); do alive "$c" && alive "$(rv_n engine-shift)" || break; [ "$(rv_mcall "$(rv_n engine-shift)" GET /__faults__/sonarr | jq '.fired | length')" -ge 1 ] && break; sleep 2; done
-rv_mcall "$(rv_n engine-shift)" GET /__faults__/sonarr | jq -c '.fired'
-rv_q "$c" "SELECT COUNT(*) n FROM cooldowns WHERE instance_id = $id AND item_id = $x"
-docker logs --since "$(cat "$RV_TMP/engine-5-since")" "$c" 2>&1 | grep -F "'Shift Sonarr'" | grep -cF 'incomplete; keeping those cooldowns'
-docker logs --since "$(cat "$RV_TMP/engine-5-since")" "$c" 2>&1 | grep -cF "Supervisor: started task for instance 'Shift Sonarr'"
+for n in Rot 'Rot Random' 'Rot Sparse'; do RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/poll-offset.sh" "$c" "$(eng_id "$n")" 150 2 > "$RV_ART/logs/engine-5-offsets-${n// /-}.txt" & done; wait; echo done > "$RV_ART/logs/engine-5-polls.done"
 ```
 
-The fault is not sticky, so the Enable's prime refresh is the only read it changes; no other instance reads this mock's Sonarr app. Disarm with `'{"faults": []}'`. Optional: the same with the op `tie_split`; then `/__page_log__/sonarr` gains re-reads at sizes 239 or 261 and the list counts as complete.
+Once they have ended:
 
-Expect, from `read_wanted` in `engine/adapters/_common.py` and `_report_incomplete_lists` in `engine/supervisor.py`:
+```bash
+{ for n in "Rot engine-small:9100/sonarr" "Rot Random engine-small:9100/whisparr_v2" "Rot Sparse engine-sparse:9100/sonarr"; do echo "== $n"; eng_series "${n% *}" "${n##* }"; done; } | tee "$RV_ART/logs/engine-5-series.txt"
+echo "empty x$(rv_count "$c" '[Rot Sparse] upgrade pool empty, nothing to upgrade') of $(rv_count "$c" '[Rot Sparse] upgrade pass complete') passes"
+echo "window 20: $(rv_form_upd "$(eng_id Rot)" upgrade_series_window_size=20)"
+```
 
-- the fired entry's `skipped` id equals the recorded first item of page 2 (the setup worked);
-- that item's cooldown row is still there after the refresh (1 before, 1 after). Without the check for a list that changed between page reads, the refresh would have read the item as gone and deleted it;
-- 0 lines `"incomplete; keeping those cooldowns"` for the instance since the toggle, beside a positive control of 1 `"Supervisor: started task for instance "` line for it: a list that shifted joins that WARNING only after `_CHURN_WARN_AFTER` such refreshes in a row; the per-refresh line is DEBUG.
+Expect, from `_run_upgrade_pass` in `engine/search_loop.py`:
 
-## 6. Restart reads: the page cap and one walk per list
+- `so` (`upgrade_series_offset`) rises by 3 a cycle for all three, in Random order too, and keeps growing past the series count; `io` (`upgrade_item_offset`) stays 0, since a pass by series keeps no position;
+- the series read per cycle go on where the last cycle stopped and wrap at the end: 1 2 3, 4 5 6, 7 8 9, 10 1 2;
+- `Rot Sparse` moves on although every pass was empty. A `cycle series` line with more than three numbers means a refresh ran beside the pass; read the next one.
 
-Two more instances, then one container restart:
+After two more cycles `eng_series Rot engine-small:9100/sonarr | tail -1` names each of the 10 series once. The turns the series take inside a group are step 10's.
+
+## 6. A list that moves while it is read
+
+```bash
+rv_form_add 'Shift Sonarr' sonarr http://engine-shift:9100/sonarr search_order=chronological cutoff_enabled=off upgrade_enabled=off batch_size=5 sleep_interval_mins=60
+rv_wait "$c" '[Shift Sonarr] cycle complete' 60
+id="$(eng_id 'Shift Sonarr')"; m="$(rv_n engine-shift)"
+x="$(rv_mcall "$m" GET '/sonarr/api/v3/wanted/missing?page=2&pageSize=250&sortKey=airDateUtc&sortDirection=ascending' | jq -r '.records[0].id')"
+eng_plant "$id" episode missing "$x"; eng_plant "$id" episode cutoff 9999001
+echo "will slide: $x"; rv_rec engine-6-before eng_cooldowns "$id"
+rv_mcall "$m" PUT /__faults__/sonarr '{"faults": [{"kind": "missing", "page": 2, "op": "leave"}]}' > /dev/null
+t="$(rv_now)"; echo "disable $(rv_form_toggle "$id") enable $(rv_form_toggle "$id")"
+rv_wait "$c" "reconciled cooldowns for instance $id: removed 1 stale" 60 "$t"
+rv_mcall "$m" GET /__faults__/sonarr | jq -c '[.fired[] | {op, skipped}]' | tee "$RV_ART/logs/engine-6-fired.txt"
+rv_rec engine-6-after eng_cooldowns "$id"
+echo "incomplete x$(docker logs --since "$t" "$c" 2>&1 | grep -F "'Shift Sonarr'" | grep -cF 'incomplete; keeping those cooldowns'), started x$(docker logs --since "$t" "$c" 2>&1 | grep -cF "Supervisor: started task for instance 'Shift Sonarr'")"
+```
+
+An item leaves the list between two page reads, so the first item of page 2 slides to page 1 unread. The fault fires once, on the Enable's refresh.
+
+Expect, from `read_wanted` in `engine/adapters/_common.py`: `skipped` is `$x`; after the refresh `$x` still has its cooldown and 9999001 is gone, and nothing else changed. 9999001 is the control: the same refresh did delete what it could judge. Without the check for a list that changed between reads, `$x` would be gone too. `incomplete` 0 beside `started` 1: a list that moved joins the `"incomplete; keeping those cooldowns"` warning only after `_CHURN_WARN_AFTER` such refreshes in a row.
+
+## 7. Restart reads: the page cap and one walk per list
+
+Wait for step 5's `engine-5-polls.done` first. Give the capped instance a cooldown inside the cap, one past it and one on no list:
 
 ```bash
 rv_form_add 'Cap Radarr' radarr http://engine-cap:9100/radarr cutoff_enabled=off upgrade_enabled=off batch_size=5 sleep_interval_mins=60
 rv_form_add 'Walk Lidarr' lidarr http://engine-shift:9100/lidarr missing_enabled=off cutoff_enabled=off upgrade_enabled=off sleep_interval_mins=60
-rv_wait "$c" '[Cap Radarr] cycle complete' 300
-id="$(rv_q "$c" "SELECT id FROM instances WHERE name = 'Cap Radarr'" | jq -r '.[0].id')"
-rv_q "$c" "SELECT item_id FROM cooldowns WHERE instance_id = $id ORDER BY item_id" | jq -c '[.[].item_id]' > "$RV_ART/logs/engine-6-cap-cooldowns-before.json"
-rv_mcall "$(rv_n engine-shift)" GET /__page_log__/lidarr | jq '.entries | length' > "$RV_TMP/engine-6-walk-n0"
-rv_mcall "$(rv_n engine-cap)" GET /__page_log__/radarr | jq '.entries | length' > "$RV_TMP/engine-6-cap-n0"
+rv_wait "$c" '[Cap Radarr] cycle complete' 150
+```
+
+```bash
+id="$(eng_id 'Cap Radarr')"; m="$(rv_n engine-cap)"
+for p in 2 201; do eng_plant "$id" movie missing "$(rv_mcall "$m" GET "/radarr/api/v3/wanted/missing?page=$p&pageSize=250&sortKey=movieMetadata.inCinemas&sortDirection=ascending" | jq -r '.records[0].id')"; done
+eng_plant "$id" movie cutoff 9999001
+eng_cooldowns "$id" > "$RV_ART/logs/engine-7-cap-before.json"; cat "$RV_ART/logs/engine-7-cap-before.json"
+rv_mcall "$(rv_n engine-shift)" GET /__page_log__/lidarr | jq '.entries | length' > "$RV_TMP/engine-7-walk"
+rv_mcall "$m" GET /__page_log__/radarr | jq '.entries | length' > "$RV_TMP/engine-7-cap"
 docker stop -t 30 "$c" > /dev/null && rv_start "$c"
 rv_wait "$c" 'Application startup complete' 120 "$(rv_since "$c")"
 ```
 
-The cap instance's prime refresh at the add already logged one WARNING; count only after the restart. Wait for the warning, then for two walks of the Lidarr lists (the prime refresh at start and the loop's refresh 20 s later; the loop refreshes instances one after another, so the cap instance's 200 pages can delay the Lidarr walk):
+Then wait for the warning and for the second walk of the Lidarr lists (one at the start, one from the refresh loop, which takes the instances one after another):
 
 ```bash
-rv_wait "$c" 'incomplete; keeping those cooldowns' 240 "$(rv_since "$c")"
-for i in $(seq 1 48); do alive "$c" || break; [ "$(rv_mcall "$(rv_n engine-shift)" GET /__page_log__/lidarr | jq --argjson n "$(cat "$RV_TMP/engine-6-walk-n0")" '[.entries[$n:][] | select(. == ["missing", 1, 250])] | length')" -ge 2 ] && break; sleep 5; done
-docker logs --since "$(rv_since "$c")" "$c" 2>&1 | grep -F "'Cap Radarr'" | grep -cF 'incomplete; keeping those cooldowns'
-docker logs --since "$(rv_since "$c")" "$c" 2>&1 | grep -cF 'Supervisor: started task for instance'
-rv_mcall "$(rv_n engine-cap)" GET /__page_log__/radarr | jq -c --argjson n "$(cat "$RV_TMP/engine-6-cap-n0")" '[.entries[$n:][] | select(.[0] == "missing" and .[2] == 250) | .[1]] | {reads: length, highest: max}' | tee "$RV_ART/logs/engine-6-cap-pages.txt"
-rv_q "$c" "SELECT item_id FROM cooldowns WHERE instance_id = $id ORDER BY item_id" | jq -c '[.[].item_id]' > "$RV_ART/logs/engine-6-cap-cooldowns-after.json"
-jq -n --slurpfile a "$RV_ART/logs/engine-6-cap-cooldowns-before.json" --slurpfile b "$RV_ART/logs/engine-6-cap-cooldowns-after.json" '{before: ($a[0] | length), after: ($b[0] | length), lost: ($a[0] - $b[0])}'
-rv_mcall "$(rv_n engine-shift)" GET /__page_log__/lidarr | jq -c --argjson n "$(cat "$RV_TMP/engine-6-walk-n0")" '.entries[$n:] | group_by(.) | map({read: .[0], n: length})' | tee "$RV_ART/logs/engine-6-walk.txt"
+rv_wait "$c" 'incomplete; keeping those cooldowns' 60 "$(rv_since "$c")"
+walked() { rv_mcall "$(rv_n engine-shift)" GET /__page_log__/lidarr | jq --argjson n "$(cat "$RV_TMP/engine-7-walk")" '[.entries[$n:][] | select(. == ["missing", 1, 250])] | length'; }
+end=$(($(date -u +%s) + 80)); while [ "$(walked)" -lt 2 ] && rv_alive "$c" && [ "$(date -u +%s)" -lt "$end" ]; do sleep 5; done; echo "walks $(walked)"
 ```
 
-Expect, from `read_wanted` and the constants beside it in `engine/adapters/_common.py`, `_report_incomplete_lists` and `_refresh_one_snapshot` in `engine/supervisor.py`:
+```bash
+id="$(eng_id 'Cap Radarr')"
+echo "health $(curl -s -o /dev/null -w '%{http_code}' "$base/api/health"); warnings $(docker logs --since "$(rv_since "$c")" "$c" 2>&1 | grep -F "'Cap Radarr'" | grep -cF 'incomplete; keeping those cooldowns'), started $(docker logs --since "$(rv_since "$c")" "$c" 2>&1 | grep -cF 'Supervisor: started task for instance')"
+rv_mcall "$(rv_n engine-cap)" GET /__page_log__/radarr | jq -c --argjson n "$(cat "$RV_TMP/engine-7-cap")" '[.entries[$n:][] | select(.[0] == "missing" and .[2] == 250) | .[1]] | {reads: length, highest: max}' | tee "$RV_ART/logs/engine-7-cap-pages.txt"
+eng_cooldowns "$id" > "$RV_ART/logs/engine-7-cap-after.json"
+jq -cn --slurpfile a "$RV_ART/logs/engine-7-cap-before.json" --slurpfile b "$RV_ART/logs/engine-7-cap-after.json" '{lost: ($a[0] - $b[0])}' | tee "$RV_ART/logs/engine-7-lost.txt"
+rv_mcall "$(rv_n engine-shift)" GET /__page_log__/lidarr | jq -c --argjson n "$(cat "$RV_TMP/engine-7-walk")" '.entries[$n:] | map(select(.[2] == 250)) | group_by(.) | map({read: .[0], n: length})' | tee "$RV_ART/logs/engine-7-walk.txt"
+```
 
-- exactly 1 `"incomplete; keeping those cooldowns"` line for the cap instance after the restart, naming its missing list, though two refreshes read it (the warning is once per streak), beside a positive control of at least one `"Supervisor: started task for instance "` line after the restart;
-- in the runner's page log since the restart, the highest missing page read at size 250 equals `_RECONCILE_MAX_PAGES`, the cap, though the list holds 216 such pages, beside a positive `reads` count (a cycle's pages hold at most `_MISSING_PAGE_SIZE_MAX` items, in `engine/search_loop.py`, so size-250 reads are the walks');
-- `lost` is empty: every cooldown the cap instance held before the restart survives the refreshes. New cycles after the restart may add rows, so compare the sets; the counts can only grow;
-- for the Lidarr instance with every pass off (its cycles read no list), each page at size 250 of each wanted list, from 1 to the first short page, appears exactly once per refresh: n = 2 for every size-250 read while the next 600 s refresh has not come. Size-1 reads are the walks' and the snapshot's total probes; judge only the size-250 reads.
+Expect, from `read_wanted` and `_report_incomplete_lists` (`engine/supervisor.py`):
 
-Known limit: the case where an item past the cap leaves the list is not reachable here (Known limits).
+- health 200; exactly 1 warning for the capped instance since the restart, although two refreshes read its list, beside a positive `started`;
+- the highest page read at size 250 is `_RECONCILE_MAX_PAGES`, though the list holds 216;
+- `lost` is `[9999001]` and nothing else. That one is the control: the cutoff list was read in full and doesn't hold it. The item on page 201 keeps its cooldown because nobody read its page;
+- for the Lidarr instance, whose cycles read no list, each page of each wanted list exactly twice, once per refresh, until the 600 s refresh comes.
 
-## 7. Expired cooldowns count as Eligible
-
-A Sonarr on `engine-mock` with missing cooldowns, Sleep 60 so the save lands between cycles:
+## 8. Counts, the budget bar and the sort warning
 
 ```bash
 rv_form_add 'Count Sonarr' sonarr http://engine-mock:9100/sonarr upgrade_enabled=off batch_size=10 sleep_interval_mins=60
-rv_wait "$c" '[Count Sonarr] cutoff pass complete' 120
-RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/counts.sh" "$base" "$jar" engine-7-before
-id="$(rv_q "$c" "SELECT id FROM instances WHERE name = 'Count Sonarr'" | jq -r '.[0].id')"
-rv_form_upd "$id" cooldown_days=0
-RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/counts.sh" "$base" "$jar" engine-7-after
+rv_wait "$c" '[Count Sonarr] cycle complete' 120
+rv_rec engine-8-counts-before env RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/counts.sh" "$base" "$jar" engine-8-before
+rv_form_upd "$(eng_id 'Count Sonarr')" cooldown_days=0
+rv_rec engine-8-counts-after env RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/counts.sh" "$base" "$jar" engine-8-after
 ```
 
-Expect, from `compute_widget_summary` in `services/widget_metrics.py` and `_cooldown_unlock_at` in `services/metrics.py`:
-
-- both `counts.sh` runs end `counts: PASS`: the widget's gated and eligible equal the sums over enabled instances with no active error;
-- for the instance: gated drops by its missing cooldown count (its cutoff cooldowns keep their own window), and eligible = max(0, monitored - gated - unreleased) rises by the same amount unless the clamp at 0 holds. A cooldown past its window counts as Eligible though its row stays.
-
-The widget key `counts.sh` generates replaces any active key and stays in `$RV_TMP/widget-key-engine` at mode 600; never print it.
-
-## 8. The sort-mismatch warning
-
-Arm a rule on `engine-sort` that rewrites the sort key the Sonarr missing list echoes, before adding the instance, so even its prime refresh reads the rewritten echo (`rewrite` merges its keys into the mock's JSON answer):
+Expect, from `compute_widget_summary` in `services/widget_metrics.py` and `_cooldown_unlock_at` in `services/metrics.py`: `counts: PASS` twice (the widget's gated and eligible equal the sums over the enabled instances with no active error); for `Count Sonarr`, gated drops by its missing cooldowns and eligible rises by as many. A cooldown past its window counts as Eligible though its row stays. The widget key `counts.sh` generates replaces any active key and stays in `$RV_TMP` at mode 600; never print it.
 
 ```bash
-rv_mcall "$(rv_n engine-sort)" PUT /__rules__ '[{"match": "/sonarr/api/v3/wanted/missing", "rewrite": {"sortKey": "title"}}]'
-rv_form_add 'Sort Sonarr' sonarr http://engine-sort:9100/sonarr search_order=chronological upgrade_enabled=off sleep_interval_mins=60
-rv_wait "$c" '[Sort Sonarr] cycle complete' 120
-id="$(rv_q "$c" "SELECT id FROM instances WHERE name = 'Sort Sonarr'" | jq -r '.[0].id')"
-for k in 2 3; do rv_form_run "$id"; for i in $(seq 1 40); do alive "$c" || break; [ "$(rv_count "$c" '[Sort Sonarr] cycle complete')" -ge "$k" ] && break; sleep 3; done; done
-docker logs "$c" 2>&1 | grep -F 'engine-sort:9100/sonarr/api/v3/wanted/missing' | grep -cF 'came back sorted by'
-docker logs "$c" 2>&1 | grep -F 'engine-sort:9100/sonarr/api/v3/wanted/cutoff' | grep -cF 'came back sorted by'
-docker logs "$c" 2>&1 | grep -cF '[Sort Sonarr] starting search cycle'
-rv_mcall "$(rv_n engine-sort)" GET /__rules__ | jq -c '[.rules[] | {match, hits}]'; rv_mcall "$(rv_n engine-sort)" PUT /__rules__ '[]' > /dev/null
+eng_budget_add; sleep 21
+rv_rec engine-8-budget eng_budget "$(rv_bhost engine 13)"
 ```
 
-Expect, from `_warn_on_sort_mismatch` in `clients/base.py`: exactly 1 WARNING `"came back sorted by"` ... `"search order will not run oldest-first"` for the missing list's URL, beside at least 3 cycle starts for the instance and the rule's `hits` at 3 or more (the positive controls that the rewritten list was read again and again); 0 for the cutoff list, which the rule leaves alone. The warning is kept once per client class, base URL and list path for the life of the process, so two instances with the same URL share it and a restart logs it again.
-
-## 9. Close
+Expect `eng_budget: PASS`: `3 / 10` where the limits add up, `Unlimited` when missing search has no limit or no search that is on has one, `Off` when no search is on. The number is the control that the bar was read. v1.14.0 shows `n / 0` for the last two.
 
 ```bash
-docker logs "$c" 2>&1 | grep -cF 'Application startup complete'
-docker logs "$c" 2>&1 | grep -c 'Traceback'
-docker stop -t 30 "$c" > /dev/null
-rv_logs "$c" engine
+rv_mcall "$(rv_n engine-sort)" PUT /__rules__ '[{"match": "/sonarr/api/v3/wanted/missing", "rewrite": {"sortKey": "title"}}]' > /dev/null
+rv_form_add 'Sort Sonarr' sonarr http://engine-sort:9100/sonarr search_order=chronological upgrade_enabled=off batch_size=1 cutoff_batch_size=1 sleep_interval_mins=60
+rv_wait "$c" '[Sort Sonarr] cycle complete' 60; eng_run 'Sort Sonarr'; eng_run 'Sort Sonarr'
+{ for l in missing cutoff; do echo "$l x$(docker logs "$c" 2>&1 | grep -F "engine-sort:9100/sonarr/api/v3/wanted/$l" | grep -cF 'came back sorted by')"; done; rv_mcall "$(rv_n engine-sort)" GET /__rules__ | jq -c '[.rules[] | {match, hits}]'; } | tee "$RV_ART/logs/engine-8-sort.txt"
+rv_mcall "$(rv_n engine-sort)" PUT /__rules__ '[]' > /dev/null
+```
+
+Expect, from `_warn_on_sort_mismatch` in `clients/base.py`: 1 WARNING `"came back sorted by"` for the missing list although three cycles read it (`hits` 3 or more), 0 for the cutoff list, which the rule leaves alone. The warning comes once per client class, base URL and list for the life of the process.
+
+## 9. Grouped searches, an import, and the close
+
+```bash
+rv_rec engine-9-grouped eng_grouped
+rv_rec engine-9-import eng_import
+```
+
+Expect:
+
+- `eng_grouped: PASS`: with missing and cutoff search both by season, artist or author, the cutoff pass skips what the missing pass has just searched (`met_and_skipped`), nothing goes out twice, the cooldowns outlive a refresh that deletes the planted one, and the next cycle searches others;
+- `eng_import: PASS`: a movie searched as missing and then imported keeps its date, now as an upgrade cooldown, and the next upgrade pass skips it with `on upgrade cooldown (90d)` and searches another. v1.14.0 drops the cooldown and searches it again.
+
+```bash
+docker stop -t 30 "$c" > /dev/null; rv_exit "$c"; rv_logs "$c" engine; L="$RV_ART/logs/engine.log"
+echo "starts x$(grep -cF 'Application startup complete' "$L"), Traceback x$(grep -c Traceback "$L")"; rv_pair_errors . "$L"
+eng_totals "$L"
+awk '!d && sub(/cycle complete: [0-9]+/, "cycle complete: 99") {d = 1} {print}' "$L" > "$RV_TMP/engine-bad.log"; eng_totals "$RV_TMP/engine-bad.log" || echo "the control differs, as it must"
 for m in engine-mock engine-tags engine-small engine-sparse engine-shift engine-cap engine-sort; do docker logs "$(rv_n "$m")" > "$RV_ART/logs/engine-$m.log" 2>&1; done
 ```
 
-Expect: 2 startup lines (the first boot and the restart); 0 `Traceback` lines, or each one paired with an injected fault by `rv_pair_errors '<ERROR line pattern>' "$RV_ART/logs/engine.log"` and explained. Containers, mocks and the network stay until cleanup.
+Expect: exit 0, 2 starts, 0 `Traceback`; the only ERROR lines are step 3's two; `differs 0` and no pass that ends after the total. A cycle that a stop or a refused tag list cut off has a start and no total.
+
+## 10. How long a series waits for its first upgrade search
+
+Coverage says that every series is reached some day, not when. So this step measures the hour of each series' first upgrade search in the engine of both images, without a server, over simulated weeks:
+
+```bash
+RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/engine-turns.sh" > /dev/null 2>&1; echo "rc=$?" > "$RV_ART/logs/engine-turns/rc"      # with run_in_background
+```
+
+Read `$RV_ART/logs/engine-turns/verdicts.txt` once `rc` is there. The cases: groups that divide the library and groups that don't, series of 1 to 120 episodes, several seasons a series searched by season, batches of 1, 2 and 5, a series that airs while the others wait, a tag filter that rules out 45 of 50 series, Whisparr v2, and a start from a database the previous release worked on.
+
+Expect `rc=0`:
+
+- in Chronological order every series has its first search within 1.5 times its fair share, which is the number of series over the searches an hour; a batch above 1 goes to as many series as it has searches;
+- in Random order the median wait is at most 1.5 times the previous release's;
+- the case `control` on v1.14.0 FAILs, with 18 of 20 series over the limit. Without that image the result is INCONCLUSIVE.
+
+Compare each case's `later than there` with the row's claim: a series that waits a little longer so that others wait much less is a trade, and the changelog must not promise more than the table shows.
+
+Then the control that those numbers hold in a running container, about 2 minutes, on offset 13 after step 9's stop:
+
+```bash
+rv_rec engine-10-live env RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/engine-live-turns.sh"      # with run_in_background
+```
+
+Expect `engine-live-turns: PASS, 17 of 17 series searched first at the expected hour`.
+
+Containers, mocks and the networks stay until cleanup.
 
 ## Evidence to save
 
-`$RV_ART/evidence/engine.md` with one row per expectation above, and in `$RV_ART/logs/`: `engine-1-*` (sort parameters, rows and sorted heads per app), `engine-2-tag-rows.txt`, `engine-3-*` rows for the 503, login-page and healed cycles, `engine-4-offsets-*` and `engine-4-series-*`, the step 5 fired entry and cooldown counts, `engine-6-*` (cooldown sets, walk counts, the highest page served), `counts-engine-7-*`, the step 8 counts, `engine.log` (default level, so `rv_logs` saves it) and the mock logs. Save decisive one-line reads with `rv_rec`.
+`$RV_ART/evidence/engine.md` with one row per expectation above, and in `$RV_ART/logs/` the `engine-<step>-*` files the commands write, `counts-engine-8-*`, `engine-turns/` with its verdicts, `engine-live-turns*`, `engine.log` (default level, so `rv_logs` saves it) and the mock logs.
 
 ## Known limits
 
-- The mock never completes a search and ignores `monitored`, so selection after a grab and unmonitored items stay untested.
-- No clock control in a running server: cooldown expiry is shown by setting Cooldown to 0 (step 7), hourly windows and retention purges are not exercised.
-- An item past the page cap that leaves the list keeps its cooldown by design; the runner's fixture leaves no released item past the cap, so that deletion case is unreached.
-- The six-refresh streak before a moving list joins the WARNING takes about an hour of refreshes; it stays with the reconcile probe and its tests.
-- A Readarr cutoff list that reorders tied rows (`tie_split` on Readarr's per-file rows) has no fixture here.
-- DEBUG-only lines (a list that shifted between page reads, an offset write skipped) are out of reach at the default level; a debug-level container here would join debug-level's count and its log could never be saved.
-- The failing card is read from `/api/status` (`active_error`); the rendered dashboard card is not read.
-- One mock version per app; real *arr builds are real-sonarr's.
+- The mock ignores `monitored` and never completes a search on its own; step 9's import is a fault that moves one item between its lists.
+- No clock control in a running server: cooldown expiry is shown by setting Cooldown to 0 (step 8), retention purges are not exercised, and step 10 moves the clock in one process.
+- Step 10's libraries don't change size. A new series changes the groups, and a library that grows while it is worked through is untested.
+- An item past the page cap that leaves the list keeps its cooldown by design; no fixture reaches that case.
+- The refreshes a moving list needs before it joins the warning take about an hour; they stay with the reconcile probe and its tests, and so does a Readarr cutoff list that reorders tied rows (`tie_split`).
+- DEBUG-only lines (a list that shifted between page reads, an offset write skipped) are out of reach at the default level; a debug-level container here would join debug-level's count.
+- One mock version per app; real *arr builds are real-sonarr's and the integrations scenario's.

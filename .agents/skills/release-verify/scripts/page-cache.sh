@@ -7,6 +7,8 @@
 #   under the safari lock, since Safari takes one such window at a time.
 # Pass: page-cache.py passes in Chromium and Firefox, and in Safari unless this machine has none or
 # its remote automation is off, which the last line then names.
+# Each engine's lines are kept in $RV_ART/logs/page-cache-<agent id>-<engine>.txt. To see it fail,
+# run it on v1.14.0 (RV_IMAGE=<that image> before bash, under another agent id): six dead lines.
 # Last line: page-cache: PASS (the engines that passed)|FAIL|INCONCLUSIVE.
 # Exit: 0 PASS, 1 FAIL, 2 usage, 3 INCONCLUSIVE.
 
@@ -37,6 +39,7 @@ stop() {
   docker stop -t 30 "$ctr" "$ctr-mock" > /dev/null 2>&1
 }
 trap stop EXIT
+rv_image
 { rv_net "$ctr" && rv_vol "$ctr"; } || setup_failed "Docker setup"
 rv_mock "$ctr-mock" "$ctr" cache-mock --items 40 --seed 42 > /dev/null || setup_failed "mock"
 rv_run "$ctr" --network "$ctr" -p "$(rv_port 0):8877" -e TZ=UTC -v "$ctr:/data" "$RV_IMAGE" \
@@ -59,7 +62,7 @@ for engine in "$@"; do
   else
     uv run --frozen --group e2e playwright install "$engine" > /dev/null
   fi
-  rv_rec "page-cache-$engine" uv run --frozen --group e2e python "$RV_BIN/page-cache.py" \
+  rv_rec "page-cache-$RV_AGENT-$engine" uv run --frozen --group e2e python "$RV_BIN/page-cache.py" \
     "$(rv_bhost cache 0)" "$engine"
   case "$?:$engine" in
     0:*) passed="$passed $engine" ;;

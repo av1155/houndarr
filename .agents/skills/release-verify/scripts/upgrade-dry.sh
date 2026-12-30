@@ -4,7 +4,7 @@
 #   bash upgrade-dry.sh predict   prints the schema step and the database.py diff; write the
 #                                 predicted changes into the evidence log before running
 #   bash upgrade-dry.sh run       restore, snapshot, dry run twice, compare, decrypt every key
-# Needs the fixture (fixture-build.sh). About 2 minutes. Last line:
+# Needs the fixture (fixture-build.sh). Under 1 minute. Last line:
 # upgrade-dry: PASS|FAIL, where differences the rule leaves to judgement print as REVIEW.
 # Exit: 1 when rv.sh cannot load; 3 without the fixture (checked before the mode); 2 bad usage.
 # run: 0 PASS (REVIEW items included), 1 FAIL. predict: 0 once printed, 1 when the diff fails.
@@ -38,6 +38,7 @@ fails=0
 review=0
 verdict_printed=0
 trap '[ "$verdict_printed" = 1 ] || echo "upgrade-dry: FAIL (a setup step failed; see the lines above)"' EXIT
+rv_image
 judge() {  # judge NAME OK|NO|REVIEW OBSERVED
   case "$2" in
     OK) echo "PASS    $1: $3" ;;

@@ -47,6 +47,11 @@ histogram, not a code reading.
    ratio, and per-bucket standard deviation. Compare against the
    analytical prediction and against the 5% chi-square critical value
    at `df = N - 1`.
+   For any change to an order or a rotation, also measure how long each
+   item or series waits for its first search, and compare that with the
+   previous release on the same library. Coverage only says that
+   everything is reached some day: #1043 passed it while some series
+   waited 106 days in place of 6 (#1085).
 4. Decide on evidence. If the empirical result agrees with the
    prediction and the chi-square lands below the critical value, the
    claim is wrong. Document the finding, reference the probe output,
@@ -64,6 +69,11 @@ histogram, not a code reading.
   many cycles across a sweep of library sizes, and reports per-cycle
   start-page distributions plus full visit histograms. Use it as the
   template for any new programmatic probe.
+- `.agents/skills/release-verify/scripts/engine-turns.py` measures the
+  wait for each series' first upgrade search, in seconds per library,
+  and judges it beside another version's run. Its header lists the
+  options: uneven libraries, several seasons a series, batches, a tag
+  filter, a series that airs, a database an older version worked on.
 - The mock exposes `GET /__page_log__/{app}` and
   `GET /__commands__/{app}` for ground-truth request and dispatch
   records, plus `POST /__reset__/{app}` to clear them between
@@ -119,7 +129,8 @@ operating point changes or a user reports a concrete regression.
   5, capped at the monitored series count) and moves the series offset
   on by that window, so every series is sampled within
   `ceil(series / window)` cycles (#936). A cycle that starts with the
-  hourly cap used up keeps its window and does not count here (#1043).
+  hourly cap used up keeps its window and does not count here (#1043),
+  and series a tag filter rules out leave the list first (#1085).
   In Random order, episode-level coverage takes approximately
   `ceil(eligible_episodes * H / batch)` cycles where H is the
   harmonic-coverage factor: 91% theoretical and 85-93% empirical

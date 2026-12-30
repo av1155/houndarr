@@ -22,6 +22,7 @@ RP_OPEN_IMAGE="${RP_OPEN_IMAGE:-ghcr.io/av1155/houndarr:v1.14.0}"
 export PYTHONDONTWRITEBYTECODE=1
 
 rp_fails=0
+rp_unsure=0
 rp_where=""
 judge() {  # judge NAME OK|NO OBSERVED
   if [ "$2" = OK ]; then echo "PASS  $rp_where$1: $3"; else echo "FAIL  $rp_where$1: $3"; rp_fails=$((rp_fails + 1)); fi
@@ -29,6 +30,7 @@ judge() {  # judge NAME OK|NO OBSERVED
 same() { judge "$1" "$([ "$3" = "$2" ] && echo OK || echo NO)" "$3$([ "$3" = "$2" ] || echo " (want $2)")"; }  # same NAME WANT GOT
 note() { echo "NOTE  $rp_where$1: $2"; }  # note NAME WHAT: a third party's own behaviour, judged by the reader
 not_run() { echo "NOT RUN  $rp_where$1: $2"; }
+unsure() { echo "INCONCLUSIVE  $rp_where$1: $2"; rp_unsure=1; }  # unsure NAME OBSERVED: a control that showed nothing this time
 
 rp_py() { "$RV_WT/.venv/bin/python" "$@"; }
 
@@ -118,7 +120,7 @@ rp_clear() {  # rp_clear: remove this part's containers and networks, also an ea
   for c in $(docker ps -a --filter "name=^/$(rv_n "rpx-$RP_LABEL")-" --format '{{.Names}}'); do
     grep -qxF "container $c" "$RV_CREATED" && docker rm -f -v "$c" > /dev/null 2>&1
   done
-  for c in "$RP_FRONT" "$RP_BACK" "$RP_BACK-away" "$RP_BACK-apps"; do
+  for c in "$RP_FRONT" "$RP_BACK" "$RP_BACK-away" "$RP_BACK-apps" "$(rv_n "rpx-$RP_LABEL-apps")"; do
     grep -qxF "network $c" "$RV_CREATED" && docker network rm "$c" > /dev/null 2>&1
   done
   return 0
@@ -140,8 +142,9 @@ rp_end() {  # rp_end: the exit trap
   c="$RV_ART/logs/rpx-conf/$RP_LABEL"
   [ ! -d "$RP_DIR/conf" ] || { mkdir -p "$c" && tar -C "$RP_DIR/conf" --exclude '*.pem' -cf - . | tar -C "$c" -xf -; }
   [ "$rp_done" = 1 ] || { echo "FAIL  the part ended before its last check"; rp_fails=$((rp_fails + 1)); }
-  echo "proxies-$RP_LABEL: $([ "$rp_fails" -eq 0 ] && echo PASS || echo "FAIL ($rp_fails)")"
-  [ "$rp_fails" -eq 0 ] || exit 1
+  if [ "$rp_fails" -gt 0 ]; then echo "proxies-$RP_LABEL: FAIL ($rp_fails)"; exit 1; fi
+  if [ "$rp_unsure" = 1 ]; then echo "proxies-$RP_LABEL: INCONCLUSIVE"; exit 4; fi
+  echo "proxies-$RP_LABEL: PASS"
   exit 0
 }
 

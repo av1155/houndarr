@@ -132,7 +132,7 @@ Without cases, `lab` runs all of them; `move-in` takes the folder step 3's `back
 
 ## Cleanup
 
-`cleanup.sh --do` removes what a stopped call left. A lab machine is cleaned at the end of each call; after a lost connection run `install-host.sh lab <label> facts`, whose end cleans it. The images stay on it until the user no longer needs the machine.
+A call removes its Docker hosts however it ends, and `cleanup.sh --do` the network. A lab machine is cleaned the same way: a case that still runs there is ended first. When the machine doesn't answer, a FAIL line `not cleaned` says what to run once it does. The images stay on it until the user no longer needs the machine.
 
 ## Known limits
 

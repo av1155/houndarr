@@ -28,6 +28,11 @@ urlpass="rvu$(rand)"
 wrongpass="rvw$(rand)"
 testkey="rvk$(rand)"
 bad=0
+finish() {
+  rv_end_children
+  docker stop -t 30 "$c" "$faults" > /dev/null 2>&1
+}
+trap finish EXIT
 
 rv_net "$net" || exit 2
 rv_faults "$faults" "$net" dbgcred --items 200 --seed 42 > /dev/null || exit 2

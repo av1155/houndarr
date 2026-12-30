@@ -5,6 +5,7 @@
 #   rs_api CONTAINER METHOD PATH [-]   one request to /api/v3/PATH; "-" sends stdin as the JSON body,
 #                                      every other call needs < /dev/null
 #   rs_up CONTAINER                    wait up to 90 s until Sonarr answers with its own key
+#   rs_page CONTAINER                  PASS when the version that runs is the compatibility page's
 #   rs_key CONTAINER FILE              save the key to FILE; prints its length
 #   rs_new_key CONTAINER               give Sonarr a new key in config.xml and restart it
 #   rs_allow CONTAINER HOSTS           set Allowed Hosts through Sonarr's API and restart it
@@ -43,6 +44,17 @@ rs_up() {
   done
   echo "$1 did not answer within 90 s: $(rv_exit "$1")"
   return 1
+}
+
+rs_page() {
+  local _s_v _s_page
+  _s_v="$(rs_api "$1" GET system/status < /dev/null | jq -r '.version // empty')"
+  _s_page="$(sed -n 's/^| Sonarr |[^|]*|\(.*\)|$/\1/p' "$RV_DOCS/reference/compatibility.md" | grep -oE '[0-9]+(\.[0-9]+)+')"
+  # The page may leave out the last numbers of a version.
+  case "$_s_v." in
+    "${_s_page:-none}."*) echo "PASS  the compatibility page names the Sonarr that runs: $_s_v" ;;
+    *) echo "FAIL  the compatibility page names Sonarr ${_s_page:-none}, and ${_s_v:-none} runs"; return 1 ;;
+  esac
 }
 
 rs_key() {

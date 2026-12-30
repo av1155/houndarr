@@ -38,9 +38,12 @@ def main() -> int:
     repo, table, scenarios = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     docs = repo / "website" / "docs"
     found: set[tuple[str, str]] = set()
-    found |= {("install", p.stem) for p in (docs / "guides" / "installation").glob("*.md*")}
+    install = docs / "guides" / "installation"
+    # A page in a subfolder keeps the folder in its name, since `nas/docker` is not `docker`.
+    names = [p.relative_to(install).with_suffix("").as_posix() for p in install.rglob("*.md*")]
+    found |= {("install", name) for name in names}
     proxy = (docs / "guides" / "reverse-proxy.md").read_text(encoding="utf-8")
-    headings = set(re.findall(r"^###? (?:Example: )?(.+)$", proxy, re.M))
+    headings = set(re.findall(r"^#{2,} (?:Example: )?(.+)$", proxy, re.M))
     found |= {("proxy", m) for m in headings - NO_SETUP}
     sso = (docs / "guides" / "sso-proxy-auth.md").read_text(encoding="utf-8")
     found |= {("sso", m) for m in re.findall(r"""<TabItem\b[^>]*?\svalue=["']([^"']+)""", sso)}

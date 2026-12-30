@@ -7,8 +7,8 @@
 # follow a run with tail -f on those files. rpx-scripts.txt holds the checksums of the scripts that
 # ran. Port offsets 32 to 41, one or two per part; outside takes nginx's and Caddy's, so those two
 # are in the first wave.
-# Last line: "proxies: PASS|FAIL|NOT RUN" with the parts that did not pass. FAIL beats NOT RUN.
-# Exit: 0 PASS, 1 FAIL, 2 usage, 3 when nothing failed and a part was NOT RUN.
+# Last line: "proxies: PASS|FAIL|INCONCLUSIVE|NOT RUN" with the parts that did not pass. FAIL beats
+# INCONCLUSIVE, which beats NOT RUN. Exit: 0 PASS, 1 FAIL, 2 usage, 3 NOT RUN, 4 INCONCLUSIVE.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-proxies}" || exit 1
@@ -30,7 +30,7 @@ rp_ca || exit 1
 
 trap 'rv_end_children' EXIT
 trap 'exit 130' INT TERM
-failed="" skipped=""
+failed="" unsure="" skipped=""
 for wave in "$one" "$two"; do
   pids=""
   for part in $wave; do
@@ -49,13 +49,18 @@ for wave in "$one" "$two"; do
     case "$code" in
       0) ;;
       3) skipped="$skipped ${pair%%=*}" ;;
+      4) unsure="$unsure ${pair%%=*}" ;;
       *) failed="$failed ${pair%%=*}" ;;
     esac
   done
 done
 if [ -n "$failed" ]; then
-  echo "proxies: FAIL ($failed${skipped:+; not run:$skipped} )"
+  echo "proxies: FAIL ($failed${unsure:+; inconclusive:$unsure}${skipped:+; not run:$skipped} )"
   exit 1
+fi
+if [ -n "$unsure" ]; then
+  echo "proxies: INCONCLUSIVE ($unsure${skipped:+; not run:$skipped} )"
+  exit 4
 fi
 if [ -n "$skipped" ]; then
   echo "proxies: NOT RUN ($skipped )"

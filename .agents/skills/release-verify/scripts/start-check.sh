@@ -20,6 +20,7 @@ here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 [ "$#" -eq 4 ] || { echo "usage: bash start-check.sh LABEL OFFSET VOLUME NETWORK" >&2; exit 2; }
 # Runs itself once more behind tee, so the printed lines are kept too.
 if [ "${RV_START_CHECK:-}" != "$1" ]; then
+  trap rv_end_children EXIT
   RV_START_CHECK="$1" bash "$here/start-check.sh" "$@" 2>&1 | tee "$RV_ART/logs/$1-start-check.txt"
   exit "${PIPESTATUS[0]}"
 fi
@@ -35,7 +36,13 @@ one() { rv_q "$c" "$1" | jq -r '.[0].n'; }
 db_lines='Migrated database from|Schema v[0-9]+: |Database initialized'
 bad_lines='Traceback|^(ERROR|CRITICAL):|Application startup failed|cannot be decrypted with'
 verdict_printed=0
-trap '[ "$verdict_printed" = 1 ] || echo "start-check $label: FAIL (a setup step failed; see the lines above)"' EXIT
+taken="$(docker container inspect -f yes "$c" 2> /dev/null)" # another call's container, which rv_run refuses
+finish() {
+  rv_end_children
+  [ -n "$taken" ] || docker stop -t 30 "$c" > /dev/null 2>&1
+  [ "$verdict_printed" = 1 ] || echo "start-check $label: FAIL (a setup step failed; see the lines above)"
+}
+trap finish EXIT
 
 rv_image
 docker volume inspect "$3" > /dev/null 2>&1 || { echo "no volume $3"; exit 1; }

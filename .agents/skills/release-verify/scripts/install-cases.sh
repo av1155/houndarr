@@ -20,9 +20,9 @@
 # replaces is gone. Needs only the engine on the host; Python runs from the image under test.
 # Prints PASS, FAIL, NOTE or NOT RUN lines, then "install-cases CASE: PASS|FAIL|NOT RUN". Exit: 0 PASS
 # or NOT RUN, 1 FAIL.
-# It refuses a host that already has a container or a Compose project called NAME, the image tag, a
-# folder or a port of the docs, and removes its containers, networks and folders at the end of each
-# case.
+# It refuses a host that already has a container called NAME, NAME-run or NAME-user, a Compose project
+# called NAME, the image tag, a folder or a port of the docs, and removes its containers, networks and
+# folders at the end of each case, also of one that is stopped. `clean` ends a case that still runs.
 # shellcheck disable=SC1091,SC2329  # host.env comes with the files, and cases are called by name
 set -u
 
@@ -32,6 +32,7 @@ CASE="${1:-}"
 W="$HERE/w"
 DIR="$W/$CASE/houndarr" # Compose names the project after this folder, as for a reader
 OUT="$HERE/out-$CASE"
+MARK="rv.run=${PRE}inst" # the label of the visitors, which have no name
 MOCK_NAME="${PRE}inst-mock"
 TWO="${PRE}inst-two"
 FRONT="${PRE}inst-front"
@@ -66,6 +67,7 @@ finish() {
     asroot "$HERE" rm -rf "$W/$CASE"
     rm -f "$HERE/ours"
   fi
+  rm -f "$HERE/pid-$CASE"
   [ "$code" = 0 ] || [ "$FAILS" -gt 0 ] || FAILS=1
   if [ "$FAILS" -gt 0 ]; then
     echo "install-cases $CASE: FAIL ($FAILS)"
@@ -236,7 +238,7 @@ runs() { # runs new|old: the container runs that image's code
 python_from_image() { # python_from_image NETWORK SCRIPT ARGS...: a visitor on NETWORK
   net="$1"
   shift
-  $E run --rm --network "$net" --env-file "$HERE/pass.env" -v "$HERE:/rv:ro" --entrypoint python "$IMG" "$@"
+  $E run --rm --label "$MARK" --network "$net" --env-file "$HERE/pass.env" -v "$HERE:/rv:ro" --entrypoint python "$IMG" "$@"
 }
 
 e2e() { # e2e PHASE BASE [e2e-pass options]; NET=bridge comes from a container's address instead of the host's
@@ -389,7 +391,10 @@ begin() { # begin [again]: addresses, fingerprints, the mock; refuses a host tha
   # The address a reader would type for an app on the same host. Podman gives its containers a name for it.
   if [ "$E" = docker ]; then MOCK="http://$HOST_IP:$MOCK_PORT/sonarr"; else MOCK="http://host.containers.internal:$MOCK_PORT/sonarr"; fi
   [ "${1:-}" != again ] || return 0
-  [ -z "$($E ps -aq --filter "name=^/?$NAME\$")" ] || in_use "a container called $NAME is already here; use a fresh machine"
+  # The other two names are spot's.
+  for one in "$NAME" "$NAME-run" "$NAME-user"; do
+    [ -z "$($E ps -aq --filter "name=^/?$one\$")" ] || in_use "a container called $one is already here; use a fresh machine"
+  done
   # Compose finds a project's containers by this label, whatever they are called, and replaces them.
   [ -z "$($E ps -aq --filter "label=com.docker.compose.project=${DIR##*/}")" ] \
     || in_use "a Compose project called ${DIR##*/} is already here; use a fresh machine"
@@ -965,7 +970,7 @@ front() { # front TARGET [HEADER VALUE]: the proxy container, at the address the
 tries() { # tries LAST_NUMBER WHAT ANSWERS [--header H]: wrong sign-ins through the proxy from an address of the proxy's network
   last="$1" what="$2"
   shift 2
-  line="$($E run --rm --network proxy --ip "${FIXED%.*}.$last" --env-file "$HERE/pass.env" -v "$HERE:/rv:ro" --entrypoint python "$IMG" \
+  line="$($E run --rm --label "$MARK" --network proxy --ip "${FIXED%.*}.$last" --env-file "$HERE/pass.env" -v "$HERE:/rv:ro" --entrypoint python "$IMG" \
     /rv/install-probe.py "http://$FIXED" tries "$@" 2>&1 | tail -n 1)"
   case "$line" in PASS*) ok "$what: ${line#PASS  }" ;; *) bad "$what: ${line#FAIL  }" ;; esac
 }
@@ -1161,17 +1166,37 @@ case_facts() {
   $E image inspect "$IMG" "$PREV" > /dev/null 2>&1 || bad "an image is missing: $IMG or $PREV"
 }
 
+runs_here() { grep -q install-cases.sh "/proc/${1:-none}/cmdline" 2> /dev/null; } # runs_here PID: it is a case, and no other program with that number
+
+halt() { # halt: end a case that still runs, as one does when the connection it was called over is gone
+  for one in "$HERE"/pid-*; do
+    pid="$(cat "$one" 2> /dev/null)"
+    if [ "$pid" = $$ ] || ! runs_here "$pid"; then continue; fi
+    # A login gives each command a process group of its own; the case ends once its command has.
+    group="$(awk '{ print $5 }' "/proc/$pid/stat")"
+    kill -TERM "-$group"
+    end=$(($(now) + 90))
+    while runs_here "$pid" && [ "$(now)" -lt "$end" ]; do
+      # A visitor ignores the signal its client passes on.
+      for visitor in $($E ps -aq --filter "label=$MARK"); do $E rm -f "$visitor" > /dev/null 2>&1; done
+      sleep 1
+    done
+    kill -KILL "-$group" 2> /dev/null
+  done
+}
+
 case_clean() { # everything this script made on the host, except its own folder
   KIND=run
+  halt
   for one in "$HERE"/w/*/houndarr/docker-compose.yml "$W"/visit/*/*/docker-compose.yml; do
     [ ! -f "$one" ] || (cd "$(dirname "$one")" && $E compose down -t 5) > /dev/null 2>&1
   done
-  # Only after begin found the name and the folders free does a case leave anything under them.
+  # Only after begin found the names and the folders free does a case leave anything under them.
   if [ -f "$HERE/ours" ]; then
-    $E rm -f -v "$NAME" > /dev/null 2>&1
+    for one in "$NAME" "$NAME-run" "$NAME-user"; do $E rm -f -v "$one" > /dev/null 2>&1; done
     for DATA in "$ROOT/path/to/data" "$ROOT/mnt/user/appdata/houndarr"; do wipe; done
   fi
-  for one in "$NAME-run" "$TWO" "$FRONT" "$MOCK_NAME"; do $E rm -f -v "$one" > /dev/null 2>&1; done
+  for one in "$TWO" "$FRONT" "$MOCK_NAME"; do $E rm -f -v "$one" > /dev/null 2>&1; done
   [ ! -f "$HERE/net" ] || $E network rm proxy > /dev/null 2>&1
   [ ! -f "$HERE/tagged" ] || $E image rm "$FLOAT" "$REPO:rv-old" "$REPO:rv-new" > /dev/null 2>&1
   [ ! -d "$W" ] || asroot "$HERE" rm -rf "$W"
@@ -1180,7 +1205,8 @@ case_clean() { # everything this script made on the host, except its own folder
 }
 
 trap finish EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' HUP INT PIPE TERM # PIPE: nobody reads the output any more
+echo $$ > "$HERE/pid-$CASE"
 case "$CASE" in
   facts | registry | clean) "case_$CASE" ;;
   visit-check | visit-down | stay-page | stay-check)

@@ -27,7 +27,12 @@ judge() {  # judge NAME OK|NO|REVIEW OBSERVED
 
 want_schema="$(awk -F' = ' '/^SCHEMA_VERSION = / {print $2}' "$RV_WT/src/houndarr/database.py")"
 verdict_printed=0
-trap '[ "$verdict_printed" = 1 ] || echo "fresh-boot: FAIL (a setup step failed; see the lines above)"' EXIT
+finish() {
+  rv_end_children
+  docker stop -t 30 "$ctr" > /dev/null 2>&1
+  [ "$verdict_printed" = 1 ] || echo "fresh-boot: FAIL (a setup step failed; see the lines above)"
+}
+trap finish EXIT
 rv_image
 rv_vol "$vol" || exit 1
 t0="$(date -u +%s)"

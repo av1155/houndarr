@@ -254,10 +254,11 @@ upgrade() {
   clean_log "$ns"
 
   # A next chart with one more default: the page says its option picks it up and --reuse-values doesn't.
+  # The other parts install the newest chart of `charts`, so this one goes to a repository of its own.
   more="$(next_patch "$RV_TARGET_VERSION")"
   mkdir -p "$work/next" && cp -R "$RV_WT/charts/houndarr" "$work/next/" && echo 'rvProbe: added' >> "$work/next/houndarr/values.yaml"
-  chart_package "$more" "$work/next/houndarr" && chart_push "$K8S_DIR/charts/houndarr-$more.tgz" charts || { bad "chart $more"; return 1; }
-  command_of Upgrading 1 "$ns" '<new-version>' "$more" > "$work/next.sh"
+  chart_package "$more" "$work/next/houndarr" && chart_push "$K8S_DIR/charts/houndarr-$more.tgz" next || { bad "chart $more"; return 1; }
+  command_of Upgrading 1 "$ns" '<new-version>' "$more" "$REG/charts/" "$REG/next/" > "$work/next.sh"
   swap --reset-then-reuse-values --reuse-values < "$work/next.sh" > "$work/reuse.sh"
   helm_do "control: the same with --reuse-values" "$work/reuse.sh"
   same "leaves the new default out" "$(helm get values houndarr -n "$ns" -a -o json | jq -r .rvProbe)" null

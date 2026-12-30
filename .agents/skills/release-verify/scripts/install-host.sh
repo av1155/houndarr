@@ -26,7 +26,8 @@
 #          images and packages there, so ask the user first
 # Port offsets 22 to 26 (one per group; the control opens none) and 27 (podman): each host's own 8877,
 # for a visitor on this machine. Output: $RV_ART/logs/inst-<host>-<case>.txt. Everything made here is
-# in created.txt; a lab machine is cleaned at the end of the call.
+# in created.txt. However a call ends, it removes its hosts here and cleans a lab machine; one it
+# can no longer reach is a FAIL line that says what to run.
 # Last line install-host: PASS|FAIL|NOT RUN. Exit: 0 PASS or NOT RUN, 1 FAIL. A PASS can hold NOT RUN
 # lines of single cases; read them.
 
@@ -45,11 +46,14 @@ REGISTRY_IMAGE=registry:3
 NGINX_IMAGE="${RV_NGINX_IMAGE:-nginx:alpine}"
 ALL="compose run nonroot owners root0 ids-1000-100 ids-taken port spaces backup unraid unraid-fields unraid-proxy unraid-old-net move-in"
 IMG_HERE="$RV_IMAGE" PREV_HERE="$RV_PREV_IMAGE" HALF=""
+stamp="$(date -u +%H%M%S)-$$" # two calls can start in the same second
+LENT=""                       # yes: files of this call may be on a lab machine
 fails=0
 judge() { # judge NAME OK|NO OBSERVED
   if [ "$2" = OK ]; then echo "PASS  $1: $3"; else echo "FAIL  $1: $3"; fails=$((fails + 1)); fi
 }
 done_line() {
+  leave
   echo "scripts $(cat "$RV_BIN"/install-*.* "$RV_BIN/e2e-pass.py" "$RV_BIN/docblock.py" "$RV_BIN/unraid-template.py" | shasum -a 256 | cut -c1-12)"
   echo "install-host: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")"
   [ "$fails" -eq 0 ] || exit 1
@@ -65,11 +69,18 @@ clean_files() { # clean_files: no password, widget key or master key in any file
     "$(find "$RV_ART/logs" -path '*/inst-*' -type f | wc -l | tr -d ' ') files${hit:+, found in: $(printf '%s' "$hit" | sort -u | tr '\n' ' ')}"
 }
 skip() { # skip WHAT WHY: nothing ran, which is no pass; the caller asks the user
+  leave
   echo "NOT RUN  $1: $2"
   echo "install-host: NOT RUN"
   exit 0
 }
-trap 'rv_end_children' EXIT
+finish() { # finish: the exit trap, also of a call that was stopped
+  local one
+  rv_end_children
+  for one in $(docker ps -aq --filter "name=^/$(rv_n inst-)[a-z]+-$stamp\$"); do docker rm -f -v "$one" > /dev/null; done
+  leave
+}
+trap finish EXIT
 
 # --- prepare -----------------------------------------------------------------------------------
 
@@ -414,15 +425,17 @@ reboot_lab() {
   return 1
 }
 
-leave() { # leave: remove what this run put on the machine; its images stay for the next call
+leave() { # leave: end what still runs on a lab machine and remove what this run put there; its images stay for the next call
+  [ -n "$LENT" ] || return 0
   H "sh $FAR/install-cases.sh clean" < /dev/null > /dev/null 2>&1
-  H "rm -rf $FAR" < /dev/null
+  H "rm -rf $FAR $FAR-src" < /dev/null \
+    || judge "$HOST" NO "not cleaned; once it answers run 'install-host.sh lab $label$([ "$E" = docker ] || echo ' --podman') facts', whose end does it"
+  LENT="" # last, so a call stopped during the cleaning starts it again
 }
 
 dind_ready() {
   docker image inspect "$DIND_IMAGE" > /dev/null 2>&1 || skip dind "$DIND_IMAGE is not local; ask the user before pulling it"
   network
-  stamp="$(date -u +%H%M%S)"
 }
 
 case "${1:-}" in
@@ -461,7 +474,6 @@ case "${1:-}" in
     ready
     docker image inspect "$PODMAN_IMAGE" > /dev/null 2>&1 || skip podman "$PODMAN_IMAGE is not local; ask the user before pulling it"
     network
-    stamp="$(date -u +%H%M%S)"
     if podman_lane; then judge "rootless Podman" OK "every case passed"; else judge "rootless Podman" NO "see its lines above"; fi
     clean_files
     done_line
@@ -483,9 +495,9 @@ case "${1:-}" in
     if [ "$#" -eq 0 ] && [ "$E" = podman ]; then set -- run; fi
     # shellcheck disable=SC2086
     [ "$#" -gt 0 ] || set -- $ALL
+    LENT=yes
     land || done_line
     cases facts "$@"
-    leave
     judge "$HOST" "$([ "$lane_fails" -eq 0 ] && echo OK || echo NO)" "$# case(s), $lane_fails failed"
     clean_files
     done_line
@@ -496,9 +508,9 @@ case "${1:-}" in
     E=docker PULL="" lane_fails=0
     lab "$label"
     [ "$(H 'id -u' < /dev/null | tr -d '\r')" = 0 ] || skip "$label" "a reboot needs a root login"
+    LENT=yes
     land || done_line
     visit reboot_lab ""
-    leave
     judge "$label" "$([ "$lane_fails" -eq 0 ] && echo OK || echo NO)" "reboot"
     clean_files
     done_line
@@ -507,7 +519,8 @@ case "${1:-}" in
     label="${2:?LABEL}"
     E=docker
     lab "$label"
-    git -C "$RV_WT" archive --format=tar "$RV_SHA" | H "rm -rf $FAR-src && mkdir -p $FAR-src && tar -xf - -C $FAR-src && docker build -q -t $RV_IMAGE $FAR-src && rm -rf $FAR-src"
+    LENT=yes
+    git -C "$RV_WT" archive --format=tar "$RV_SHA" | H "rm -rf $FAR-src && mkdir -p $FAR-src && tar -xf - -C $FAR-src && docker build -q -t $RV_IMAGE $FAR-src; rm -rf $FAR-src"
     H "docker pull -q $RV_PREV_IMAGE" < /dev/null
     for i in "$RV_IMAGE" "$RV_PREV_IMAGE"; do judge "$i on $label" "$([ -n "$(local_name "$i")" ] && echo OK || echo NO)" "$(H 'uname -m' < /dev/null)"; done
     far_docker() { H "docker $*"; }

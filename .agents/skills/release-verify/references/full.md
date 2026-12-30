@@ -164,7 +164,7 @@ Ask about anything P0-shaped at once, and the rest in batches by the release bar
 
 ## 9. After a NO-GO: the fixes and the second round
 
-The fixes run in their own sessions ([evidence.md](evidence.md), Issue drafts). Once they are merged, start a second round: a new run folder at the new commit, with the same `RV_PASS`, so the fixtures carry over. It runs:
+The fixes run in their own sessions ([evidence.md](evidence.md), Issue drafts). Once they are merged, start a second round: a new run folder at the new commit, with the same `RV_PASS`, so the fixtures carry over, and an `RV_PREFIX` of its own (`rv-` becomes `rv2-`), since the first round's containers and volumes can still be there. It runs:
 
 - g0 in full, since the image is new;
 - every scenario whose evidence holds a finding that was fixed, and the scenario that owns each matrix row the fixes touch;

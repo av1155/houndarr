@@ -31,6 +31,7 @@ mkdir -p "$work"
 ns=rv-flux
 host=flux.example.com
 section='Flux HelmRelease (OCI)'
+repo="flux-$(date -u +%H%M%S)" # an earlier run on this cluster left its next version in its own
 old="${RV_PREV_TAG#v}"
 source_version="${RV_FLUX_SOURCE:-v1.10.3}"
 helm_version="${RV_FLUX_HELM:-v1.7.3}"
@@ -106,7 +107,7 @@ echo "helm pull oci://ghcr.io/av1155/charts/houndarr --version $old -d '$K8S_DIR
 mkdir -p "$work/control" && git -C "$RV_WT" archive "$RV_CONTROL_TAG" charts/houndarr | tar -xf - -C "$work/control"
 [ "$first" != "$old" ] || run_doc "$work/pull.sh" || bad "the published chart $old"
 [ "$next" = "$RV_TARGET_VERSION" ] || chart_package "$next" || bad "chart $next"
-chart_package 2.0.0 && chart_push "$K8S_DIR/charts/houndarr-$first.tgz" flux && chart_push "$K8S_DIR/charts/houndarr-2.0.0.tgz" flux \
+chart_package 2.0.0 && chart_push "$K8S_DIR/charts/houndarr-$first.tgz" "$repo" && chart_push "$K8S_DIR/charts/houndarr-2.0.0.tgz" "$repo" \
   && chart_package "$refused" "$work/control/charts/houndarr" && chart_push "$K8S_DIR/charts/houndarr-$refused.tgz" control \
   && ok "charts $first and 2.0.0 are in the registry" || { bad "charts $first and 2.0.0 are in the registry"; finish k8s-flux; }
 
@@ -129,7 +130,7 @@ settled() {  # settled NS: Ready turns False at once when the install fails and 
 }
 
 fresh_ns "$ns-old"
-for one in "$ns houndarr flux $host" "$ns-old houndarr-old control old-$host"; do
+for one in "$ns houndarr $repo $host" "$ns-old houndarr-old control old-$host"; do
   # shellcheck disable=SC2086
   set -- $one
   pair "$@" > "$work/$2.yaml" || { bad "the Flux example from the page"; finish k8s-flux; }
@@ -148,7 +149,7 @@ if [ "${fails:-0}" != 0 ]; then kubectl logs -n flux-system deploy/helm-controll
 ready "its pod is ready" "$ns" 30 && wait_ingress "$host" || { bad "the ingress serves https://$host"; finish k8s-flux; }
 e2e "first use through the example's Ingress" "https://$host" --phase first --ca "$K8S_DIR/ca.crt" --connect "$K8S_INGRESS" --secure-cookies
 
-chart_push "$K8S_DIR/charts/houndarr-$next.tgz" flux || bad "chart $next is in the registry"
+chart_push "$K8S_DIR/charts/houndarr-$next.tgz" "$repo" || bad "chart $next is in the registry"
 t0="$(date +%s)"
 kubectl annotate --field-manager=flux-client-side-apply --overwrite ocirepository/houndarr -n flux-system "reconcile.fluxcd.io/requestedAt=$t0" > /dev/null
 starts "the range takes the next version" \

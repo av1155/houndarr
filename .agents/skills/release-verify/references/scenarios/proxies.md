@@ -7,7 +7,7 @@
 | Inputs from other scenarios | none. It needs `RV_IMAGE`, `RV_PREV_IMAGE`, the page `guides/reverse-proxy.md` in `RV_DOCS`, Playwright's three browsers, `openssl`, and Docker 28 or newer, which can say whose gateway a visitor comes from |
 | Images | `run.env`'s `RP_NGINX_IMAGE`, `RP_CADDY_IMAGE`, `RV_TRAEFIK_IMAGE`, `RP_NPM_IMAGE`, `RP_SWAG_IMAGE`, and `RP_OPEN_IMAGE` for the controls inside a run |
 | Port offsets | 32 `nginx`, 33 `caddy`, 34 `traefik`, 35 `npm` and 36 its admin port, 37 `swag`, 38 `chain`, 39 `example`, 40 `ipv6`, 41 `same-machine`; `outside` takes 32 and 33 once the first wave is over |
-| Network and mocks | per part `$(rv_n rpx-<part>-front)`, a /27 of a documentation range where the visitors are (a private one for `npm`), and `$(rv_n rpx-<part>-back)`, a /24 of 10.214.0.0/16 with the proxy, Houndarr and a mock. `example` and `outside` have the second one only, made by the page's own Compose file. `example` adds `-back-apps`, which Houndarr shares with its apps, and for a few seconds a network without a range, which takes one of Docker's own; when those are used up the part stops there |
+| Network and mocks | per part `$(rv_n rpx-<part>-front)`, a /27 of a documentation range where the visitors are (a private one for `npm`), and `$(rv_n rpx-<part>-back)`, a /24 of 10.214.0.0/16 with the proxy, Houndarr and a mock. `example` and `outside` have the second one only, made by the page's own Compose file. `traefik` adds `$(rv_n rpx-traefik-apps)` and `example` `-back-apps`, which Houndarr shares with its apps; `example` also makes, for a few seconds, a network without a range, which takes one of Docker's own; when those are used up the part stops there |
 | Volumes | one per layout, `$(rv_n rpx-<part>-<layout>-<time>)`, two for NPM and one for SWAG. They stay until cleanup; containers and networks go when their part ends |
 | Locks | none: the browsers are headless and have their own profile |
 | Time | 5 minutes in the background at a load below 50, the control another 5. Above that give `proxies.sh` two or three parts at a time |
@@ -57,7 +57,7 @@ end=$(($(date -u +%s) + 150)); while [ "$(date -u +%s)" -lt "$end" ] && [ ! -e "
 cat "$RV_ART/logs/rpx-all.exit" 2> /dev/null; grep -E '^(FAIL|NOTE|NOT RUN|proxies)' "$RV_ART/logs/rpx-all.txt"
 ```
 
-Expect `proxies: PASS` and exit 0. `NOT RUN` (exit 3) names a missing image, a Docker before 28 or one that makes no IPv6 network. One part or one layout alone: `bash "$RV_BIN/proxies.sh" chain`, `bash "$RV_BIN/proxies-lane.sh" nginx own`.
+Expect `proxies: PASS` and exit 0. `NOT RUN` (exit 3) names a missing image, a Docker before 28 or one that makes no IPv6 network; `INCONCLUSIVE` (exit 4) comes from one control in section 3. One part or one layout alone: `bash "$RV_BIN/proxies.sh" chain`, `bash "$RV_BIN/proxies-lane.sh" nginx own`.
 
 ## 3. What each proxy has to show
 
@@ -70,7 +70,7 @@ Expect `proxies: PASS` and exit 0. `NOT RUN` (exit 3) names a missing image, a D
 - `/houndarr` without its slash leads to the sign-in page, and `/houndarr-old` never reaches Houndarr except on `wrong.example.com`. SWAG's template does send it there, a NOTE.
 - `proxies-browser.py` signs in, opens every page, adds an instance, goes Back and Forward and signs out. Every request stays under the public address, Google Fonts aside, which the script answers itself. `nginx/pass` runs in Firefox and WebKit too.
 - Traefik answers `404` after each start until Docker calls Houndarr healthy: 5 to 10 s on Docker 25 and newer, at most 30 s for a pass. Older versions make the first health check after a minute.
-- `traefik/two-networks`: with Houndarr also in a network it shares with its apps and the label the page names, eight starts of Traefik in a row find it. Control: without the label some don't, since Traefik picks a network at random. Never start a Traefik here with `--providers.docker.network`, which hides that.
+- `traefik/two-networks`: with Houndarr also in a network it shares with its apps and the label the page names, eight starts of Traefik in a row find it. Control: without the label some don't, since Traefik picks a network at random. It takes the first one by name about four times in five, so the apps' network sorts first; and it picks again whenever a container on this machine starts or stops, so this one Traefik doesn't watch. `INCONCLUSIVE` means that no start failed that way, by calculation once in about 190,000 runs: run `proxies-lane.sh traefik own` again, and when it stays so, Traefik no longer picks at random and the page's sentence about the label needs a look. Never start a Traefik here with `--providers.docker.network`, which hides that.
 - `npm`: without the page's line a visitor on a home network gets endless tries with a made-up `X-Real-IP` (the NOTE); with it, 5. A sub-path loses its stylesheet with Cache Assets on, as the page says.
 - `nginx/strip` brings Houndarr back with another address: Nginx answers `502` or `504` until the page's `nginx -s reload`.
 

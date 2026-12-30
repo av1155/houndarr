@@ -11,8 +11,9 @@
 # counts visitors, a form near and over the size limit, the edges of the path, HTTP/2, a browser
 # walk, the files' owner and the stop. own also asks from another container and from this machine.
 # Needs Docker 28 and the proxy's image; without one of them the lane ends NOT RUN and says so.
-# Prints PASS, FAIL, NOTE (a proxy's own behaviour, for the reader) and NOT RUN lines, then
-# "proxies-<proxy>: PASS|FAIL|NOT RUN". Exit: 0 PASS, 1 FAIL, 2 usage, 3 NOT RUN.
+# Prints PASS, FAIL, NOTE (a proxy's own behaviour, for the reader), INCONCLUSIVE and NOT RUN lines,
+# then "proxies-<proxy>: PASS|FAIL|INCONCLUSIVE|NOT RUN". Exit: 0 PASS, 1 FAIL, 2 usage, 3 NOT RUN,
+# 4 INCONCLUSIVE.
 # shellcheck disable=SC2034,SC2153,SC2154  # proxies-lib.sh sets and reads these
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
@@ -67,7 +68,10 @@ start_proxy() {  # start_proxy: once per lane, after the first Houndarr, whose n
     caddy)
       rp_proxy "$RP_PX" 2 10 -p "$RP_PORT:443" -v "$cfg:/etc/caddy:ro" -v "$RP_CERTS:/certs:ro" "$image"
       ;;
-    traefik) rp_traefik "$RP_PX" 2 -p "$RP_PORT:443" -- ;;
+    traefik)
+      docker rm -f -v "$RP_PX" > /dev/null 2>&1 # traefik_two_networks leaves one of its own
+      rp_traefik "$RP_PX" 2 -p "$RP_PORT:443" --
+      ;;
     npm)
       v="$(rv_n "rpx-npm-app-$RP_SFX")"
       rv_vol "$v-data" && rv_vol "$v-certs" || return 1
@@ -284,23 +288,37 @@ run_layout() {  # run_layout LAYOUT
   [ "$kind/$layout" != traefik/own ] || traefik_two_networks
 }
 
-picks() {  # picks: eight starts of Traefik, which chooses Houndarr's network anew each time; how many reach it before the first miss
-  local good=0 n
+picks() {  # picks: eight starts of Traefik, which chooses Houndarr's network once in each; how many reach it before the first that doesn't, and that one's last answer
+  local n end got lost
   for n in 1 2 3 4 5 6 7 8; do
+    rp_health > /dev/null # Traefik leaves out a container that Docker doesn't call healthy, and looks once
     docker restart -t 2 "$RP_PX" > /dev/null
-    for _ in 1 2 3 4 5 6; do
-      case "$(rp_curl "$host" /api/health -m 2)" in 200*) good=$((good + 1)); break ;; esac
+    end=$(($(date -u +%s) + 60)) lost=0
+    # A slow start says nothing about the choice. A gateway error does, and three in a row are no chance.
+    while [ "$lost" -lt 3 ] && [ "$(date -u +%s)" -lt "$end" ]; do
+      got="$(rp_curl "$host" /api/health)"
+      got="${got%% *}"
+      case "$got" in 200) continue 2 ;; 502 | 504) lost=$((lost + 1)) ;; *) lost=0 ;; esac
       sleep 0.5
     done
-    [ "$good" -eq "$n" ] || break # one miss decides both verdicts
+    echo "$((n - 1)) of 8, then $got"
+    return
   done
-  echo "$good of 8"
+  echo "8 of 8"
 }
 
 traefik_two_networks() {  # traefik_two_networks: Houndarr also in a network it shares with its apps, with the page's label for that and without
-  local apps="$RP_BACK-apps" name got
+  local apps name got chance="control: without it Traefik picks a network at random"
+  # Traefik takes the first network by name about four times in five, so the wrong one comes first.
+  apps="$(rv_n "rpx-$RP_LABEL-apps")"
   rp_tag=two-networks rp_where="traefik/two-networks "
   rv_net "$apps" || { judge networks NO "no free range"; return 1; }
+  # A watching Traefik chooses again whenever any container on this machine starts or stops.
+  rp_log "$RP_PX" "rpx-$RP_LABEL-own-proxy"
+  docker rm -f -v "$RP_PX" > /dev/null
+  started=0 # the next layout gets the usual Traefik again
+  rp_traefik "$RP_PX" 2 -p "$RP_PORT:443" -- --providers.docker.watch=false \
+    --serverstransport.forwardingtimeouts.dialtimeout=3s || return 1
   judge "docs: the page names the label" "$(rp_says 'give Houndarr the label `traefik.docker.network=proxy`' && echo OK || echo NO)" "traefik.docker.network"
   for name in with without; do
     {
@@ -309,12 +327,14 @@ traefik_two_networks() {  # traefik_two_networks: Houndarr also in a network it 
       printf '%s\n' "networks:" "  apps:" "    name: $apps" "    external: true"
     } > "$RP_DIR/conf/$name.yml"
     rp_labelled "$RV_IMAGE" "" own.yml "$name.yml" || return 1
-    rp_health > /dev/null
     got="$(picks)"
     if [ "$name" = with ]; then
       same "with the page's label every start of Traefik finds Houndarr" "8 of 8" "$got"
     else
-      judge "control: without it Traefik picks a network at random" "$([ "${got%% *}" -lt 8 ] && echo OK || echo NO)" "$got"
+      case "$got" in
+        *"then 502" | *"then 504") judge "$chance" OK "$got" ;;
+        *) unsure "$chance" "$got" ;;
+      esac
     fi
     rp_stop
   done

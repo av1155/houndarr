@@ -8,7 +8,7 @@ description: Rerun Houndarr's release verification from this skill's files alone
 Two tiers, one run folder per run:
 
 - The quick tier runs before merging a PR whose diff fires a check beyond `just-check` in `scripts/triggers.tsv`, from a worktree at the PR's head commit. About 15 minutes when every trigger fires. Read [references/quick.md](references/quick.md).
-- The full tier runs before every `/bump`, on the release commit once every issue that holds the bump is closed: every recurring scenario, every install method and integration the docs name, and checks built from the `[Unreleased]` block. About 4.5 hours, mostly in parallel lanes. Read [references/full.md](references/full.md), then the scenario files it names.
+- The full tier runs before every `/bump`, on the release commit once every issue that holds the bump is closed: every recurring scenario, every install method and integration the docs name (`scripts/methods.tsv` lists what can't run here, and why), and checks built from the `[Unreleased]` block. About 4.5 hours, mostly in parallel lanes. Read [references/full.md](references/full.md), then the scenario files it names.
 
 Start with [references/setup.md](references/setup.md) for either tier: the run folder, `run.env`, worktree, image, fixtures, ports, locks and cleanup.
 

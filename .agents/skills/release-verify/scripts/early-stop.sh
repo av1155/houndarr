@@ -21,7 +21,14 @@ base="$(rv_n "early-$sfx")"
 fails=0
 early=0
 verdict_printed=0
-trap '[ "$verdict_printed" = 1 ] || echo "early-stop: FAIL (a setup step failed; see the lines above)"' EXIT
+copies=""
+finish() {
+  rv_end_children
+  # shellcheck disable=SC2086  # a list of names
+  docker stop -t 10 "$base-once" $copies > /dev/null 2>&1
+  [ "$verdict_printed" = 1 ] || echo "early-stop: FAIL (a setup step failed; see the lines above)"
+}
+trap finish EXIT
 
 judge() {  # judge NAME OBSERVED WANT
   if [ "$2" = "$3" ]; then echo "PASS  $1: $2"; else echo "FAIL  $1: $2 (want $3)"; fails=$((fails + 1)); fi
@@ -63,7 +70,6 @@ echo "note  after it:           $want; $(tail -1 "$RV_ART/logs/early-stop-once.t
 judge "the fixture's rows were compared" "$([ "${want_kept#db-same}" = "$want_kept" ] && echo yes || echo no)" yes
 
 n=0
-copies=""
 for d in ${RV_DELAYS:-0.2 0.3 0.4 0.6 0.9 1.4}; do
   n=$((n + 1))
   c="$base-$n"

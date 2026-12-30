@@ -21,6 +21,12 @@ fails=0
 unsure=0
 
 name() { rv_n "refused-$1-$sfx"; }
+finish() {
+  rv_end_children
+  # shellcheck disable=SC2046  # a list of ids
+  docker stop -t 10 $(docker ps -q --filter "name=^/$(name '.*')\$") > /dev/null 2>&1
+}
+trap finish EXIT
 boot() {  # boot LABEL IMAGE [docker run args]
   local c img
   c="$(name "$1")"
@@ -98,7 +104,6 @@ else
   echo "NOT RUN  the control image $ctl_img is not local; pulling it needs the user's yes"
   unsure=1
 fi
-for x in padded partlist builtin old-both old-builtin; do docker stop -t 10 "$(name "$x")" > /dev/null 2>&1; done
 
 if [ "$fails" -gt 0 ]; then
   echo "start-refused: FAIL ($fails)"

@@ -86,12 +86,14 @@ main() {
   return 0
 }
 
+finish() {
+  rv_end_children
+  docker stop -t 30 "$c" "$mock" > /dev/null 2>&1
+}
+trap finish EXIT
 out="$RV_ART/logs/reset-cooldowns-$label.txt"
 { main || { echo "a step could not run; see the lines above"; fails=99; }; } > "$out" 2>&1
-if docker container inspect "$c" > /dev/null 2>&1; then
-  rv_logs "$c" "reset-cooldowns-$label-app"
-  docker stop -t 30 "$c" "$mock" > /dev/null
-fi
+if docker container inspect "$c" > /dev/null 2>&1; then rv_logs "$c" "reset-cooldowns-$label-app"; fi
 echo "reset-cooldowns $label: $([ "$fails" -eq 0 ] && echo PASS || echo FAIL)" >> "$out"
 cat "$out"
 [ "$fails" -eq 0 ]

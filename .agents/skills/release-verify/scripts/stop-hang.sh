@@ -31,7 +31,13 @@ out="$RV_TMP/hang-$sfx"
 fails=0
 unsure=0
 verdict_printed=0
-trap 'rv_end_children; [ "$verdict_printed" = 1 ] || echo "stop-hang: FAIL (a setup step failed; see the lines above)"' EXIT
+finish() {
+  rv_end_children
+  docker stop -t 10 "$dns" "$arr" "$base"-{app,run,start}-{new,old} > /dev/null 2>&1
+  docker network rm "$net" > /dev/null 2>&1
+  [ "$verdict_printed" = 1 ] || echo "stop-hang: FAIL (a setup step failed; see the lines above)"
+}
+trap finish EXIT
 
 judge() {  # judge NAME YES|NO OBSERVED
   if [ "$2" = YES ]; then echo "PASS  $1: $3"; else echo "FAIL  $1: $3"; fails=$((fails + 1)); fi
@@ -152,8 +158,6 @@ for x in app run start; do
   rv_logs "$base-$x-new" "stop-hang-$x"
 done
 echo "name server: $(rv_count "$dns" answered) answered, $(rv_count "$dns" query) dropped"
-docker stop -t 2 "$dns" "$arr" > /dev/null
-docker network rm "$net" > /dev/null 2>&1
 
 verdict_printed=1
 if [ "$fails" -gt 0 ]; then

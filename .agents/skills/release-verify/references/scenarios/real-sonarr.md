@@ -23,7 +23,7 @@ Code blocks leave out this prefix, which every Bash call needs (the names it set
 
 ## 1. Images and the user's yes
 
-Pick 3.0.10.1567, the build whose cutoff list answers 500 without a sort key and whose episode list leaves out the file and the series, and a current Sonarr 4: `lscr.io/linuxserver/sonarr:3.0.10.1567-ls218` and, for example, `lscr.io/linuxserver/sonarr:4.0.20.3014-ls6`.
+Pick 3.0.10.1567, the build whose cutoff list answers 500 without a sort key and whose episode list leaves out the file and the series, and the Sonarr 4 that `reference/compatibility.md` names: `lscr.io/linuxserver/sonarr:3.0.10.1567-ls218` and, while the page says 4.0.20.3014, `lscr.io/linuxserver/sonarr:4.0.20.3014-ls6`.
 
 ```bash
 docker image inspect -f '{{.Id}}' <sonarr3-image> <sonarr4-image>
@@ -38,11 +38,12 @@ net="$(rv_n rs-net)"; rv_net "$net" || exit 1
 rv_run "$s3" --network "$net" --network-alias rs-sonarr3 -e TZ=UTC <sonarr3-image> > /dev/null || exit 1
 rv_run "$s4" --network "$net" --network-alias rs-sonarr4 -e TZ=UTC <sonarr4-image> > /dev/null || exit 1
 rs_up "$s3" && rs_up "$s4"
+rv_rec real-sonarr-2-page rs_page "$s4"
 for s in "$s3" "$s4"; do echo "$s without a key: $(docker exec "$s" curl -s -o /dev/null -w '%{http_code}' http://localhost:8989/api/v3/system/status)"; done
 rs_key "$s3" "$RV_TMP/rs-3.key"; rs_key "$s4" "$RV_TMP/rs-4.key"
 ```
 
-Expect: both up with the version the image names, 401 without a key, and keys of 32 bytes.
+Expect: both up with the version the image names, PASS for the compatibility page's row, 401 without a key, and keys of 32 bytes. On a FAIL with an older image, ask for the page's version; with a newer one the page is behind, which is a finding about it.
 
 ## 3. Houndarr and five instances
 

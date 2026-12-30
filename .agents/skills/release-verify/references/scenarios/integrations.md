@@ -86,7 +86,7 @@ Radarr, Lidarr and Chaptarr get public titles through their own API; Readarr, Bo
 
 | Part | Expect |
 |---|---|
-| `up` | each app answers with its own key. The API versions, the ports and the image repositories are the pages', and every version on the compatibility page except Sonarr's is one of those run |
+| `up` | each app answers with its own key. The API versions, the ports and the image repositories are the pages', and every version on the compatibility page except Sonarr's, which real-sonarr compares, is one of those run |
 | `connect` | `e2e-pass.py` with a real app. Per app: the right key names the app and its version; a slash at the end works; a proxy that wants a sign-in (302), one that answers with a page, one whose app is down (502), a wrong key (401), an unknown name and `localhost` are refused; so is every other type, while a fork with an unknown name still connects. The troubleshooting page's curl line, as printed, works inside the container |
 | `connect` | `https://` with a home-made certificate is refused (control: it connects with `SSL_CERT_FILE`), and `http://` to an https port gives 400. An app on the host connects by the host's own address, and by `host.docker.internal` with the page's `extra_hosts` line, on an engine whose DNS doesn't know the name (control: without the line it fails) |
 | `search` | the commands each app lists as completed are exactly the ones `search-commands.md` names for each logged search, for all three searches and the grouped modes. A tag filter picks exactly the tagged or the untagged items; the queued, the unreleased and the unmonitored item are never searched; Queue Limit 1 holds a cycle back; the dashboard's totals equal the app's; Chaptarr's two addresses search one format each |
@@ -103,13 +103,16 @@ Not every count that must be 0 has a control in its line. `control` covers "it g
 
 ## 5. The checks can fail
 
-A card with a wrong key, while the Homepage lane is up (after `close`, `docker start` its containers first):
+A card with a wrong key beside one with the right key. Part `close` stopped the three containers it needs, the mock, `lax` and Homepage:
 
 ```bash
-env -u VIRTUAL_ENV uv run --frozen --group e2e python "$RV_BIN/homepage.py" cards "numbers:Wrong key:lax"; echo "exit $?"
+for n in hp-mock hp-lax hp-dash; do rv_start "$(rv_n "$n")"; done
+rv_wait "$(rv_n hp-lax)" 'Application startup complete' 90 "$(rv_since "$(rv_n hp-lax)")"
+curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors "$(rv_url 49)"
+env -u VIRTUAL_ENV uv run --frozen --group e2e python "$RV_BIN/homepage.py" cards numbers:Houndarr:lax "numbers:Wrong key:lax"; echo "exit $?"
 ```
 
-Expect FAIL lines and exit 1. When both lanes are done, remove them:
+Expect PASS lines for `Houndarr`, FAIL lines for `Wrong key` and exit 1. When both lanes are done, remove them:
 
 ```bash
 for s in homepage real-apps; do RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/$s.sh" down | tail -1; done

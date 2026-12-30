@@ -204,7 +204,6 @@ window.__houndarrAppController = new AbortController();
   let timesLeft = 0;
   window.addEventListener('pagehide', function () {
     timesLeft += 1;
-    window.__houndarrLoadingPage = false;
   }, { signal });
 
   // A sign-in proxy answers a request without a session with a redirect to its own host. The
@@ -226,31 +225,12 @@ window.__houndarrAppController = new AbortController();
     return timesLeft === leftBefore ? isElsewhere : null;
   }
 
-  // Firefox and Safari go on loading a page after the back button went elsewhere, and htmx knows
-  // nothing of a full load. Only a load from here is stopped: a stop cuts off a save as well.
-  function loadPage(path) {
-    window.__houndarrLoadingPage = true;
-    window.location.assign(path);
-  }
-
-  function stopLoadingPage() {
-    if (!window.__houndarrLoadingPage) return;
-    window.__houndarrLoadingPage = false;
-    window.stop();
-  }
-
-  window.__houndarrStopLoadingPage = stopLoadingPage;
-
   let lastPageChange = null;
   const lastChangeFrom = new WeakMap();
   const senderOf = (elt) => elt.closest('form') || elt;
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
-    if (isPageChange(evt.detail)) {
-      stopLoadingPage();
-      lastPageChange = evt.detail.xhr;
-    } else if (isMutation(evt.detail)) {
-      lastChangeFrom.set(senderOf(evt.detail.elt), evt.detail);
-    }
+    if (isPageChange(evt.detail)) lastPageChange = evt.detail.xhr;
+    else if (isMutation(evt.detail)) lastChangeFrom.set(senderOf(evt.detail.elt), evt.detail);
   }, { signal });
 
   // The Admin prompts share one form, so a retry is known by its address too.
@@ -280,7 +260,7 @@ window.__houndarrAppController = new AbortController();
     // Another click or the back button since then has the last word.
     if (evt.detail.xhr !== lastPageChange || window.location.href !== from) return;
     if (window.__houndarrPendingRestore || signedOut === null) return;
-    if (signedOut) loadPage(path);
+    if (signedOut) window.location.assign(path);
     else showToast(UNREACHABLE_MESSAGE);
   }, { signal });
 
@@ -295,10 +275,13 @@ window.__houndarrAppController = new AbortController();
     evt.detail.shouldSwap = false;
   }, { signal });
 
-  // An error answer to a menu click, such as a proxy's 401 or 502, shows as the page it is.
+  // A refusal, such as a proxy's 401, shows as the page it is, which can be a sign-in. A server
+  // error keeps the page: its own can take long, and only Chromium drops that load on Back.
   document.body.addEventListener('htmx:responseError', function (evt) {
-    if (evt.detail.xhr !== lastPageChange || window.__houndarrPendingRestore) return;
-    loadPage(evt.detail.pathInfo.finalRequestPath);
+    const { pathInfo, xhr } = evt.detail;
+    if (xhr !== lastPageChange || window.__houndarrPendingRestore) return;
+    if (xhr.status >= 500) showToast(requestFailedMessage(xhr));
+    else window.location.assign(pathInfo.finalRequestPath);
   }, { signal });
 
   // htmx fires sendError only on the sending element, so it never reaches <body> once a swap
@@ -458,7 +441,6 @@ window.__houndarrAppController = new AbortController();
   }
 
   function abandonPendingNavigations() {
-    window.__houndarrStopLoadingPage();
     const pending = window.__houndarrPendingNavigations;
     if (!pending.size) return;
     // An abort can release a request htmx queued behind it; drop that too.

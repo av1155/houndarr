@@ -35,7 +35,7 @@ from houndarr import app as app_module
 from houndarr import database
 from houndarr.config import AppSettings
 from houndarr.crypto import MasterKeyError, encrypt, ensure_master_key
-from houndarr.database import close_all_pools, get_db, init_db, set_db_path
+from houndarr.database import close_all_pools, close_database, get_db, init_db, set_db_path
 from houndarr.engine import supervisor as supervisor_module
 from houndarr.engine.supervisor import Supervisor
 from houndarr.errors import ServiceError
@@ -198,7 +198,7 @@ async def test_close_all_pools_closes_a_pool_opened_while_it_runs(
     _assert_workers_stopped(opened)
 
 
-async def test_close_all_pools_leaves_every_change_in_the_database_file(tmp_path: Path) -> None:
+async def test_a_stop_leaves_every_change_in_the_database_file(tmp_path: Path) -> None:
     """A backup copies ``houndarr.db`` alone.  Two connections that close at once left the
     changes in ``houndarr.db-wal`` in one of six runs."""
     for run in range(40):
@@ -209,9 +209,29 @@ async def test_close_all_pools_leaves_every_change_in_the_database_file(tmp_path
             await first.commit()
             await second.execute("SELECT id FROM changes")
 
-        await close_all_pools()
+        await close_database()
 
         assert [p.name for p in tmp_path.glob(f"{path.name}*")] == [path.name]
+
+
+async def test_close_all_pools_ends_with_the_last_connection_it_closes(
+    opened: list[aiosqlite.Connection], tmp_path: Path
+) -> None:
+    """A factory reset deletes the files next.  A request served during any further step would
+    open a new pool, and the app would go on serving the old account from the deleted files."""
+    path = tmp_path / "houndarr.db"
+    set_db_path(str(path))
+    async with get_db() as conn:
+        await conn.execute("CREATE TABLE changes (id INTEGER)")
+        await conn.commit()
+    with closing(sqlite3.connect(path)) as other_program:
+        other_program.execute("SELECT id FROM changes")
+        connections = len(opened)
+
+        await close_all_pools()
+
+        assert Path(f"{path}-wal").exists()
+        assert len(opened) == connections
 
 
 @pytest.mark.parametrize("ticks", [0, 1, 2, 3, 4])

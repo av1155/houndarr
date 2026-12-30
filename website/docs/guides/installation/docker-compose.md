@@ -39,8 +39,14 @@ Then run:
 docker compose up -d
 ```
 
+On a Synology NAS, [create the `data` folder](/docs/guides/installation/docker#synology)
+first.
+
 Open `http://<your-host>:8877` in your browser. On first launch you will be
 prompted to create an admin username and password.
+
+To move to a new version later, see
+[Updating](/docs/guides/installation/docker#updating).
 
 ## What happens next
 

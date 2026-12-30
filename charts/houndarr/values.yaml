@@ -31,6 +31,7 @@ env:
   cookieSamesite: lax
   # -- Comma-separated list of trusted proxy IPs or CIDR subnets.
   # Sets HOUNDARR_TRUSTED_PROXIES. Required when behind a reverse proxy or Ingress.
+  # A pod network trusts every pod in it, not only the Ingress controller.
   trustedProxies: ""
   # -- Authentication mode. "builtin" uses the built-in bcrypt login form.
   # "proxy" delegates auth to an upstream SSO proxy via a header.
@@ -94,7 +95,8 @@ resources:
     memory: 256Mi
     cpu: 500m
 
-# -- Service port. Matches the container's default port (8877).
+# -- Port of the Services and the Ingress backend. Houndarr itself listens on
+# 8877, or on the HOUNDARR_PORT set in extraEnv.
 service:
   port: 8877
 

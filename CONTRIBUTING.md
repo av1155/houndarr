@@ -12,7 +12,8 @@ Please keep changes aligned with the project goal and avoid scope expansion.
 ```bash
 # Reads pyproject.toml + uv.lock and installs runtime + the PEP 735
 # `dev` group (pytest, mypy, ruff, bandit, etc.) into .venv. Idempotent.
-uv sync
+# Python 3.13 works too; on 3.15 some packages need a C compiler.
+uv sync --python 3.14
 ```
 
 ## Workflow

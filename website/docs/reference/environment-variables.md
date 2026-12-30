@@ -27,7 +27,7 @@ manifests, or the Unraid CA template.
 |----------|---------|-------------|
 | `HOUNDARR_SECURE_COOKIES` | `false` | Set `Secure` flag on cookies (enable when behind HTTPS) |
 | `HOUNDARR_COOKIE_SAMESITE` | `lax` | `SameSite` attribute for cookies: `lax` (allows dashboard links) or `strict` (blocks all cross-site requests) |
-| `HOUNDARR_TRUSTED_PROXIES` | _(empty)_ | Comma-separated trusted proxy IPs or CIDR subnets (e.g. `10.0.0.1,172.18.0.0/16`); used for `X-Forwarded-For` and proxy auth |
+| `HOUNDARR_TRUSTED_PROXIES` | _(empty)_ | Comma-separated IPs of your own proxies (e.g. `172.30.0.250`), used for `X-Forwarded-For` and proxy auth. CIDR subnets work too, but every address in them is trusted. See [Trusted proxies](/docs/guides/reverse-proxy#trusted-proxies) |
 | `HOUNDARR_AUTH_MODE` | `builtin` | Authentication method: `builtin` (default) or `proxy` (delegate to SSO reverse proxy) |
 | `HOUNDARR_AUTH_PROXY_HEADER` | _(empty)_ | Header carrying the authenticated username in proxy mode (e.g. `Remote-User`, `X-authentik-username`); required when `AUTH_MODE=proxy` |
 

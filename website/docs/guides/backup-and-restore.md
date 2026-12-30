@@ -26,24 +26,39 @@ state. Nothing else in the container carries secrets.
 - **Back up the whole directory.** The database cannot be used to
   decrypt API keys without the matching master key, and the master
   key on its own is useless. Keep them together.
+- **Stop Houndarr first.** A copy made while it writes can be
+  damaged.
 - **Treat the directory as sensitive.** It carries the master key,
   the bcrypt password hash, and the session signing secret. Store
   backups with the same protections you apply to other appdata
   secrets.
 - **Any archiver works.** There is no Houndarr-specific backup
-  format. `tar`, `rsync`, `restic`, `duplicati`, Unraid CA Backup,
-  or the backup tool you already use for appdata all work.
+  format. `tar`, `rsync`, `restic`, `duplicati`, Unraid's Appdata
+  Backup plugin (which stops containers itself), or the backup tool
+  you already use for appdata all work.
 
-Example with `tar`:
+Example with `tar`, for Unraid's folder. Run it from where the archive
+should go:
 
 ```bash
+docker stop houndarr
 tar czf houndarr-$(date +%Y%m%d).tar.gz -C /mnt/user/appdata houndarr
+docker start houndarr
 ```
+
+If the folder belongs to another user, write `sudo tar`, or with
+rootless Podman `podman unshare tar`, also when you restore. Plain `tar`
+can't read the master key then and leaves it out.
+
+On Kubernetes, follow
+[Backup and restore](/docs/guides/installation/kubernetes#backup-and-restore)
+on that page.
 
 ## Restoring after a container rebuild
 
 1. Stop the Houndarr container.
-2. Restore the data directory to its original path.
+2. Restore the data directory to its original path, in place of
+   whatever is there.
 3. Confirm file ownership matches the runtime UID/GID
    (`chown -R 1000:1000` for generic Docker, `chown -R 99:100`
    for Unraid). See
@@ -101,9 +116,9 @@ API key as above.
 
 ## Migrating between hosts
 
-Copy the whole data directory. File ownership may need adjusting on
-the destination host, which is the same guidance as the rebuild
-case above.
+Stop Houndarr and copy the whole data directory. File ownership may
+need adjusting on the destination host, which is the same guidance as
+the rebuild case above.
 
 If you are migrating between different container runtimes (for
 example generic Docker to Unraid, or PUID/PGID to

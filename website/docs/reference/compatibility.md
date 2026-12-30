@@ -23,9 +23,9 @@ table below lists the versions currently tested against.
 
 Whisparr v2 and v3 are separate applications with different APIs.
 v2 is Sonarr-based (studio / episode model, Docker:
-`hotio/whisparr:latest`). v3 is Radarr-based (scene / movie model,
-Docker: `hotio/whisparr:v3`). Select the matching instance type in
-Houndarr.
+`ghcr.io/hotio/whisparr:latest`). v3 is Radarr-based (scene / movie
+model, Docker: `ghcr.io/hotio/whisparr:v3`). Select the matching
+instance type in Houndarr.
 
 Any version that exposes the same API (v3 or v1 depending on the
 app) should work. When you test a connection, Houndarr reads the

@@ -48,8 +48,9 @@ Too short is a mistake too. `Tag filter fix` tells the reader nothing;
 ### Required action
 
 When some users have to do something, start the entry with
-`**Action needed for <who>:**`, for example `**Action needed for some
-reverse proxies:**`, and put it first under `Changed`. Say what to do,
+`**Action required for <who>:**`, for example `**Action required for some
+reverse proxies:**`, and put it first under `Changed`. Keep those two
+words: update tools such as ShipLog look for them. Say what to do,
 what happens otherwise and exactly who is meant, in at most three short
 sentences, and link the guide. If it is true, say that everyone else can
 skip it. No other entry gets a bold opening. Don't write `Breaking` in a

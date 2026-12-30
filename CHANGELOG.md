@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Action needed for some reverse proxies:** list your proxy's IP address in `HOUNDARR_TRUSTED_PROXIES`, or signing in can fail. You can skip this unless it connects from `127.0.0.1`, you set `FORWARDED_ALLOW_IPS` (now ignored), or you have several proxies, such as Cloudflare and Nginx. With Houndarr's own sign-in, list all of them, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#trusted-proxies) shows. (#1056)
-- **Action needed for some proxy sign-ins:** if `HOUNDARR_TRUSTED_PROXIES` holds a whole Docker network, as in our old examples, list only your proxy's IP address. Otherwise, anyone who reaches port 8877 may be able to sign in under any name. If the proxy runs in Docker, stop publishing that port too, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#give-the-proxy-a-fixed-address) shows. (#1086)
+- **Action required for some reverse proxies:** list your proxy's IP address in `HOUNDARR_TRUSTED_PROXIES`, or signing in can fail. You can skip this unless it connects from `127.0.0.1`, you set `FORWARDED_ALLOW_IPS` (now ignored), or you have several proxies, such as Cloudflare and Nginx. With Houndarr's own sign-in, list all of them, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#trusted-proxies) shows. (#1056)
+- **Action required for some proxy sign-ins:** if `HOUNDARR_TRUSTED_PROXIES` holds a whole Docker network, as in our old examples, list only your proxy's IP address. Otherwise, anyone who reaches port 8877 may be able to sign in under any name. If the proxy runs in Docker, stop publishing that port too, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#give-the-proxy-a-fixed-address) shows. (#1086)
 - The container log now sums up each type of search, and the total at the end counts all of them. If you use a tool that reads this log, check that it still works. (#992, #993)
 - The help texts in the app are now written in plain words. (#1083)
 
@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Upgrade search now also works with Sonarr before 4.0.10 and Whisparr v2 before 2.2.0. It never found anything there. (#1085)
 - Upgrade search now waits for its cooldown, 90 days by default, before it searches a freshly imported item again. This only works when upgrade search uses the same mode, such as season or artist, as the search that found the item. (#1040)
 - Switching to season, artist or author search while Houndarr is refreshing its data no longer makes it send the same search twice. (#1041)
-- Turning upgrade search off, or resetting the instance settings, no longer makes Houndarr repeat recent upgrade searches once it is on again. (#1085)
+- Turning upgrade search off, or resetting the instance settings, no longer makes Houndarr repeat recent upgrade searches once it is on again. If you search by season, artist or author, choose that mode again first after a reset. (#1085)
 - On Sonarr, a season numbered by year, such as 2003, no longer keeps a season of another show from being searched. (#1085)
 - On Readarr, tag filters now work for upgrade searches. An include filter skipped every book, and an exclude filter skipped none. (#1026)
 - On Whisparr v3, missing and cutoff searches in Chronological order now go oldest to newest, and scenes without a date no longer use up searches. (#1027, #1037)
@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every issue number in What's new is now a link, even when an entry has several. (#994)
 - Setting `WEB_CONCURRENCY` no longer makes Houndarr search more often than your settings allow, or fail to start. The variable is now ignored, so you can remove it. (#991)
 - `PUID` values such as 33 or 65534 no longer keep the container from starting, and `PGID` 100 now works with `PUID` 1000. (#1086)
+- Changing `HOUNDARR_PORT` no longer makes Docker report the container as unhealthy. (#1086)
 - The Helm chart now installs with Flux's default settings, and works when you change only `service.port` or `HOUNDARR_PORT`. Its non-root mode now runs in namespaces with the restricted Pod Security Standard. (#1086)
 - With proxy sign-in, a proxy that connects from `127.0.0.1` now works once you list it as trusted. (#1056)
 - With proxy sign-in, names with accents or in other alphabets now show correctly and can confirm a factory reset. (#1057)

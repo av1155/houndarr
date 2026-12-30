@@ -249,10 +249,11 @@ apps after it.
 
 ### A proxy outside Docker
 
-When the proxy runs on the Docker host itself, Houndarr sees it as the
-network's gateway, `172.30.0.1` in the example above. List that
-address, and publish the port to that machine only. Otherwise some
-visitors to the port come from the gateway too:
+When the proxy runs on the Docker host itself, or in a container with
+`network_mode: host`, Houndarr sees it as the network's gateway,
+`172.30.0.1` in the example above. List that address, and publish the
+port to that machine only. Otherwise some visitors to the port come from
+the gateway too:
 
 ```yaml
 ports:

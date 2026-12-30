@@ -27,7 +27,8 @@
 # namespace and local ports, each with a check that the page still has the text. `all` runs old and
 # update first, one by one, since they move "latest", then the rest K8S_JOBS (4) at a time. Output:
 # $RV_ART/logs/k8s-install-<cluster>-<part>.txt, files under $RV_ART/logs/k8s-<cluster>/<part>/.
-# Last line: k8s-install-PART: PASS|FAIL (all: k8s-install-CLUSTER). Exit: 0 PASS, 1 FAIL, 2 usage, 3 NOT RUN.
+# Last line: k8s-install-PART: PASS|FAIL|NOT RUN (all: k8s-install-CLUSTER). Exit: 0 PASS, 1 FAIL,
+# 2 usage, 3 NOT RUN.
 
 # shellcheck disable=SC2015,SC2329
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"

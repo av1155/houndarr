@@ -20,8 +20,9 @@
 # replaces is gone. Needs only the engine on the host; Python runs from the image under test.
 # Prints PASS, FAIL, NOTE or NOT RUN lines, then "install-cases CASE: PASS|FAIL|NOT RUN". Exit: 0 PASS
 # or NOT RUN, 1 FAIL.
-# It refuses a host that already runs something called NAME or uses PORT, and removes its
-# containers, networks and folders at the end of each case.
+# It refuses a host that already has a container or a Compose project called NAME, the image tag, a
+# folder or a port of the docs, and removes its containers, networks and folders at the end of each
+# case.
 # shellcheck disable=SC1091,SC2329  # host.env comes with the files, and cases are called by name
 set -u
 
@@ -101,12 +102,6 @@ block() { # block NAME FILE: one code block of the docs as FILE in this case's f
   cp "$HERE/blocks/$1" "$DIR/$2" || exit 1
 }
 
-named() { # named FILE: a documented command line with this host's engine, container name and image
-  [ "$E" = docker ] || sub "$1" "docker " "$E "
-  [ "$NAME" = houndarr ] || sub "$1" " houndarr" " $NAME"
-  [ "$FLOAT" = ghcr.io/av1155/houndarr:latest ] || ! grep -q ghcr.io "$1" || sub "$1" ghcr.io/av1155/houndarr:latest "$FLOAT"
-}
-
 compose_block() { # compose_block NAME: a documented compose file, with this host's name, port and image
   KIND=compose DATA="$DIR/data"
   block "$1" docker-compose.yml
@@ -178,7 +173,7 @@ down() {
 
 update() { # update: the page's Updating block for this kind of install, then the start command it asks for
   block "update-$KIND.sh" update.sh
-  if [ "$KIND" = run ]; then named "$DIR/update.sh"; fi
+  if [ "$KIND" = run ] && [ "$E" != docker ]; then sub "$DIR/update.sh" "docker " "$E "; fi
   if [ -z "$PULL" ]; then
     note "no registry here, so the page's pull line is left out and the tag moved"
     grep -v ' pull' "$DIR/update.sh" > "$DIR/update.new" && mv "$DIR/update.new" "$DIR/update.sh"
@@ -384,6 +379,8 @@ flow() { # flow UID:GID: a new install, a restart and a stop; then the previous 
 
 # --- before every case -------------------------------------------------------------------------
 
+in_use() { KEEP=1; bad "$*"; exit 1; } # in_use WHY: refuse this host and leave everything on it alone
+
 begin() { # begin [again]: addresses, fingerprints, the mock; refuses a host that is in use
   HOST_IP="$($E run --rm --network host --entrypoint python "$IMG" -c \
     'import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("192.0.2.1", 9)); print(s.getsockname()[0])')"
@@ -392,30 +389,21 @@ begin() { # begin [again]: addresses, fingerprints, the mock; refuses a host tha
   # The address a reader would type for an app on the same host. Podman gives its containers a name for it.
   if [ "$E" = docker ]; then MOCK="http://$HOST_IP:$MOCK_PORT/sonarr"; else MOCK="http://host.containers.internal:$MOCK_PORT/sonarr"; fi
   [ "${1:-}" != again ] || return 0
-  if [ -n "$($E ps -aq --filter "name=^/?$NAME\$")" ]; then
-    KEEP=1
-    bad "a container called $NAME is already here; use a fresh machine or another name"
-    exit 1
-  fi
+  [ -z "$($E ps -aq --filter "name=^/?$NAME\$")" ] || in_use "a container called $NAME is already here; use a fresh machine"
+  # Compose finds a project's containers by this label, whatever they are called, and replaces them.
+  [ -z "$($E ps -aq --filter "label=com.docker.compose.project=${DIR##*/}")" ] \
+    || in_use "a Compose project called ${DIR##*/} is already here; use a fresh machine"
   if $E image inspect "$FLOAT" > /dev/null 2>&1 && [ ! -f "$HERE/tagged" ]; then
-    KEEP=1
-    bad "the image $FLOAT is already here, so this machine may use it; pick another machine or tag"
-    exit 1
+    in_use "the image $FLOAT is already here, so this machine may use it; use a fresh machine"
   fi
   for port in "$PORT" "$MOCK_PORT"; do
     if $E run --rm --network host --entrypoint python "$IMG" -c \
       'import socket, sys; sys.exit(socket.socket().connect_ex((sys.argv[1], int(sys.argv[2]))) != 0)' "$HOST_IP" "$port"; then
-      KEEP=1
-      bad "port $port is in use here"
-      exit 1
+      in_use "port $port is in use here"
     fi
   done
   for folder in "$ROOT/path/to" "$ROOT/mnt/user"; do
-    if [ -e "$folder" ]; then
-      KEEP=1
-      bad "$folder already exists here"
-      exit 1
-    fi
+    [ ! -e "$folder" ] || in_use "$folder already exists here"
   done
   : > "$HERE/ours"
   : > "$HERE/tagged"
@@ -675,7 +663,6 @@ case_backup() {
   sub "$DIR/up.sh" "-e PGID=1000" "-e PGID=100"
   block backup.sh backup.sh
   sub "$DIR/backup.sh" "-C /mnt/user/appdata houndarr" "-C $APPDATA houndarr"
-  [ "$NAME" = houndarr ] || { sub "$DIR/backup.sh" "stop houndarr" "stop $NAME"; sub "$DIR/backup.sh" "start houndarr" "start $NAME"; }
   serve "$IMG"
   up && healthy && e2e first "$BASE" || return
   # Enough rows for a copy to lose some, few enough for e2e-pass.py to still find the searches.
@@ -729,7 +716,7 @@ con.commit()'
 packed() { # packed TAR: the page's backup with TAR in place of tar; which of the two files the archive holds goes to $names
   rm -f "$DIR"/houndarr-*.tar.gz
   block backup.sh backup.sh
-  named "$DIR/backup.sh"
+  sub "$DIR/backup.sh" "docker " "$E "
   sub "$DIR/backup.sh" "-C /mnt/user/appdata houndarr" "-C $APPDATA houndarr"
   sub "$DIR/backup.sh" "tar czf" "$1 czf"
   # Line by line, as a terminal takes them: the start still runs when tar left something out.
@@ -972,7 +959,7 @@ front() { # front TARGET [HEADER VALUE]: the proxy container, at the address the
   printf 'server { listen 80; location / { proxy_pass http://%s; proxy_set_header Host $host; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;%s } }\n' \
     "$1" "${2:+ proxy_set_header $2 $3;}" > "$W/$CASE/front.conf"
   chmod 644 "$W/$CASE/front.conf"
-  $E run -d --name "$FRONT" --network proxy ${FIXED:+--ip "$FIXED"} -p "$WEB:80" -v "$W/$CASE/front.conf:/etc/nginx/conf.d/default.conf:ro" "$NGINX" > /dev/null || bad "the proxy container did not start"
+  $E run -d --name "$FRONT" --network proxy ${FIXED:+--ip "$FIXED"} -p 80:80 -v "$W/$CASE/front.conf:/etc/nginx/conf.d/default.conf:ro" "$NGINX" > /dev/null || bad "the proxy container did not start"
 }
 
 tries() { # tries LAST_NUMBER WHAT ANSWERS [--header H]: wrong sign-ins through the proxy from an address of the proxy's network
@@ -983,10 +970,9 @@ tries() { # tries LAST_NUMBER WHAT ANSWERS [--header H]: wrong sign-ins through 
   case "$line" in PASS*) ok "$what: ${line#PASS  }" ;; *) bad "$what: ${line#FAIL  }" ;; esac
 }
 
-proxy_begin() { # proxy_begin: what the cases with a proxy need; $WEB is the proxy's port here
+proxy_begin() { # proxy_begin: what the cases with a proxy need
   if ! $E image inspect "${NGINX:-none}" > /dev/null 2>&1; then not_run "no Nginx image here (RV_NGINX_IMAGE)"; return 1; fi
-  FIXED="" WEB=80
-  [ "$PORT" = 8877 ] || WEB=$((PORT + 2)) # beside another install
+  FIXED=""
   unraid_begin
   serve "$IMG"
 }
@@ -1013,7 +999,7 @@ case_unraid_old_net() { # the page's words for a network called proxy that is al
   up && healthy || return
   front "$NAME:8877"
   sleep 1
-  e2e first "http://$HOST_IP:$WEB"
+  e2e first "http://$HOST_IP:80"
   echo "      control: the page's setup without its words for this network:"
   page_line unraid-net.sh
   case "$said" in *"already exists"*) ok "$said" ;; *) bad "should have been refused: $said" ;; esac
@@ -1031,7 +1017,7 @@ case_unraid_old_net() { # the page's words for a network called proxy that is al
   renew && healthy || return
   front "$NAME:8877"
   sleep 1
-  e2e again "http://$HOST_IP:$WEB"
+  e2e again "http://$HOST_IP:80"
   tries 11 "one visitor" "401 401 401 401 401 429"
   tries 12 "another visitor" 401
   settled
@@ -1043,7 +1029,7 @@ case_unraid_proxy() { # the page's steps under Trusted Proxies and Auth Mode, wi
   up && healthy || return
   front "$NAME:8877"
   sleep 1
-  e2e first "http://$HOST_IP:$WEB"
+  e2e first "http://$HOST_IP:80"
   tries 11 "one visitor" "401 401 401 401 401 429"
   tries 11 "with a made-up X-Forwarded-For" 429 --header "X-Forwarded-For: 203.0.113.9"
   tries 12 "another visitor" 401
@@ -1059,7 +1045,7 @@ case_unraid_proxy() { # the page's steps under Trusted Proxies and Auth Mode, wi
   renew && healthy || return
   front "$NAME:8877" Remote-User rv-visitor
   sleep 1
-  e2e again "http://$HOST_IP:$WEB" --proxy-auth rv-visitor
+  e2e again "http://$HOST_IP:80" --proxy-auth rv-visitor
   closed "$BASE"
   probe proxy "http://$NAME:8877" status / 403 --header "Remote-User: rv-visitor"
   settled

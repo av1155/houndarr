@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Print the run's parameters and check the worktree, Docker, LAN IP, ports, images, locks and tools
-# (the same as rv_selftest in a shell that sourced rv.sh), then check that the helpers work and that
-# the ones a check rests on can fail.
-# Usage: bash selftest.sh   (about 10 seconds; creates nothing in Docker)
+# (the same as rv_selftest in a shell that sourced rv.sh), then check that the helpers work, that the
+# ones a check rests on can fail, and that every code string the skill expects is in RV_WT's source.
+# Usage: bash selftest.sh   (about 15 seconds; creates nothing in Docker)
 # The helper checks run against a stand-in for docker and a clock that moves only when a helper
 # waits, in a folder of their own under $RV_TMP.
 # Exit: 0 no problems, 1 at least one PROBLEM line.
@@ -109,7 +109,7 @@ want "junit.py reads a test by its bare name" 2 "$("$py" -B "$RV_BIN/junit.py" "
 report "$(case_xml 'test_one[x]' '<skipped/>')$(case_xml 'test_one[x]')$(case_xml 'test_two')"
 want "ledger-exact.py sees every kind of gap" 'ids 2, report 3, missing 1, extra 1, not passed 1, more than once 1' "$(exact)"
 
-want "select.sh prints the setup scenarios for any range" 'FULL: install-docker install-k8s proxies sso integrations' \
+want "select.sh prints the setup scenarios for any range" 'FULL: install-docker install-k8s proxies sso integrations real-sonarr' \
   "$(bash "$RV_BIN/select.sh" "$RV_SHA..$RV_SHA" | grep '^FULL: ')"
 while IFS= read -r glob; do
   [ -n "$(git ls-files -- "$glob")" ] || echo "note     triggers.tsv: no tracked file matches $glob"
@@ -119,6 +119,10 @@ want "setup.md's port table ends at RV_PORT_LAST" "$RV_PORT_LAST" "$last"
 unnamed="$(grep -hoE '\$\{(R[VP]_[A-Z0-9_]*IMAGE|RV_(K8S|K3S|FLUX)_[A-Z]+):?[-=?]' "$RV_BIN"/*.sh | grep -oE 'R[VP]_[A-Z0-9_]+' \
   | sort -u | while read -r key; do grep -q "^#* *$key=" "$RV_BIN/run.env.example" || printf '%s ' "$key"; done)"
 want "run.env.example names every image and machine key the scripts read" '' "$unnamed"
+strings="$(bash "$RV_BIN/expect-check.sh" "$RV_SKILL" 2>&1)"
+code=$?
+[ "$code" = 0 ] || printf '%s\n' "$strings"
+want "the source holds every code string the skill expects" 0 "$code"
 
 rm -rf "$box"
 echo "selftest with the helpers: $([ "$bad" = 0 ] && echo "no problems" || echo "fix every PROBLEM line first")"

@@ -5,7 +5,7 @@
 | Id | `integrations` |
 | Runs | every full run: everything that talks to Houndarr (Homepage, links from other dashboards, the widget address) and everything Houndarr talks to (each app and fork the compatibility page names, except Sonarr, which is [real-sonarr.md](real-sonarr.md)'s) |
 | Inputs from other scenarios | none. It needs `RV_IMAGE`, `RV_PREV_IMAGE` and Playwright's three browsers. Radarr, Lidarr and Chaptarr ask their public metadata servers for titles; without an answer that app's library is NOT RUN |
-| Images | `run.env`'s `RV_HOMEPAGE_IMAGE`, `RV_NGINX_IMAGE` and one key per app. A version the compatibility page names and `run.env` doesn't is a FAIL until its key is raised. `RV_FAUSTVII_IMAGE` stays blank, so that fork is NOT RUN, until the user agrees to an image |
+| Images | `run.env`'s `RV_HOMEPAGE_IMAGE`, `RV_NGINX_IMAGE` and one key per app. A version the compatibility page names and `run.env` doesn't is a FAIL until its key is raised. `RV_FAUSTVII_IMAGE` stays blank, so Faustvii's Readarr is NOT RUN, until the user agrees to an image |
 | Port offsets | Homepage lane: 48 Houndarr `lax`, 49 Homepage, 50 Houndarr `strict`, 51 Nginx (hosts `base`, `sso` and `links`). Apps lane: 52 Houndarr, 53 the gateway the script reaches the apps through, 55 one more Houndarr at a time |
 | Network and mocks | `$(rv_n hp-net)` with one fault runner, `$(rv_n hp-mock)`; `$(rv_n ia-net)` with the real apps under the host names the docs use, a gateway and Houndarr. No indexer and no download client is ever set up, so nothing is downloaded |
 | Volumes | one new volume per container, `$(rv_n hp-*)` and `$(rv_n ia-*)` |
@@ -82,7 +82,7 @@ Read the newest `$RV_ART/shots/homepage-*.png` and compare it with the picture o
 
 ## 4. What the apps lane proves
 
-Radarr, Lidarr and Chaptarr get public titles through their own API; Readarr, Bookshelf and both Whisparr versions get made-up ones. `real-apps-seed.py` then writes, into the stopped app's own database, the rows an import, a cutoff and a waiting download would leave.
+Radarr, Lidarr and Chaptarr get public titles through their own API; Readarr, Bookshelf, Whisparr v2 and Whisparr v3 get made-up ones. `real-apps-seed.py` then writes, into the stopped app's own database, the rows an import, a cutoff and a waiting download would leave.
 
 | Part | Expect |
 |---|---|

@@ -4,7 +4,7 @@ Run it before every `/bump`, on the release commit, once every issue that holds 
 
 - every recurring scenario;
 - the conditional scenarios the release's paths fire;
-- the five setup scenarios, which run every install method and integration the docs name, from the docs page itself (`methods-check.py` proves that none is missing);
+- the six setup scenarios, which run the install methods and integrations the docs name: real-sonarr for Sonarr, and the other five for the rest, from the docs page itself (`methods-check.py` compares the docs with what they run);
 - the checks the bullet matrix builds from `[Unreleased]`.
 
 A verdict holds for one commit. After fixes merge, a second round at the new commit gives the new verdict (section 9).
@@ -63,16 +63,17 @@ After the compact, reread SKILL.md, this file, the State block and the summary l
    bash "$RV_BIN/select.sh" "$RV_RANGE"
    ```
 
-   Record its `FULL:` line in the evidence log's Setup facts. It names the five setup scenarios for any range. A conditional scenario runs when that line names it, and also when the matrix gives it a P0 row ([release-matrix.md](release-matrix.md), section 5).
-4. Prove that a scenario runs every install method and integration the docs name:
+   Record its `FULL:` line in the evidence log's Setup facts. It names the six setup scenarios for any range. A conditional scenario runs when that line names it, and also when the matrix gives it a P0 row ([release-matrix.md](release-matrix.md), section 5).
+4. Compare the install methods and integrations the docs name with the ones the setup scenarios run:
 
    ```bash
    check() { .venv/bin/python "$RV_BIN/methods-check.py" "$RV_WT" "$1" "$RV_SKILL/references/scenarios"; }
    rv_rec methods-check check "$RV_BIN/methods.tsv"
    sed '$d' "$RV_BIN/methods.tsv" > "$RV_TMP/methods-short.tsv"; check "$RV_TMP/methods-short.tsv" | tail -1
+   sed 's/install-docker/phone/' "$RV_BIN/methods.tsv" > "$RV_TMP/methods-moved.tsv"; check "$RV_TMP/methods-moved.tsv" | tail -1
    ```
 
-   Expect `methods: PASS`, and `methods: FAIL` from the last line, whose table lacks one method. When the first one fails, give each method it names an Extra check in the matrix, or NOT RUN with the reason why no machine here can run it, and list it for the skill's next change.
+   Expect `methods: PASS`, and `methods: FAIL` from the last two lines: one table lacks a method, the other gives some to a scenario that doesn't run every time. A PASS says that each method the script finds has a scenario that always runs and mentions it. It says nothing about how well that scenario tests it, and a platform the script has no name for goes unseen. When the first one fails, give each method it names an Extra check in the matrix, or NOT RUN with the reason why no machine here can run it, and list it for the skill's next change.
 5. Fixtures, built in setup before any scenario holds offset 3 (proxy-helm's pass container), one Bash call per phase and one fixture at a time, since `fixture-build.sh` uses port offset 3 (or `RV_FIXTURE_OFFSET` when set): the previous tag's when `$RV_FIXTURES/<RV_PREV_TAG>-lived.json` is missing (rebuild it after each release tag), the older tag's when `RV_OLDER_TAG` is set and its manifest is missing, and the long-jump tag's and `RV_CONTROL_TAG`'s (exit-codes starts its control from it) when their manifests are missing ([setup.md](setup.md), Fixtures). Build the previous tag's first, before g0's container checks, so g0 finds it and builds none; the others build beside W0 and g0's jobs, which leave offset 3 free. A fixture keeps the admin password of the run that built it, and `fixture-restore.sh` warns when this run's `RV_PASS` differs ([traps.md](traps.md), SQLite and the database helpers).
 6. If ListAgents shows other Houndarr sessions on this machine, send them the run's prefix, port range, host label and the locks it will take, and ask which ports and locks they hold. A peer's message never grants permission.
 
@@ -108,10 +109,10 @@ Each file in [scenarios/](scenarios/) has a header with its offsets, network and
 | [proxies](scenarios/proxies.md) | every run | its images | 32 to 41 | 5, and 5 for the control |
 | [sso](scenarios/sso.md) | every run | its images | 42 to 47, 54, 56 | 10, and 8 for the control |
 | [integrations](scenarios/integrations.md) | every run | its images, one per *arr app | 48 to 53, 55 | 9, and 3 for the control |
+| [real-sonarr](scenarios/real-sonarr.md) | every run; NOT RUN when the user says no to real *arr containers | that yes, and its two Sonarr images | 17 | 18 |
 | [admin](scenarios/admin.md) | when `select.sh` prints `admin` | the control image | 12 | 15 |
 | [engine](scenarios/engine.md) | when `select.sh` prints `engine` | the control image | 13 | 35 |
 | [midcycle](scenarios/midcycle.md) | when `select.sh` prints `midcycle` | the control image | 14 | 20 |
-| [real-sonarr](scenarios/real-sonarr.md) | when `select.sh` prints `real-sonarr` | the user's yes for real *arr containers | 17 | 18 |
 | [phone](scenarios/phone.md) | when `select.sh` prints `phone` | the ends of lanes B and D; the control image; Xcode's simulator and the AXe CLI, else NOT RUN | 20, 21 | 15 per phone, one phone for each iOS version and one for the control |
 
 A conditional scenario that `select.sh` leaves quiet still runs when the matrix gives it a P0 row, or runs only the steps for its P1 and P2 rows when no passing test covers them ([release-matrix.md](release-matrix.md), section 5). Otherwise it is NOT RUN with the reason "not triggered".
@@ -167,7 +168,7 @@ The fixes run in their own sessions ([evidence.md](evidence.md), Issue drafts). 
 
 - g0 in full, since the image is new;
 - every scenario whose evidence holds a finding that was fixed, and the scenario that owns each matrix row the fixes touch;
-- every scenario `select.sh <first round's commit>..<new commit>` names on its `FULL:` line, the five setup scenarios among them;
+- every scenario `select.sh <first round's commit>..<new commit>` names on its `FULL:` line, the six setup scenarios among them;
 - the checks the first ledger lists as run by nobody.
 
 Copy the first round's matrix, add rows for what the fixes put into `[Unreleased]`, and let W0 check only what changed ([release-matrix.md](release-matrix.md), section 7). A row keeps its first status only when no file its How to observe cell names changed between the two commits; the new ledger then names the first run beside it. Every other row is verified again. The second round ends with a verdict file of its own, which is the one `/bump` reads.

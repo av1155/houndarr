@@ -39,7 +39,7 @@ echo "range $range: $total changed file(s) at $(git rev-parse --short "${end:-HE
 
 rows="$(grep -v '^#' "$table")"
 checks="$(printf '%s\n' "$rows" | awk -F '\t' 'NF == 2 && !seen[$1]++ {print $1}')"
-always="install-docker install-k8s proxies sso integrations"
+always="install-docker install-k8s proxies sso integrations real-sonarr"
 quick=""
 full=" $always"
 for check in $checks; do

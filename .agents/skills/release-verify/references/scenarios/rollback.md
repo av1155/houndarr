@@ -63,7 +63,9 @@ rv_wait "$rel" 'Application startup complete' 120
 echo "login $(rv_login "$(rv_url 7)" "$(rv_jar rbrel)")"
 ```
 
-Give the release each value the previous tag does not know: a column or settings key the release adds, one through the release's own dialog and the others through the same route with `form.sh`. `rv_edit` sets text fields, drop-downs and checkboxes; `maxless.sh` finds text fields only:
+Give the release each value the previous tag does not know: a column or settings key the release adds, one through the release's own dialog and the others through the same route with `form.sh`. `rv_edit` sets text fields, drop-downs and checkboxes; `maxless.sh` finds text fields only.
+
+`<new field>` is a column the release adds to `instances`: the upgrade scenario's `upgrade-same.txt` lists them under `only_in_b`. Give it to an instance of the app it names, with a `<value>` other than its default (the CHECK in step 1's diff lists what it takes). After v1.14.0 they are the three cutoff search modes: `cutoff_sonarr_search_mode=season_context`, `cutoff_lidarr_search_mode=artist_context` and `cutoff_readarr_search_mode=author_context`. `<id>`, `<new fields>` and `<ids with a new value>` in this file mean these instances and columns.
 
 ```bash
 rel=$(rv_n rb-rel); . "$RV_BIN/edit.sh"; . "$RV_BIN/form.sh" "$rel" "$(rv_url 7)" "$(rv_jar rbrel)"
@@ -152,9 +154,12 @@ A `single` cooldown that is gone, or one more than the lines count, is a loss: s
 
 ### 4. Forward again
 
+While the previous tag ran, a short list such as Whisparr v2's (50 missing, 20 cutoff) can go on cooldown as a whole, and then nothing is left for the release to search. So the cooldowns that steps 2 and 3 wrote are aged first, as step 2 aged the older ones; `db-same` leaves out every item searched since the start, so its counts stay as they were:
+
 ```bash
-net=$(rv_n rb-net); vrb=$(rv_n rb-up)
+net=$(rv_n rb-net); vrb=$(rv_n rb-up); ago="strftime('%Y-%m-%dT%H:%M:%f', 'now'"
 rv_vq "$vrb" "SELECT MAX(id) AS f0 FROM search_log" > "$RV_ART/logs/rollback-f0.json"
+rv_vx "$vrb" "UPDATE cooldowns SET searched_at = $ago, '-60 days') || '000Z' WHERE search_kind IN ('missing', 'cutoff') AND searched_at > $ago, '-1 day');"
 bash "$RV_BIN/start-check.sh" rb-fwd 7 "$vrb" "$net"
 f0=$(jq -r '.[0].f0' "$RV_ART/logs/rollback-f0.json")
 rv_rec rollback-effect-fwd rv_vq "$vrb" "SELECT instance_id, search_kind, item_id < 0 AS grouped, action, reason, COUNT(*) AS n FROM search_log WHERE id > $f0 AND instance_id IN (<ids with a new value>) GROUP BY 1, 2, 3, 4, 5"
@@ -162,13 +167,13 @@ rv_rec rollback-added-fwd rv_vq "$vrb" "SELECT search_kind, action, COUNT(*) AS 
 bash "$RV_BIN/db-same.sh" "$(rv_n rb-start)" "$vrb" rollback-same-round
 ```
 
-Expect `start-check rb-fwd: PASS` with no `first start:` line: nothing migrates and no one-time pass runs again, though the previous tag had the database. The new values work again as in step 2, and the instance added under the previous tag searches. `db-same` over the whole round trip: every log row unchanged; no cooldown of the start gone, `kind_changed` 1 (the moved one) and `date_changed` 0; `changed` naming only what steps 2 and 3 saved; every key opens to the value it had before both versions wrote some of them again.
+Expect `total_changes` above 100, then `start-check rb-fwd: PASS` with no `first start:` line: nothing migrates and no one-time pass runs again, though the previous tag had the database. The new values work again as in step 2, and the instance added under the previous tag searches. `db-same` over the whole round trip: every log row unchanged; no cooldown of the start gone, `kind_changed` 1 (the moved one) and `date_changed` 0; `changed` naming only what steps 2 and 3 saved; every key opens to the value it had before both versions wrote some of them again.
 
 When step 1 planned a plant, it is still stored, since the one-time reset does not run again. Start `$(rv_n rb-fwd)` once more and show the release refusing that instance until the value is lowered (`bash "$RV_BIN/maxless.sh" rbfwd 7 <plant id> <plant field> <plant value> "$(rv_n rb-fwd)"`: `maxless: REFUSED`, exit 3, the code's limit message, the stored value unchanged). Record as an observation whether the `[Unreleased]` block tells operators so; if not, propose a release-note line.
 
 ### 5. A new database rolled back
 
-The release creates the database, with one release-only value when step 2 had any:
+The release creates the database, with one release-only value when step 2 had any (`cutoff_lidarr_search_mode=artist_context` after v1.14.0, on the Lidarr below):
 
 ```bash
 net=$(rv_n rb-net); vf=$(rv_n rb-fresh); c=$(rv_n rb-new); base=$(rv_url 7); jar=$(rv_jar rbnew)

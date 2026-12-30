@@ -1,8 +1,8 @@
 # check<TAB>path glob, read by select.sh. A glob is a shell case pattern on a repo-relative
 # path, so * also matches across /. Quick-tier checks have plain names (quick.md), and
 # full-tier scenarios start with full: (full.md). One glob per line. The setup scenarios
-# (install-docker, install-k8s, proxies, sso, integrations) run in every full check; their rows
-# say which changes concern them.
+# (install-docker, install-k8s, proxies, sso, integrations, real-sonarr) run in every full check;
+# their rows say which changes concern them.
 just-check	*
 probe-reconcile	src/houndarr/engine/*
 probe-reconcile	src/houndarr/services/cooldown*.py

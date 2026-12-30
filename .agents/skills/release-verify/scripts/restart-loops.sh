@@ -20,9 +20,15 @@ here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 sfx="$(date -u +%H%M%S)"
 fails=0
 verdict_printed=0
-trap '[ "$verdict_printed" = 1 ] || echo "restart-loops: FAIL (a setup step failed; see the lines above)"' EXIT
 
 name() { rv_n "loop-$1-$sfx"; }
+finish() {
+  rv_end_children
+  docker stop -t 30 "$(name notdb)" "$(name refuse)" "$(name setting)" "$(name key)" > /dev/null 2>&1
+  [ "$verdict_printed" = 1 ] || echo "restart-loops: FAIL (a setup step failed; see the lines above)"
+}
+trap finish EXIT
+
 db_sum() { rv_vsh "$1" 'cat /data/houndarr.db /data/houndarr.db-wal 2> /dev/null | sha256sum'; }
 key_sum() { rv_vsh "$1" 'sha256sum < /data/houndarr.masterkey'; }
 rows() {

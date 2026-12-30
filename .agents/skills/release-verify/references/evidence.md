@@ -20,7 +20,7 @@ Updated: <UTC>
 - Next step: ...
 
 ## Setup facts
-Worktree HEAD, range, image ids (under test, previous, older, long-jump), Python and SQLite in the image, LAN IP, tool versions, fixture manifests used.
+Worktree HEAD, range, image ids (under test, previous, older, long-jump), Python and SQLite in the image, tool versions, fixture manifests used.
 
 ## <check or scenario id> <title>
 | Check | Rows | Command or action | Observed (verbatim excerpt or artifact path) | Verdict |

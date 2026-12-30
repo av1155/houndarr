@@ -79,7 +79,7 @@ Every `ready` line compares the container's restarts with what the part caused, 
 bash "$RV_BIN/k8s-helm.sh" kind all > "$RV_ART/logs/k8s-helm-kind.out" 2>&1; echo "rc=$? $(rv_now)" > "$RV_ART/logs/k8s-helm-kind.rc"
 ```
 
-The same with `k3s`; on a machine with 4 cores put `K8S_JOBS=3` before `bash`. Expect `k8s-helm-<cluster>: PASS`; on k3s the three `-oldest` parts are NOT RUN, since the old Helm runs in a container beside kind's node.
+The same with `k3s`; on a machine with 4 cores put `K8S_JOBS=3` before `bash`. Expect `k8s-helm-kind: PASS`; `NOT RUN` (exit 3) names the parts that need a Helm image that is not local. On k3s expect `k8s-helm-k3s: NOT RUN` with the three `-oldest` parts and no other, since the old Helm runs in a container beside kind's node.
 
 | Part | What must hold | Control |
 |---|---|---|
@@ -117,12 +117,11 @@ For each `[Unreleased]` row the matrix assigns to `install-k8s` that steps 3 to 
 
 ```bash
 bash "$RV_BIN/k8s-cluster.sh" down kind
-bash "$RV_BIN/k8s-cluster.sh" down k3s
 rv_cleanup | grep -F "$(rv_n k8s)"
 for o in 28 29 30 31; do lsof -nP -iTCP:"$(rv_port "$o")" -sTCP:LISTEN; done
 ```
 
-Expect `k8s-cluster: PASS` for each, every object listed as gone, no listener. Do this before the run's cleanup deletes `tmp/`, which holds the kubeconfig files and the tunnel's socket. `down k3s` closes the tunnel and takes all of k3s and the registry off that machine, and only when this run's marker file says the run installed it.
+Run `down k3s` before the last two lines, only when step 2 brought k3s up; without `RV_K8S_SSH` it ends `k8s-cluster: NOT RUN`. Expect `k8s-cluster: PASS` for each cluster, every object listed as gone, no listener. Do this before the run's cleanup deletes `tmp/`, which holds the kubeconfig files and the tunnel's socket. `down k3s` closes the tunnel and takes all of k3s and the registry off that machine, and only when this run's marker file says the run installed it.
 
 ## Evidence to save
 

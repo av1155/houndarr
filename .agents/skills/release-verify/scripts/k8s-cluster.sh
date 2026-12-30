@@ -19,7 +19,8 @@
 # brings its own); the namespace rv-base with a mock *arr, a large mock and a stranger pod; two
 # visitor containers outside the cluster; a certificate authority with a *.example.com certificate;
 # and the chart, packaged as chart.yml does it at RV_TARGET_VERSION, pushed to that registry.
-# Last line: k8s-cluster: PASS|FAIL|NOT RUN. Exit: 0, 1, 3 NOT RUN (an image or a yes is missing), 2 usage.
+# Last line: k8s-cluster: PASS|FAIL|NOT RUN. Exit: 0, 1, 3 NOT RUN (an image, a yes or the
+# k3s machine is missing), 2 usage.
 
 # shellcheck disable=SC2015,SC2329
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
@@ -97,6 +98,7 @@ if [ "$action" = down ]; then
     for i in "$name-registry" "${visitors}a" "${visitors}b"; do docker rm -f -v "$i" > /dev/null 2>&1; done
     docker network rm "$net" > /dev/null || fails=1
   else
+    [ -n "${RV_K8S_SSH:-}" ] || not_run k8s-cluster "RV_K8S_SSH is blank in run.env: no machine to take k3s off"
     mkdir -p "$work"
     ssh -S "$socket" -O exit rv-k3s 2> /dev/null
     if remove_k3s > "$work/down.txt" 2>&1; then ok "k3s is off that machine" "$(tail -1 "$work/down.txt")"; else bad "k3s is off that machine" "$(tail -3 "$work/down.txt")"; fi

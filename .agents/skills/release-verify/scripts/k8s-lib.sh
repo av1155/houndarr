@@ -75,8 +75,8 @@ k8s_part() {  # k8s_part SCRIPT CLUSTER PART: run one part in its own process an
   return "${PIPESTATUS[0]}"
 }
 
-k8s_all() {  # k8s_all SCRIPT CLUSTER ALONE PART...: the parts named in ALONE one after the other, then the rest side by side, K8S_JOBS (4) at a time; then their verdicts
-  local script="$1" cluster="$2" alone="$3" part last worst=0 left=0
+k8s_all() {  # k8s_all SCRIPT CLUSTER ALONE PART...: the parts named in ALONE one after the other, then the rest side by side, K8S_JOBS (4) at a time; then their verdicts, where FAIL beats NOT RUN and NOT RUN beats PASS
+  local script="$1" cluster="$2" alone="$3" part last worst=0 left=""
   shift 3
   # An earlier run's verdict must not answer for a part that doesn't start.
   for part in $alone "$@"; do rm -f "$RV_ART/logs/$script-$cluster-$part.txt"; done
@@ -93,11 +93,11 @@ k8s_all() {  # k8s_all SCRIPT CLUSTER ALONE PART...: the parts named in ALONE on
     echo "== $part"
     grep -E '^(FAIL|NOT RUN) ' "$RV_ART/logs/$script-$cluster-$part.txt" 2> /dev/null
     echo "${last:-$script-$part: no output}"
-    case "$last" in *': PASS') ;; *': NOT RUN') left=$((left + 1)) ;; *) worst=1 ;; esac
+    case "$last" in *': PASS') ;; *': NOT RUN') left="$left $part" ;; *) worst=1 ;; esac
   done
-  [ "$left" -eq 0 ] || echo "NOTE  $left part(s) not run"
-  if [ "$worst" -eq 0 ]; then echo "$script-$cluster: PASS"; else echo "$script-$cluster: FAIL"; fi
-  return "$worst"
+  if [ "$worst" -ne 0 ]; then echo "$script-$cluster: FAIL${left:+ (not run:$left)}"; return 1; fi
+  if [ -n "$left" ]; then echo "$script-$cluster: NOT RUN ($left )"; return 3; fi
+  echo "$script-$cluster: PASS"
 }
 
 block() { "$PY" "$RV_BIN/docblock.py" "$@"; }  # block FILE HEADING [LANG [N]]: a code block of a docs page

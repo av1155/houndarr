@@ -43,6 +43,8 @@
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
 . "$here/rv.sh" "${RV_AGENT_ID:-sso}" || exit 1
 export PYTHONDONTWRITEBYTECODE=1
+# With a trap a stopped shell waits for the command it runs, instead of leaving it behind.
+trap 'exit 130' INT TERM
 
 provider="${1:-}"
 case "$provider" in

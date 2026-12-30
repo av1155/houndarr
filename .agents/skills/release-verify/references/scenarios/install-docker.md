@@ -15,7 +15,7 @@
 | Stop conditions | an install that never turns healthy or can't be used from its documented command; an update or restore that loses the account, the instance, its key or the log rows; a container that can't write because it runs as another user than asked; a master key, API key or the password in a saved file or a debug-level log |
 | Bullet rows | bullets about the entrypoint, `PUID`/`PGID`, `user:` and capabilities; the Dockerfile's runtime stage and health check; the install pages, the README's Quick Start, updating, backup and restore; the Unraid template; Podman; the from-source build and `--dev` |
 
-The docs are the test input. `install-host.sh prepare` cuts every command and compose file out of its page with `docblock.py`, and `install-cases.sh` runs it on the host as written. It puts in only what a reader would (folder, ids) and, on a shared machine, another name, port or tag; a replaced text that is no longer on the page fails the case. A block that doesn't work as written is a finding about the page.
+The docs are the test input. `install-host.sh prepare` cuts every command and compose file out of its page with `docblock.py`, and `install-cases.sh` runs it on the host as written. It puts in only what a reader would (folder, ids) and, where three installs share a host for the reboot, another name and port; a replaced text that is no longer on the page fails the case. A block that doesn't work as written is a finding about the page.
 
 A host is a whole machine: `RV_DIND_IMAGE` gives each group its own file system, so `./data`, `/path/to/data`, port 8877 and the name `houndarr` are the documented ones. A registry inside the host answers for `ghcr.io`, so the pages' pull lines run as written: "the previous release" and "this release" are what `latest` brings before and after. Pushes name the host's own address and can't leave it.
 
@@ -78,7 +78,7 @@ The template lives in its own repository and changes outside a release. When it 
 
 `install-host.sh dind`, or `dind <group>...` for some of the five. Expect `install-host: PASS` and `install-cases <case>: PASS` for each case. Worth reading:
 
-- `nonroot`: the refusal exits 1 with `"ERROR: /data is not writable by UID 1000."` and names the `chown` that repairs it. The process then holds no capability.
+- `nonroot`: the refusal exits 1 with `ERROR: /data is not writable by UID 1000.` (from `entrypoint.sh`) and names the `chown` that repairs it. The process then holds no capability.
 - `backup`: the archive holds the database and the master key only. A `-wal` file beside them means that Houndarr ran during the copy, or that the stop cut off a write: run the group again before you call it a defect.
 - `unraid-fields`: the case runs one container at debug level and counts its log, never printing it: no password, API key, master key or database statement in it, with planted ones found by the same search. It also shows the retention of 30, 7 and 0 days on rows aged 10, 40 and 400.
 
@@ -113,7 +113,7 @@ The login comes from `sudo -i`, since the image has no ssh server; systemd treat
 
 ## 7. Other machines, when the user offers some
 
-A container here shares this machine's kernel and processor. A real host adds its own: another processor, an unprivileged LXC container on Proxmox, a Podman from a package manager. `run.env` names each with one key, a command that takes a shell command line as its last argument (`RV_LAB_<LABEL>`, in `run.env.example`). Ask the user first which machines may be used and whether they are fresh. The script refuses a machine where the name, a port, a folder or the image tag is taken, and it never uses sudo.
+A container here shares this machine's kernel and processor. A real host adds its own: another processor, an unprivileged LXC container on Proxmox, a Podman from a package manager. `run.env` names each with one key, a command that takes a shell command line as its last argument (`RV_LAB_<LABEL>`, in `run.env.example`). Ask the user first which machines may be used and whether they are fresh: never one that runs a real Houndarr. The script refuses a machine where the name, the Compose project, a port, a folder or the image tag is taken, and it never uses sudo.
 
 ```bash
 RV_AGENT_ID=install-docker bash ~/houndarr-verify/<run>/bin/install-host.sh lab debian
@@ -121,7 +121,7 @@ RV_AGENT_ID=install-docker bash ~/houndarr-verify/<run>/bin/install-host.sh lab 
 RV_AGENT_ID=install-docker bash ~/houndarr-verify/<run>/bin/install-host.sh reboot debian
 ```
 
-Without cases, `lab` runs all of them; `move-in` takes the folder step 3's `backup` group left, which proves a move between processors. There is no registry on a lab machine, so the page's pull line is left out and the tag moved: a NOTE says so. A machine with another processor needs its own build first, `install-host.sh provision debian`, which then compares the image with the commit file by file. On a machine that runs a real Houndarr, `--beside <port>` uses names, folders and four ports of its own. Without a machine this step is NOT RUN, with that reason. Never write a machine's name or address into a finding, an issue or this file.
+Without cases, `lab` runs all of them; `move-in` takes the folder step 3's `backup` group left, which proves a move between processors. There is no registry on a lab machine, so the page's pull line is left out and the tag moved: a NOTE says so. A machine with another processor needs its own build first, `install-host.sh provision debian`, which then compares the image with the commit file by file. Without a machine this step is NOT RUN, with that reason. Never write a machine's name or address into a finding, an issue or this file.
 
 ## Evidence to save
 

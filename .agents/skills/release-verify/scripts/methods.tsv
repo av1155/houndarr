@@ -1,4 +1,5 @@
-# Every way the docs say Houndarr can be installed or connected, and the scenario that runs it.
+# Every way the docs say Houndarr can be installed or connected, and the scenario that runs it, one
+# of select.sh's `always`.
 # kind	name (as methods-check.py reads it from the docs)	scenario	what it can't run here, if anything
 install	docker-compose	install-docker
 install	docker	install-docker

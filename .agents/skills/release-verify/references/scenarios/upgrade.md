@@ -9,7 +9,7 @@
 | Network and mocks | network `$(rv_n up-net)`; mock `$(rv_n up-mock)` under the alias `fixture-mock` with `--items 200 --seed 42` (the fixture manifest's `mock_flags`); nothing else joins this network |
 | Volumes and fixtures | `$(rv_n up-fixture)` (restored, the previous tag runs on it), `$(rv_n up-base)` (baseline copy, never booted) and its `-dry` copy, `$(rv_n upgrade-fresh)`, `$(rv_n up-upgraded)` (the real boot; the rollback scenario's input, keep it). Step 16: `$(rv_n up-older)`, its `-dry` copy, `$(rv_n up-older-up)` |
 | Locks | none. `fixture-<tag>` only while building a missing fixture (fixture-build.sh takes it); `chrome` only around a Claude in Chrome walk |
-| Time | about 25 minutes: 3 on the previous tag, 2 for its outage, 1 for baseline and dry runs, 3 for the outage boot, and at least 10 of cycles after the reconnect, which steps 12 and 13 fill. Step 16 about 2 |
+| Time | about 25 minutes: 3 on the previous tag, 3 for its outage, 1 for baseline and dry runs, 3 for the outage boot, and at least 10 of cycles after the reconnect, which steps 12 and 13 fill. Step 16 about 2 |
 | Stop conditions | a dry run or the real boot exits non-zero, logs `Traceback`, `CRITICAL` or `Application startup failed`, or never reaches `Application startup complete`; rows, instances, settings or keys lost or changed beyond the predicted resets; `integrity_check` not `ok` or a non-empty `foreign_key_check` after any step; an instance key that no longer decrypts; the fixture's credential password in a row or log line the release wrote, or on a page |
 | Bullet rows | migrations and schema changes; new or tightened limits and the resets they bring; new settings and their defaults on existing instances; health and outage rows across the upgrade; credential masking in new rows and log lines; engine, dashboard or widget changes visible on a lived-in database (each as an A/B pair); sessions across the upgrade |
 
@@ -107,7 +107,7 @@ bash "$RV_BIN/wait-rows.sh" "$old" "$want" 140 \
   "SELECT COUNT(DISTINCT instance_id) AS n FROM search_log WHERE id > $c0 AND action = 'error' AND message LIKE 'Could not reach %'"
 ```
 
-Expect one outage row per enabled instance, within about 2 minutes. When the mock goes away inside a cycle, failed-search rows come with them. Then the masking as the previous tag has it, and the stop:
+Expect one outage row per enabled instance, within about 3 minutes: when the wait gives up before that, run the block again without its `MAX(id)` and `disconnect` lines. When the mock goes away inside a cycle, failed-search rows come with them. Then the masking as the previous tag has it, and the stop:
 
 ```bash
 old=$(rv_n up-old); c0=$(jq -r '.[0].c0' "$RV_ART/logs/upgrade-c0.json")

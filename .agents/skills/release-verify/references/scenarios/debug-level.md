@@ -71,11 +71,11 @@ After the last write to the evidence file, bare, and once more at the close:
 RV_AGENT_ID="$RV_AGENT" bash "$RV_BIN/debug-scan.sh"
 ```
 
-It looks through the whole run folder for a debug-level line, saved with or without something in front, and first finds a file it planted, as its control. Expect `planted file found 3 of 3 times` and `debug-scan: PASS`. A path means that part of a debug-level log, or a file that quotes one, was written to disk: return NEEDS_USER with the paths only, so the main session decides what to delete.
+It looks through the whole run folder for a debug-level line, saved with or without a timestamp, a pod's name or a line number in front, and first finds a file it planted, as its control. Expect `planted file found 3 of 3 times` and `debug-scan: PASS`. A path means that part of a debug-level log, or a file that quotes one, was written to disk: return NEEDS_USER with the paths only, so the main session decides what to delete.
 
 ## Evidence to save
 
-`$RV_ART/evidence/debug-level.md` with one row per expectation, and the `debug-*.txt` files `rv_rec` writes; they hold counts and container names only. Start no line of it with `DEBUG:`, or step 5 finds the evidence itself. Never a line of a debug-level log, in the evidence or anywhere else.
+`$RV_ART/evidence/debug-level.md` with one row per expectation, and the `debug-*.txt` files `rv_rec` writes; they hold counts and container names only. Quote no line that starts with `DEBUG:` in it, or step 5 finds the evidence itself. Never a line of a debug-level log, in the evidence or anywhere else.
 
 ## Known limits
 

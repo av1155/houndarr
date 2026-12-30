@@ -19,8 +19,11 @@ py="$RV_WT/.venv/bin/python"
 base="$(rv_n "sso-cfg-$(date -u +%H%M%S)")"
 fails=0
 judge() { if [ "$2" = OK ]; then echo "PASS  $1: $3"; else echo "FAIL  $1: $3"; fails=$((fails + 1)); fi; }
+finished=0
 end() {  # keep the log of whatever failed, then remove everything this script started
   local c
+  trap - EXIT
+  [ "$finished" = 1 ] || judge "the whole script" NO "it ended before its last check"
   for c in $(docker ps -a --filter "name=^$base-" --format '{{.Names}}'); do
     [ "$fails" -eq 0 ] || rv_logs "$c" "sso-config-failed-${c#"$base-"}"
     docker rm -f -v "$c" > /dev/null
@@ -29,6 +32,8 @@ end() {  # keep the log of whatever failed, then remove everything this script s
   echo "sso-config: $([ "$fails" -eq 0 ] && echo PASS || echo "FAIL ($fails)")"
   exit "$([ "$fails" -eq 0 ] && echo 0 || echo 1)"
 }
+trap end EXIT
+trap 'exit 130' INT TERM
 
 need_header='HOUNDARR_AUTH_PROXY_HEADER is required when HOUNDARR_AUTH_MODE=proxy'
 need_proxies='HOUNDARR_TRUSTED_PROXIES is required when HOUNDARR_AUTH_MODE=proxy'
@@ -99,4 +104,4 @@ if rv_wait "$base-good" 'Application startup complete' 60; then
 else
   judge "control: a name with spaces around it, one good address" NO "did not start"
 fi
-end
+finished=1

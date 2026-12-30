@@ -15,13 +15,11 @@
 #          Quick Start has it, then by the page's steps
 #        bash install-host.sh control
 #          the checks that must fail on RV_CONTROL_TAG's image and pages; PASS when each one does
-#        bash install-host.sh lab LABEL [--podman] [--beside PORT] [CASE...]
+#        bash install-host.sh lab LABEL [--podman] [CASE...]
 #          on the machine run.env's RV_LAB_<LABEL> reaches; that key holds a command that takes one
 #          shell command line as its last argument and passes stdin through, such as
 #          RV_LAB_DEBIAN='ssh -o BatchMode=yes test-debian'. A fresh machine: the docs' names,
-#          ports and folders are used as written. --beside PORT instead uses its own name, tag and
-#          folders and PORT to PORT+3, for a machine that already runs Houndarr. Default cases: all,
-#          with --podman only run
+#          ports and folders are used as written. Default cases: all, with --podman only run
 #        bash install-host.sh reboot LABEL     the same machine through a reboot (needs a root login)
 #        bash install-host.sh provision LABEL
 #          build the image under test and pull the previous one on that machine. It downloads base
@@ -174,15 +172,11 @@ ready() { # ready: prepare ran at some time in this run; the scripts are copied 
 in_box() { docker exec -i "$BOX" sh -c "$1"; }
 in_lab() { eval "$LAB \"\$1\""; }
 
-settings() { # settings IMG PREV: host.env for as-written use, or beside another Houndarr
-  local float=ghcr.io/av1155/houndarr:latest name=houndarr port=8877 mock=9100 root=""
-  if [ -n "$BESIDE" ]; then
-    float="${RV_PREFIX}houndarr:latest" name="${RV_PREFIX}houndarr" port="$BESIDE" mock=$((BESIDE + 3)) root="$FAR/root"
-  elif [ "$E" = podman ]; then
-    # Without root a reader picks a folder of his own for /path/to/data.
-    root="$FAR/root"
-  fi
-  printf '%s\n' "E=$E" "IMG=$1" "PREV=$2" "FLOAT=$float" "NAME=$name" "PORT=$port" "MOCK_PORT=$mock" "ROOT=$root" \
+settings() { # settings IMG PREV: host.env, with the docs' own names, ports and folders
+  local root=""
+  # Without root a reader picks a folder of his own for /path/to/data.
+  [ "$E" != podman ] || root="$FAR/root"
+  printf '%s\n' "E=$E" "IMG=$1" "PREV=$2" "FLOAT=ghcr.io/av1155/houndarr:latest" "NAME=houndarr" "PORT=8877" "MOCK_PORT=9100" "ROOT=$root" \
     "PRE=$RV_PREFIX" "PULL=$PULL" "HALF=$HALF" "REGISTRY=$(local_name "$REGISTRY_IMAGE")" "NGINX=$(local_name "$NGINX_IMAGE")"
 }
 
@@ -265,7 +259,7 @@ network() { # network: one private network with fixed addresses, so a restarted 
 reboot_box() { docker restart -t 40 "$BOX" > /dev/null && up_again 60; }
 
 dind_box() { # dind_box NAME LAST_NUMBER [docker run args]: a fresh Docker host with the tools, the images and the registry
-  HOST="dind-$1" E=docker BESIDE="" PULL=yes BOX="$(rv_n "inst-$1-$stamp")"
+  HOST="dind-$1" E=docker PULL=yes BOX="$(rv_n "inst-$1-$stamp")"
   H() { in_box "$1"; }
   local last="$2" name="$1"
   shift 2
@@ -318,7 +312,7 @@ steps for Podman|$guide/docker.md|Podman|bash|1
 network for a proxy|$guide/unraid.md|Trusted Proxies (\`HOUNDARR_TRUSTED_PROXIES\`)|bash|1
 EOF
   IMG_HERE="$RV_CONTROL_IMAGE" PREV_HERE="$RV_IMAGE" HALF=1
-  dind_box old 14 || return 1
+  dind_box old 31 || return 1
   python3 "$RV_BIN/docblock.py" "$old/website/docs/guides/backup-and-restore.md" "Backup guidance" bash | H "cat > $FAR/blocks/backup.sh"
   cases ids-1000-100 ids-taken port backup > /dev/null
   while IFS='|' read -r name head; do
@@ -359,7 +353,7 @@ visitor() { # visitor WANT WHAT
 
 podman_lane() {
   local lane_fails=0 armor=() i
-  HOST=podman-box E=podman BESIDE="" PULL=yes BOX="$(rv_n "inst-podman-$stamp")"
+  HOST=podman-box E=podman PULL=yes BOX="$(rv_n "inst-podman-$stamp")"
   H() { docker exec -i -u podman -e HOME=/home/podman -e USER=podman -e XDG_RUNTIME_DIR=/run/user/1000 "$BOX" sh -c "$1"; }
   # Where AppArmor keeps user namespaces from unknown programs (Ubuntu 24.04), Podman has a profile.
   docker info --format '{{.SecurityOptions}}' | grep -q apparmor && armor=(--security-opt apparmor=podman)
@@ -476,11 +470,11 @@ case "${1:-}" in
     label="${2:?LABEL}"
     shift 2
     ready
-    E=docker BESIDE="" PULL="" lane_fails=0
+    E=docker PULL="" lane_fails=0
     while :; do
       case "${1:-}" in
         --podman) E=podman; shift ;;
-        --beside) BESIDE="${2:?PORT}"; shift 2 ;;
+        -*) echo "install-host: no option '$1'" >&2; exit 1 ;;
         *) break ;;
       esac
     done
@@ -499,7 +493,7 @@ case "${1:-}" in
   reboot)
     label="${2:?LABEL}"
     ready
-    E=docker BESIDE="" PULL="" lane_fails=0
+    E=docker PULL="" lane_fails=0
     lab "$label"
     [ "$(H 'id -u' < /dev/null | tr -d '\r')" = 0 ] || skip "$label" "a reboot needs a root login"
     land || done_line
@@ -511,7 +505,7 @@ case "${1:-}" in
     ;;
   provision)
     label="${2:?LABEL}"
-    E=docker BESIDE=""
+    E=docker
     lab "$label"
     git -C "$RV_WT" archive --format=tar "$RV_SHA" | H "rm -rf $FAR-src && mkdir -p $FAR-src && tar -xf - -C $FAR-src && docker build -q -t $RV_IMAGE $FAR-src && rm -rf $FAR-src"
     H "docker pull -q $RV_PREV_IMAGE" < /dev/null

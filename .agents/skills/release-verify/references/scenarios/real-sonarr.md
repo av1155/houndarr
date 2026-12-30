@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Id | `real-sonarr` |
-| Runs | when `select.sh "$RV_RANGE"` prints `real-sonarr` on its `FULL:` line (the `full:real-sonarr` globs in `scripts/triggers.tsv`: `src/houndarr/clients/sonarr.py`, `src/houndarr/clients/_wire_models/*`, `src/houndarr/engine/adapters/sonarr.py`), or when the matrix gives it a row that depends on a real Sonarr build; and only after the user's yes to start real Sonarr containers and to pull any image that is not local |
+| Runs | every full run, after the user's yes to start real Sonarr containers and to pull any image that is not local; without it NOT RUN, with that reason. [integrations.md](integrations.md) runs the other apps |
 | Inputs from other scenarios | the user's yes, through the main session, naming the two Sonarr images |
 | Port offsets | 17 for Houndarr: curl uses `$(rv_url 17)`, a browser `$(rv_bhost rs 17)` (host label `rs`). The Sonarr containers publish no port |
 | Network and mocks | `$(rv_n rs-net)`, with `$(rv_n rs-sonarr3)` (alias `rs-sonarr3`) and `$(rv_n rs-sonarr4)` (alias `rs-sonarr4`); no mock |
@@ -29,7 +29,7 @@ Pick 3.0.10.1567, the build whose cutoff list answers 500 without a sort key and
 docker image inspect -f '{{.Id}}' <sonarr3-image> <sonarr4-image>
 ```
 
-Return NEEDS_USER with both image references, whether each is local, and the reason (the clients changed in this range). Start nothing before the yes, and pull nothing that is not local without it.
+When the setup's questions did not cover them, return NEEDS_USER with both image references, whether each is local, and the reason (no other scenario runs a real Sonarr). Start nothing before the yes, and pull nothing that is not local without it.
 
 ## 2. Start Sonarr and read its keys
 

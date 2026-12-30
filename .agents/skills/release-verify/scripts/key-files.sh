@@ -19,7 +19,12 @@ sfx="$(date -u +%H%M%S)"
 base="$(rv_n "keyfile-$sfx")"
 fails=0
 verdict_printed=0
-trap '[ "$verdict_printed" = 1 ] || echo "key-files: FAIL (a setup step failed; see the lines above)"' EXIT
+finish() {
+  rv_end_children
+  docker stop -t 10 "$base"-{empty,text,blanks,cut,bom,quotes,standard,stray} > /dev/null 2>&1
+  [ "$verdict_printed" = 1 ] || echo "key-files: FAIL (a setup step failed; see the lines above)"
+}
+trap finish EXIT
 
 judge() {  # judge NAME OBSERVED WANT
   if [ "$2" = "$3" ]; then echo "PASS  $1: $2"; else echo "FAIL  $1: $2 (want $3)"; fails=$((fails + 1)); fi

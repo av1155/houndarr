@@ -167,7 +167,8 @@ path_edges() {  # path_edges: /houndarr without its slash, a neighbour's path, H
     same "control: without the slash the proxy hands /houndarr-old to Houndarr" "302 2 /houndarr/login" "$got"
   fi
   if [ "$kind" = npm ]; then
-    judge "control: /houndarr-old reached the other app" "$([ "$(rv_count "$(rv_n rpx-npm-mock)" 'GET /houndarr-old')" -gt "$was" ] && echo OK || echo NO)" "seen in its log"
+    got="$(rv_count "$(rv_n rpx-npm-mock)" 'GET /houndarr-old')"
+    judge "control: /houndarr-old reached the other app" "$([ "$got" -gt "$was" ] && echo OK || echo NO)" "requests for it in that app's log: $was before, $got after"
   fi
 }
 

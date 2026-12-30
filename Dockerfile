@@ -108,9 +108,10 @@ VOLUME ["/data"]
 # `|| exit 1` collapses curl's own exit codes (22 on HTTP error, 7 on
 # connection refused) into the single status Docker reads as unhealthy.
 # That needs shell form, so DL3025's JSON notation cannot express it.
+# The unquoted echo drops a space beside the port, as Houndarr does.
 # hadolint ignore=DL3025
 HEALTHCHECK --interval=60s --timeout=10s --start-period=10s --retries=3 \
-    CMD curl --fail --silent "http://localhost:${HOUNDARR_PORT:-8877}/api/health" || exit 1
+    CMD curl --fail --silent "http://localhost:$(echo ${HOUNDARR_PORT:-8877})/api/health" || exit 1
 
 # -----------------------------------------------------------------------------
 # Privilege-drop strategy

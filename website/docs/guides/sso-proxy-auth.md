@@ -293,6 +293,8 @@ For another IdP, use the Nginx example from its own docs and set
 [Authentik](https://docs.goauthentik.io/add-secure-apps/providers/proxy/server_nginx/),
 `X-Email` for
 [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/configuration/integrations/nginx).
+oauth2-proxy brings you back to the page you asked for only with
+`--whitelist-domain=houndarr.example.com`.
 
   </TabItem>
 </Tabs>
@@ -344,6 +346,15 @@ location = /api/v1/widget {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+With Caddy, leave the path out of `forward_auth`:
+
+```text
+@signin not path /api/v1/widget
+forward_auth @signin authelia:9091 {
+    # your IdP's lines stay as they are
 }
 ```
 

@@ -5,6 +5,9 @@
 #   2. Explicit non-root mode: starts as non-root via user:/runAsUser, skips remapping
 set -e
 
+# "PUID= 1000" in a Compose list keeps its space, which gosu refuses.
+PUID="$(printf '%s' "$PUID" | tr -d '[:space:]')"
+PGID="$(printf '%s' "$PGID" | tr -d '[:space:]')"
 PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
 

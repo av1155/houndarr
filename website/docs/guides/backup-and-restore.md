@@ -46,9 +46,9 @@ tar czf houndarr-$(date +%Y%m%d).tar.gz -C /mnt/user/appdata houndarr
 docker start houndarr
 ```
 
-With rootless Podman, write `podman unshare tar` in place of `tar`, also
-when you restore. Plain `tar` can't read the master key there and
-leaves it out.
+If the folder belongs to another user, write `sudo tar`, or with
+rootless Podman `podman unshare tar`, also when you restore. Plain `tar`
+can't read the master key then and leaves it out.
 
 On Kubernetes, follow
 [Backup and restore](/docs/guides/installation/kubernetes#backup-and-restore)

@@ -119,6 +119,11 @@ The proxy needs an IP that stays the same:
    docker network create --subnet 172.30.0.0/24 proxy
    ```
 
+   If you already have a `proxy` network, Docker can't give it a range.
+   Stop its containers, run `docker network rm proxy` and then the
+   command above. Afterwards, edit each of these containers and apply:
+   a plain start fails, because it looks for the old network.
+
 2. In the proxy's template, set **Network Type** to **Custom : proxy**
    and **Fixed IP address** to `172.30.0.250`.
 3. In Houndarr's template, set **Network Type** to **Custom : proxy**

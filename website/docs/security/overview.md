@@ -121,8 +121,9 @@ keep the container running after a logout or reboot.
 ### Public and key-gated API routes
 
 The Docker `HEALTHCHECK` polls `http://localhost:8877/api/health`
-inside the container. `/api/health` is intentionally public and
-returns only `{"status": "ok"}`.
+inside the container, with the port from `HOUNDARR_PORT` if you set
+one. `/api/health` is intentionally public and returns only
+`{"status": "ok"}`.
 
 `/api/v1/widget` is different: it is an external dashboard endpoint
 gated by the Houndarr API key. Session cookies and proxy-auth headers

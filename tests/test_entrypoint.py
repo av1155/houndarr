@@ -30,7 +30,9 @@ _COMMANDS = {
         echo "$2 $4" > appuser""",
     "mkdir": "",
     "chown": 'echo "$3 belongs to $2"',
+    "tr": 'exec /usr/bin/tr "$@"',
     "gosu": """
+        case "$1" in *[[:space:]]*) echo "unable to find user $1" >&2; exit 1 ;; esac
         RUNS_AS="$1"
         if [ "$1" = appuser ]; then read -r uid gid < appuser; RUNS_AS="$uid:$gid"; fi
         shift
@@ -88,6 +90,26 @@ def test_houndarr_runs_with_the_ids_that_own_the_data(
     ]
 
 
+@pytest.mark.parametrize(
+    ("puid", "pgid", "runs_as"),
+    [
+        (" 1000", " 1000", "1000:1000"),
+        ("99", " 100", "99:100"),
+        ("1001 ", "1001", "1001:1001"),
+        (" ", "", "1000:1000"),
+    ],
+    ids=["before-both", "before-one", "after", "only-a-space"],
+)
+def test_a_space_beside_an_id_is_ignored(
+    tmp_path: Path, puid: str, pgid: str, runs_as: str
+) -> None:
+    """``PUID= 1000`` in a Compose list keeps its space."""
+    assert _start(tmp_path, PUID=puid, PGID=pgid) == [
+        f"/data belongs to {runs_as}",
+        f"houndarr runs as {runs_as}",
+    ]
+
+
 def test_puid_zero_stays_root(tmp_path: Path) -> None:
     warning, started = _start(tmp_path, PUID="0", PGID="0")
     assert warning.startswith("WARNING: Running as root (PUID=0).")
@@ -96,8 +118,13 @@ def test_puid_zero_stays_root(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("env", "port"),
-    [({}, 8877), ({"HOUNDARR_PORT": "9000"}, 9000), ({"HOUNDARR_PORT": ""}, 8877)],
-    ids=["default", "own-port", "empty"],
+    [
+        ({}, 8877),
+        ({"HOUNDARR_PORT": "9000"}, 9000),
+        ({"HOUNDARR_PORT": " 9000 "}, 9000),
+        ({"HOUNDARR_PORT": ""}, 8877),
+    ],
+    ids=["default", "own-port", "spaces", "empty"],
 )
 def test_the_health_check_asks_the_port_houndarr_listens_on(
     tmp_path: Path, env: dict[str, str], port: int

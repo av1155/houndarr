@@ -233,6 +233,16 @@ addresses from the start of the range, so pick one near the end.
 If the proxy has a Compose file of its own, keep the network there, and
 in Houndarr's file write `external: true` in place of the `ipam:` lines.
 
+Houndarr is in this network only. If it reaches Sonarr or another app by
+container name, add the network they share, such as `default`, but keep
+the proxy out of that one.
+
+Docker can't give a range to a network you already have: Compose stops
+the proxy and then fails. Run `docker compose down` for every app on
+that network first. If the network is still there, remove it with
+`docker network rm` and its name. Then start the proxy, and the other
+apps after it.
+
 ### A proxy outside Docker
 
 When the proxy runs on the Docker host itself, Houndarr sees it as the

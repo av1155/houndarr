@@ -63,8 +63,7 @@ Checks:
 
    With `docker run`, add
    `--add-host host.docker.internal:host-gateway`.
-7. Check that the URL does not have a trailing slash.
-8. When **Test Connection** names an HTTP status, the *arr or a proxy
+7. When **Test Connection** names an HTTP status, the *arr or a proxy
    in front of it answered with an error.
    [I see errors in the logs](#i-see-errors-in-the-logs) explains the
    usual ones.

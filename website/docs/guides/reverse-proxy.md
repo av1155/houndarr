@@ -237,8 +237,9 @@ in Houndarr's file write `external: true` in place of the `ipam:` lines.
 Houndarr is in this network only. If it reaches Sonarr or another app by
 container name, add the network they share, such as `default`, but keep
 the proxy out of that one. With Traefik, also give Houndarr the label
-`traefik.docker.network=proxy`. Without it Traefik picks one of the two
-networks at random, and Houndarr can stop answering after a restart.
+`traefik.docker.network=proxy`, like every app that is in two networks.
+Without it Traefik picks one of them at random, and the app can stop
+answering after a restart.
 
 Docker can't give a range to a network you already have: Compose stops
 the proxy and then fails. Run `docker compose down` for every app on

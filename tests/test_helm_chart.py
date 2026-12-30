@@ -334,6 +334,14 @@ def test_container_port_is_the_port_houndarr_listens_on(
     assert rule["http"]["paths"][0]["backend"]["service"]["port"] == {"number": service_port}
 
 
+def test_notes_forward_to_the_port_of_the_service() -> None:
+    cmd = ["helm", "install", "houndarr", str(_CHART), "--dry-run=client"]
+
+    result = subprocess.run([*cmd, "--set", "service.port=80"], capture_output=True, text=True)
+
+    assert " 8877:80\n" in result.stdout, result.stderr
+
+
 def test_chart_passes_strict_lint() -> None:
     result = subprocess.run(
         ["helm", "lint", "--strict", str(_CHART)], capture_output=True, text=True

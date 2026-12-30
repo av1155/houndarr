@@ -11,9 +11,9 @@ from __future__ import annotations
 from pydantic import Field
 
 from houndarr.clients._wire_models.common import (
+    ArrLibraryEpisode,
     ArrSeries,
     _ArrModel,
-    _WireEpisodeFile,
 )
 
 
@@ -33,13 +33,5 @@ class WhisparrV2WantedEpisode(_ArrModel):
     release_date: str | dict[str, int] | None = Field(default=None, alias="releaseDate")
 
 
-class WhisparrV2LibraryEpisode(_ArrModel):
-    id: int
-    series_id: int | None = Field(default=None, alias="seriesId")
-    series: ArrSeries | None = None
-    title: str | None = None
-    season_number: int | None = Field(default=None, alias="seasonNumber")
+class WhisparrV2LibraryEpisode(ArrLibraryEpisode):
     absolute_episode_number: int | None = Field(default=None, alias="absoluteEpisodeNumber")
-    monitored: bool | None = None
-    has_file: bool | None = Field(default=None, alias="hasFile")
-    episode_file: _WireEpisodeFile | None = Field(default=None, alias="episodeFile")

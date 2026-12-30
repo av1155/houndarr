@@ -107,8 +107,8 @@ async def active_cooldown_searched_at_ref(ref: ItemRef, cooldown_days: int) -> s
     return await fetch_active_cooldown_searched_at(ref, cooldown_days)
 
 
-async def last_searches(instance_id: int) -> dict[tuple[str, int], str]:
-    """Return ``{(item_type, item_id): searched_at}`` for *instance_id*.
+async def last_searches(instance_id: int) -> dict[tuple[str, int], tuple[str, str]]:
+    """Return ``{(item_type, item_id): (searched_at, search_kind)}`` for *instance_id*.
 
     Thin delegator over
     :func:`houndarr.repositories.cooldowns.fetch_last_searches`.

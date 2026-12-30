@@ -127,7 +127,8 @@ reset never starts searching items you filtered out.
 
 Nothing else is touched. Cooldown rows and the `search_log` table are
 left alone so an accidental click does not flood your indexers on the
-next cycle.
+next cycle. Only cooldowns on a whole season, artist or author can go,
+because the reset puts the search modes back to their defaults.
 
 A single info row is written to the Logs page so you can tell when
 the reset happened; turn off **Hide system** there to see it.

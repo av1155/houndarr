@@ -8,7 +8,8 @@ commands via :class:`~houndarr.clients.sonarr.SonarrClient`.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -21,6 +22,7 @@ from houndarr.engine.adapters._common import (
     ContextOverride,
     build_wanted_candidate,
     compute_default_snapshot,
+    series_slice,
     walk_wanted,
     wanted_parents,
 )
@@ -80,8 +82,8 @@ def _season_item_id(series_id: int, season_number: int) -> int:
     always positive, so there is no collision risk with real episode IDs stored
     in the same ``cooldowns``/``search_log`` tables.
 
-    The multiplier 1000 supports up to 999 seasons per series, which exceeds
-    any realistic Sonarr library.
+    Some shows number their seasons by year, and 2003 would run into season 3
+    of the series two IDs later.  Those seasons get a range of their own.
 
     Args:
         series_id: Sonarr series ID (positive integer).
@@ -91,6 +93,8 @@ def _season_item_id(series_id: int, season_number: int) -> int:
     Returns:
         A unique negative integer that identifies this season across all cycles.
     """
+    if season_number >= 1000:
+        return -(10**12 + series_id * 10_000 + season_number)
     return -(series_id * 1000 + season_number)
 
 
@@ -247,6 +251,10 @@ async def _collect_upgrade_episodes(
     errors on a single series are logged and skipped so one flaky
     series cannot blank the whole pool; the flag is false when any series
     was skipped.
+
+    Titles and tags come from *series_list*, because older versions leave
+    the series out of the episode list and an excluded one would pass as
+    untagged.
     """
     episodes: list[LibraryEpisode] = []
     complete = True
@@ -262,50 +270,35 @@ async def _collect_upgrade_episodes(
             )
             complete = False
             continue
-        episodes.extend(e for e in eps if e.monitored and e.has_file and e.cutoff_met)
+        episodes.extend(
+            replace(e, series_title=s.title or e.series_title, tags=tuple(s.tags or e.tags))
+            for e in eps
+            if e.monitored and e.has_file and e.cutoff_met
+        )
     return episodes, complete
 
 
 async def fetch_upgrade_pool(
     client: SonarrClient,
     instance: Instance,
+    *,
+    tags_allowed: Callable[[Collection[int]], bool] | None = None,
 ) -> list[LibraryEpisode]:
     """Fetch and filter Sonarr library for upgrade-eligible episodes.
 
-    Uses series rotation: fetches
-    ``instance.upgrade.upgrade_series_window_size`` consecutive monitored
-    series per cycle (default 5, at most every monitored series once),
-    starting from ``instance.upgrade.upgrade_series_offset`` and wrapping
-    past the end of the list.  The engine moves the offset on.
+    Uses series rotation: reads the episodes of one
+    :func:`~houndarr.engine.adapters._common.series_slice` per cycle.
 
     Args:
         client: An open :class:`SonarrClient` context.
         instance: The configured Sonarr instance.
+        tags_allowed: Whether the pass's tag filter lets a series with these
+            tags through.  ``None`` keeps every series.
 
     Returns:
         List of upgrade-eligible :class:`LibraryEpisode` items.
     """
-    all_series = await client.get_series()
-    monitored = sorted(
-        [s for s in all_series if s.monitored],
-        key=lambda s: s.id or 0,
-    )
-
-    if not monitored:
-        return []
-
-    # Per-instance window size lets users with very large libraries trade
-    # higher per-cycle *arr load for faster rotation coverage.  Clamp to
-    # at least 1 so a stored 0 (impossible per CHECK constraint, but
-    # defensive) still makes progress, and to the library size so the
-    # wrap never lists a series twice.
-    window = min(max(1, instance.upgrade.upgrade_series_window_size), len(monitored))
-    offset = instance.upgrade.upgrade_series_offset % len(monitored)
-    selected = monitored[offset : offset + window]
-    if len(selected) < window:
-        remaining = window - len(selected)
-        selected += monitored[:remaining]
-
+    selected = series_slice(await client.get_series(), instance, tags_allowed)
     episodes, _ = await _collect_upgrade_episodes(client, instance, selected)
     return episodes
 
@@ -433,7 +426,7 @@ async def fetch_reconcile_sets(
     outside the current 5-series slice as an orphan and truncate
     ``upgrade_cooldown_days`` to one rotation.  When ``upgrade_enabled``
     is false the upgrade set is an empty frozenset so no library traffic
-    is paid; no upgrade cooldowns can exist in that state anyway.
+    is paid; ``reconcile_cooldowns`` keeps the upgrade cooldowns then.
     """
     missing = await walk_wanted(walks, "missing", client.get_wanted_page)
     cutoff = await walk_wanted(walks, "cutoff", client.get_wanted_page)

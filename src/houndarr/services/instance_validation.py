@@ -153,8 +153,11 @@ def type_mismatch_message(check: ConnectionCheck, selected: InstanceType) -> str
     app_lower = check.app_name.lower()
     detected = _APP_NAME_TO_TYPE.get(app_lower)
 
+    running = check.app_name
     if app_lower == "whisparr":
         major = _whisparr_version_major(check.version)
+        if major is not None:
+            running += " v3" if major >= 3 else " v2"
         if major is not None and major >= 3 and selected == InstanceType.whisparr_v2:
             return (
                 f"Version mismatch: this URL runs Whisparr v3 ({check.version})."
@@ -165,12 +168,13 @@ def type_mismatch_message(check: ConnectionCheck, selected: InstanceType) -> str
                 f"Version mismatch: this URL runs Whisparr v2 ({check.version})."
                 " Select 'Whisparr v2' as the instance type."
             )
-        return None
+        if selected in (InstanceType.whisparr_v2, InstanceType.whisparr_v3):
+            return None
 
     if detected is None:
         return None
     if detected != selected:
-        return f"Type mismatch: this URL is running {check.app_name}, not {_app_label(selected)}."
+        return f"Type mismatch: this URL is running {running}, not {_app_label(selected)}."
     return None
 
 
@@ -187,16 +191,20 @@ def _connection_failure_message(error: Exception | None, selected: InstanceType)
 
     app = _app_label(selected)
     status = error.response.status_code
-    # ASP.NET Core's host filter writes this body; Readarr has no Allowed Hosts setting.
-    if (
-        status == 400
-        and selected != InstanceType.readarr
-        and b"Invalid Hostname" in error.response.content
-    ):
-        advice = (
-            f'{app} refused the hostname "{error.request.url.host}". '
-            f"In {app}, add it to Allowed Hosts under Settings > General, then restart {app}."
-        )
+    # ASP.NET Core's host filter writes this body.
+    if status == 400 and b"Invalid Hostname" in error.response.content:
+        host = error.request.url.host
+        if selected == InstanceType.readarr:
+            # Chaptarr is added as Readarr and has the setting; Readarr itself does not.
+            advice = (
+                f'The app refused the hostname "{host}". If it has Allowed Hosts under '
+                "Settings > General, as Chaptarr does, add it there, then restart the app."
+            )
+        else:
+            advice = (
+                f'{app} refused the hostname "{host}". '
+                f"In {app}, add it to Allowed Hosts under Settings > General, then restart {app}."
+            )
     elif status == 400:
         advice = f"Check the URL, including http or https, and any reverse proxy in front of {app}."
     elif status == 404:

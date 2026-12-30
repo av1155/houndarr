@@ -102,14 +102,13 @@ Checks:
 Common causes:
 
 - HTTP 400, such as `missing list fetch failed: HTTP 400 from <path>`:
-  usually the **Allowed Hosts** setting in Sonarr, Radarr, Lidarr or
-  Whisparr. Once it is filled in, the app refuses a hostname that is
+  usually the **Allowed Hosts** setting in Sonarr, Radarr, Lidarr,
+  Whisparr or Chaptarr. Once it is filled in, the app refuses a hostname that is
   not on the list, even with a valid API key. Under
   **Settings > General** in the app, add the hostname from the instance
   URL, such as `sonarr` for `http://sonarr:8989`, then restart the app.
   Behind a reverse proxy, add the hostname the proxy passes on instead.
-  Readarr has no such setting. An `http://` URL to an HTTPS port can
-  also give HTTP 400.
+  The original Readarr and Bookshelf have no such setting. An `http://` URL to an HTTPS port can also give HTTP 400.
 - HTTP 401 or 403, such as
   `missing list fetch failed: HTTP 401 from <path>`: the API key is
   wrong, your *arr instance rotated the key, or a reverse proxy in

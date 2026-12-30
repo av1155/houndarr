@@ -60,7 +60,9 @@ async def reconcile_cooldowns(
             bucket keeps all of that pass's rows.
         upgrade_enabled: Whether the instance runs an upgrade pass.  Off,
             no row moves to it, even for Whisparr v3, whose upgrade set
-            is filled either way.
+            is filled either way, and the rows of its past searches stay
+            until an item is wanted again, so switching the pass back on
+            does not repeat them (issue #1085).
 
     Returns:
         Number of cooldown rows deleted, without the moved ones.  Zero is
@@ -96,6 +98,7 @@ async def reconcile_cooldowns(
             "cutoff": sets.cutoff,
             "upgrade": sets.upgrade,
         }
+        wanted = (sets.missing or frozenset()) | (sets.cutoff or frozenset())
         for row in rows:
             kind = str(row["search_kind"]) if row["search_kind"] else "missing"
             valid = valid_by_kind.get(kind)
@@ -103,6 +106,10 @@ async def reconcile_cooldowns(
                 continue
             key = (str(row["item_type"]), int(row["item_id"]))
             if key in valid:
+                continue
+            # No upgrade list was read, so the item may well still belong on it.
+            # A wanted item must not wait for its old upgrade search, though.
+            if kind == "upgrade" and not upgrade_enabled and key not in wanted:
                 continue
             is_wanted_parent = key[1] < 0 and kind != "upgrade"
             if is_wanted_parent and (sets.wanted_parents is None or key in sets.wanted_parents):

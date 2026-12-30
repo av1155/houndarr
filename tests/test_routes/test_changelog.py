@@ -8,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from houndarr import __version__
+from houndarr.app import create_app
+from houndarr.config import AppSettings
 from houndarr.repositories.settings import get_setting, set_setting
 from houndarr.services import changelog as cl
 from tests.conftest import csrf_headers
@@ -132,6 +134,21 @@ async def test_fresh_install_popup_returns_empty(app: TestClient, sample_changel
     assert "<dialog" not in resp.text
     assert 'id="changelog-slot"' in resp.text
     assert "HX-Trigger" not in resp.headers
+
+
+async def test_new_install_with_proxy_sign_in_gets_no_popup(
+    test_settings: AppSettings, sample_changelog: Path
+) -> None:
+    """The setup page, which stores the release as seen, never runs there (#1085)."""
+    test_settings.auth_mode = "proxy"
+    test_settings.auth_proxy_header = "Remote-User"
+    test_settings.trusted_proxies = "127.0.0.1"
+
+    with TestClient(create_app(), client=("127.0.0.1", 5000)) as client:
+        resp = client.get("/settings/changelog/popup", headers={"Remote-User": "ada"})
+
+    assert resp.status_code == 200
+    assert "<dialog" not in resp.text
 
 
 # ---------------------------------------------------------------------------

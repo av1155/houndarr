@@ -171,8 +171,8 @@ class WhisparrV2Client(ArrClient):
     async def get_episodes(self, series_id: int) -> list[LibraryWhisparrV2Episode]:
         """Return all episodes for a series with file and cutoff metadata.
 
-        Calls ``GET /api/v3/episode`` with ``seriesId``,
-        ``includeEpisodeFile=true``, and ``includeSeries=true``.
+        On app versions that leave the series out of the episode list,
+        the title is empty and there are no tags.
 
         Args:
             series_id: Whisparr v2 series ID.
@@ -180,13 +180,8 @@ class WhisparrV2Client(ArrClient):
         Returns:
             List of :class:`LibraryWhisparrV2Episode` dataclasses.
         """
-        records = await self._get(
-            "/api/v3/episode",
-            seriesId=series_id,
-            includeEpisodeFile="true",
-            includeSeries="true",
-        )
-        return [_parse_library_episode(WhisparrV2LibraryEpisode.model_validate(r)) for r in records]
+        episodes = await self._get_series_episodes(series_id, WhisparrV2LibraryEpisode)
+        return [_parse_library_episode(e) for e in episodes]
 
 
 # Parsing helpers

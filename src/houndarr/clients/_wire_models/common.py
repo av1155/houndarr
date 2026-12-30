@@ -171,7 +171,22 @@ class ArrTag(_ArrModel):
 
 
 class _WireEpisodeFile(_ArrModel):
+    id: int | None = None
     quality_cutoff_not_met: bool | None = Field(default=None, alias="qualityCutoffNotMet")
+
+
+class ArrLibraryEpisode(_ArrModel):
+    """What the episode list of Sonarr and Whisparr v2 has in common."""
+
+    id: int
+    series_id: int | None = Field(default=None, alias="seriesId")
+    series: ArrSeries | None = None
+    title: str | None = None
+    season_number: int | None = Field(default=None, alias="seasonNumber")
+    monitored: bool | None = None
+    has_file: bool | None = Field(default=None, alias="hasFile")
+    episode_file_id: int | None = Field(default=None, alias="episodeFileId")
+    episode_file: _WireEpisodeFile | None = Field(default=None, alias="episodeFile")
 
 
 class _WireMovieFile(_ArrModel):

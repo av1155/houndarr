@@ -191,6 +191,20 @@ def test_untrusted_ip_gets_403_dashboard(
     assert resp.status_code == 403
 
 
+def test_untrusted_ip_learns_which_setting_is_missing(
+    untrusted_proxy_app: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The address stays out of the page: a stranger would learn one of the inner network."""
+    page = untrusted_proxy_app.get("/", follow_redirects=False).text
+
+    assert "HOUNDARR_TRUSTED_PROXIES" in page
+    assert _UNTRUSTED_IP not in page
+    assert (
+        f"Proxy auth: blocked request from untrusted IP {_UNTRUSTED_IP} to '/'. "
+        "If this is your proxy, add it to HOUNDARR_TRUSTED_PROXIES."
+    ) in caplog.messages
+
+
 def test_untrusted_ip_gets_403_settings(
     untrusted_proxy_app: TestClient,
 ) -> None:

@@ -61,9 +61,13 @@ any name.
 
 List only the proxy's own IP, never a whole Docker network: other
 containers are in it, and a visitor to a published port can look like
-its gateway. Remove `ports:` from the Houndarr service as well, since a
-proxy in Docker doesn't need it. See
-[Trusted proxies](/docs/guides/reverse-proxy#trusted-proxies).
+its gateway. If your proxy runs in Docker and the log names the gateway,
+such as `172.30.0.1`, as the refused address, don't list it. Let the
+proxy forward to `houndarr:8877` instead. Remove `ports:` from the
+Houndarr service as well, since a proxy in Docker doesn't need it. See
+[Trusted proxies](/docs/guides/reverse-proxy#trusted-proxies). A proxy
+container with `network_mode: host` counts as
+[a proxy outside Docker](/docs/guides/reverse-proxy#a-proxy-outside-docker).
 
 :::
 

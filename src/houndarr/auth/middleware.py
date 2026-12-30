@@ -220,15 +220,18 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if not _proxy_auth._is_trusted_proxy(request):
             direct_ip = request.client.host if request.client else "unknown"
             logger.warning(
-                "Proxy auth: blocked request from untrusted IP %s to %r",
+                "Proxy auth: blocked request from untrusted IP %s to %r. "
+                "If this is your proxy, add it to HOUNDARR_TRUSTED_PROXIES.",
                 direct_ip,
                 path,
             )
             return HTMLResponse(
                 content=(
                     "<h1>403 Forbidden</h1>"
-                    "<p>This Houndarr instance requires access through "
-                    "an authenticating reverse proxy.</p>"
+                    "<p>Houndarr only lets you in through your sign-in proxy. "
+                    "If you came through it, its IP address may be missing from "
+                    "HOUNDARR_TRUSTED_PROXIES. The container log shows which address "
+                    "was refused.</p>"
                 ),
                 status_code=403,
             )

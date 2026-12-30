@@ -75,7 +75,7 @@ Language pass: hold every bullet against the `houndarr-changelog` skill, and rew
 - it names a variable, file or address the reader doesn't have to change or look for, or any log text, HTTP code, API path, schema number or library;
 - it uses a banned phrasing, a semicolon that joins two facts, an em dash or past-tense narration.
 
-Merge bullets that describe one thing a reader notices, and keep all their numbers. Put a bullet marked `**Action needed for ...:**` first under `Changed`, and order the rest of each section by how many people it affects. Use markdown `[text](url)` for links.
+Merge bullets that describe one thing a reader notices, and keep all their numbers. Put a bullet marked `**Action required for ...:**` first under `Changed`, and order the rest of each section by how many people it affects. Use markdown `[text](url)` for links.
 
 Then check every bullet you rewrote or merged again as in 3b: a shorter sentence easily loses the condition that made it true.
 

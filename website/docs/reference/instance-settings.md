@@ -378,8 +378,8 @@ that season. A missing or cutoff pass that also searches by season,
 artist, or author then waits out its own cooldown first.
 
 Switching upgrade search off keeps these cooldowns, so switching it on
-again does not repeat recent searches. The exception is an item, season,
-artist, or author with something on the missing or cutoff list.
+again does not repeat recent upgrade searches. The exception is an item,
+season, artist, or author with something on the missing or cutoff list.
 
 - Default: `90`
 - Range: `7` to `3650`

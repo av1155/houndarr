@@ -93,6 +93,7 @@ def run(race: Race, label: str, shots: Path) -> int:
         if first is None:
             return 3
         snaps["scheduled_start"] = race.offsets()
+        race.note("scheduled_start", offsets=snaps["scheduled_start"])
 
         dash = context.new_page()
         dash.goto(f"{race.base}/")

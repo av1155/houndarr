@@ -11,9 +11,10 @@ Admin with Safari's address bar left at full size. /rv/out signs it out and lead
 /rv/answered tells the last answer htmx got to a GET: the status and the address.
 
 Each page gets a script that only reads. Whenever one of these changes it reports the path, when
-the page was opened, the height of its visible part (it shrinks while the keyboard is up), where the
-controls are, and the boxes of the header, the element in use, the refused password message and an
-open dialog.
+the page was opened, the height of its visible part (it shrinks while the keyboard is up), how many
+points the page is wider than the window, where the controls are, which of them show from edge to
+edge (whole), and the boxes of the header, the element in use, the refused password message and an
+open dialog, with the points of that dialog that only scrolling reaches (cutOff).
 LOGFILE gets one JSON line per report. Stop it with SIGTERM.
 """
 
@@ -44,11 +45,19 @@ REPORTER = b"""<script>
   };
   const name = (e) => (e.getAttribute('aria-label') || e.labels?.[0]?.textContent || e.placeholder
     || e.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 40);
+  // A button cut through the middle still takes a tap at its centre.
+  const isWhole = (e, r, view) => {
+    const frame = e.closest('[data-modal-scroll], dialog[open]')?.getBoundingClientRect();
+    const top = Math.max(0, frame?.top ?? 0);
+    const bottom = Math.min(view.height, frame?.bottom ?? view.height);
+    return r.top >= top - 1 && r.bottom <= bottom + 1;
+  };
   // Centre points of the controls a finger could hit now, in points from the visible part's corner.
   // Safari on iOS counts every position from that corner already, also with the keyboard up.
   const kinds = 'button, a[href], select, input:not([type=hidden])';
   const controls = (view) => {
     const found = {};
+    const whole = [];
     for (const e of document.querySelectorAll(kinds)) {
       const r = e.getBoundingClientRect();
       const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
@@ -57,8 +66,13 @@ REPORTER = b"""<script>
       const label = name(e);
       if (!label || label in found) continue;
       found[label] = [Math.round(x * view.scale), Math.round(y * view.scale)];
+      if (isWhole(e, r, view)) whole.push(label);
     }
-    return found;
+    return { controls: found, whole };
+  };
+  const cutOff = () => {
+    const e = shown('dialog[open] [data-modal-scroll]');
+    return e ? Math.max(0, e.scrollHeight - e.clientHeight) : 0;
   };
   // A spot without a control, to tap for measuring where the page starts on the screen.
   const blank = () => {
@@ -84,13 +98,16 @@ REPORTER = b"""<script>
       page: [innerWidth, innerHeight, Math.round(scrollY)],
       height: Math.round(view.height),
       zoom: Math.round(view.scale * 100) / 100,
+      // innerWidth keeps the screen's width when the content runs past it.
+      wider: Math.max(0, document.documentElement.scrollWidth - innerWidth),
       header: box('header'),
       message: box('#admin-security .alert'),
       inUse: inUse(),
       // The confirm prompt's own element covers the window; what one sees of it is its panel.
       dialog: box('dialog[open]:not(.confirm-dialog), .confirm-dialog__panel'),
       scrolled: Math.round(shown('[data-modal-scroll]')?.scrollTop ?? 0),
-      controls: controls(view),
+      cutOff: cutOff(),
+      ...controls(view),
       blank: blank(),
       touch,
       taps,

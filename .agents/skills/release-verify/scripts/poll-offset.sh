@@ -4,8 +4,8 @@
 # Usage: RV_AGENT_ID=<caller's agent id> bash poll-offset.sh CONTAINER INSTANCE_ID \
 #          [POLLS [INTERVAL_SECONDS]]
 #   It sources rv.sh itself, as that agent (default poll), so it needs no prefix.
-#   POLLS defaults to 150 and INTERVAL_SECONDS to 2 (5 minutes); POLLS x INTERVAL_SECONDS is
-#   capped at 540 s so one call stays under the 10-minute limit.
+#   It ends after POLLS x INTERVAL_SECONDS by the clock, 540 s at most; the defaults, 150 and 2,
+#   give 5 minutes. Start it with run_in_background: a foreground call ends at about 170 s.
 # Prints "<HH:MM:SS> {"so":<upgrade_series_offset>,"w":<window>,"io":<upgrade_item_offset>}" at
 # the first poll and at every change, and a last line poll-offset: <n> changes in <s> s.
 # Stops early when the container stops. Exit: 0 done, 1 the container stopped, 2 bad usage.
@@ -23,16 +23,13 @@ for v in "$id" "$polls" "$every"; do
   case "$v" in '' | *[!0-9]*) echo "$usage" >&2; exit 2 ;; esac
 done
 [ "$every" -ge 1 ] || every=1
-if [ $((polls * every)) -gt 540 ]; then
-  polls=$((540 / every))
-  echo "capped at $polls polls of $every s"
-fi
+cap=$((polls * every))
+[ "$cap" -le 540 ] || { cap=540; echo "capped at $cap s"; }
 
 t0="$(date -u +%s)"
 last=""
 changes=0
-i=0
-while [ "$i" -lt "$polls" ]; do
+while [ $(($(date -u +%s) - t0)) -lt "$cap" ]; do
   if [ "$(docker inspect -f '{{.State.Status}}' "$ctr" 2> /dev/null)" != running ]; then
     echo "poll-offset: $ctr stopped: $(rv_exit "$ctr")"
     exit 1
@@ -43,7 +40,6 @@ while [ "$i" -lt "$polls" ]; do
     [ -n "$last" ] && changes=$((changes + 1))
     last="$now"
   fi
-  i=$((i + 1))
   sleep "$every"
 done
 echo "poll-offset: $changes changes in $(($(date -u +%s) - t0)) s"

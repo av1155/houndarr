@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Quick tier: boot the image on a new volume and check what a new install gets.
-# Usage: bash fresh-boot.sh   (port offset 0; about 1.5 minutes)
+# Usage: bash fresh-boot.sh   (port offset 0; under 1 minute)
 # Checks: key lines in order, schema = SCHEMA_VERSION, one-time markers, file modes and owner,
-# uid 1000, healthy, setup 303, no Traceback/ERROR/CRITICAL beside a positive control,
-# then a clean stop. Prints PASS/FAIL per check (REVIEW when the stored markers differ from the
-# code's) and a last line fresh-boot: PASS|FAIL[, N REVIEW item(s)]. Exit: 0 PASS, 1 FAIL.
+# uid 1000, healthy, setup 303, a stop inside Docker's own 10 s with every shutdown line in order,
+# and no Traceback/ERROR/CRITICAL in the whole log beside a positive control. Prints PASS/FAIL per
+# check (REVIEW when the stored markers differ from the code's) and a last line
+# fresh-boot: PASS|FAIL[, N REVIEW item(s)]. Exit: 0 PASS, 1 FAIL.
 # Every wait is capped and ends early when the container stops.
 
 here="$(cd -P -- "$(dirname -- "$0")" && pwd)"
@@ -27,6 +28,7 @@ judge() {  # judge NAME OK|NO|REVIEW OBSERVED
 want_schema="$(awk -F' = ' '/^SCHEMA_VERSION = / {print $2}' "$RV_WT/src/houndarr/database.py")"
 verdict_printed=0
 trap '[ "$verdict_printed" = 1 ] || echo "fresh-boot: FAIL (a setup step failed; see the lines above)"' EXIT
+rv_image
 rv_vol "$vol" || exit 1
 t0="$(date -u +%s)"
 rv_run "$ctr" -p "$(rv_port 0):8877" -e TZ=UTC -v "$vol:/data" "$RV_IMAGE" > /dev/null || exit 1
@@ -71,16 +73,21 @@ judge uid "$([ "$uid" = 1000 ] && echo OK || echo NO)" "pid 1 uid $uid"
 code="$(rv_setup "$base")"
 judge setup "$([ "$code" = 303 ] && echo OK || echo NO)" "POST /setup $code"
 
+# Process 1 exits 0 whatever its shutdown did, so the lines it writes on the way are the check.
+t1="$(date -u +%s)"
+docker stop -t 30 "$ctr" > /dev/null
+took=$(($(date -u +%s) - t1))
+ex="$(rv_exit "$ctr")"
+steps='Shutting down|Waiting for application shutdown|Houndarr shutting down|Application shutdown complete|Finished server process'
+seen="$(docker logs "$ctr" 2>&1 | grep -oE "$steps" | tr '\n' '|')"
+judge stop "$(case "$ex" in "exited 0 "*) [ "$seen" = "$steps|" ] && [ "$took" -lt 10 ] && echo OK || echo NO ;; *) echo NO ;; esac)" \
+  "$ex after $took s, lines: $seen"
+
 tb="$(rv_count "$ctr" Traceback)"
 errs="$(docker logs "$ctr" 2>&1 | grep -c -E '^(ERROR|CRITICAL):')"
 ctl="$(rv_count "$ctr" 'Application startup complete')"
 judge no-errors "$([ "$tb" = 0 ] && [ "$errs" = 0 ] && [ "$ctl" -ge 1 ] && echo OK || echo NO)" \
-  "Traceback $tb, ERROR/CRITICAL $errs, control 'Application startup complete' $ctl"
-
-docker stop -t 30 "$ctr" > /dev/null
-ex="$(rv_exit "$ctr")"
-down="$(rv_count "$ctr" 'Houndarr shutting down')"
-judge stop "$(case "$ex" in "exited 0 "*) [ "$down" -ge 1 ] && echo OK || echo NO ;; *) echo NO ;; esac)" "$ex, 'Houndarr shutting down' x$down"
+  "Traceback $tb, ERROR/CRITICAL $errs up to the end, control 'Application startup complete' $ctl"
 rv_logs "$ctr" fresh-boot
 
 echo "evidence: $log; container $ctr and volume $vol stay until cleanup"

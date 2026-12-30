@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Full tier: walk through Houndarr on the simulated iPhone phone.sh started, with real taps and the
-# on-screen keyboard. Usage: bash phone-walk.sh [--sideways]   (offsets 20 and 21; about 2 minutes)
+# on-screen keyboard. Usage: bash phone-walk.sh [--sideways]   (offsets 20 and 21; about 2 minutes,
+#   so start it with run_in_background)
 #   Starts Houndarr with one instance on a mock, phone-proxy.py in front of it, then phone-walk.py,
 #   then page-cache.py for Safari's own Back. --sideways turns the phone first and runs only the
 #   steps that differ; run it last, since AXe can turn the phone back only through a restart.
 #   One image per phone: Safari keeps a build's scripts for good, so it would test the next image
 #   with the last one's.
+#   v1.14.0 is its control, on a phone of its own: RV_IMAGE=<that image> RV_ART=<folder> before bash.
 # Pass: phone-walk.py and page-cache.py pass. The pictures, in the folder the pictures: line names,
 # still need a look (references/scenarios/phone.md says at what).
 # Last line: phone: PASS|FAIL|INCONCLUSIVE. Exit: 0 PASS, 1 FAIL, 2 usage, 3 INCONCLUSIVE.
@@ -41,6 +43,7 @@ finish() {
   docker stop -t 30 "$ctr" "$ctr-mock" > /dev/null 2>&1
 }
 trap finish EXIT
+rv_image
 { rv_net "$ctr" && rv_vol "$ctr"; } || stopped "Docker setup"
 rv_mock "$ctr-mock" "$ctr" phone-mock --items 40 --seed 42 > /dev/null || stopped "mock"
 rv_run "$ctr" --network "$ctr" -p "$(rv_port 20):8877" -e TZ=UTC -v "$ctr:/data" "$RV_IMAGE" \

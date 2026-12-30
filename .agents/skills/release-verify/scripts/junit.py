@@ -3,7 +3,9 @@
     python junit.py FILE [TEST_NAME ...]
 
 Prints "tests=<n> failures=<n> errors=<n> skipped=<n>" summed over every testsuite, then one
-line per named test case: its outcome (passed, failed, error, skipped or missing).
+line per named test case: its outcome (passed, failed, error, skipped or missing). A name without
+its [parameters] stands for every case of that test. To judge a whole list of tests, use
+ledger-exact.py: here a case that is missing can hide behind another one of the same name.
 """
 
 import sys
@@ -23,7 +25,9 @@ def main() -> int:
     print(" ".join(f"{k}={v}" for k, v in totals.items()))
     cases = list(root.iter("testcase"))
     for name in sys.argv[2:]:
-        hits = [c for c in cases if c.get("name") == name]
+        hits = [
+            c for c in cases if (full := c.get("name", "")) == name or full.startswith(name + "[")
+        ]
         if not hits:
             print(f"{name}: missing")
             continue
@@ -32,7 +36,7 @@ def main() -> int:
             for tag in ("failure", "error", "skipped"):
                 if case.find(tag) is not None:
                     outcome = {"failure": "failed"}.get(tag, tag)
-            print(f"{case.get('classname')}::{name}: {outcome}")
+            print(f"{case.get('classname')}::{case.get('name')}: {outcome}")
     return 0
 
 

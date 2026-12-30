@@ -3,8 +3,17 @@
 # Add --slurpfile fresh FRESH.json (a new database at AFTER's version) to compare AFTER's
 # structure with a fresh install's as well. Every difference it lists needs an explanation.
 # difference_count sums the table, index, trigger, view, settings and instance differences;
-# seq_changed, orphans and integrity are reported apart.
-def sqln: if . == null then null else gsub("\\s"; "") | ascii_downcase end;
+# seq_changed, orphans and integrity are reported apart. vs_fresh.definitions_differ compares each
+# table's column and constraint definitions as sets, so columns an ALTER TABLE put in another
+# order don't count there, and a wrong default or a missing CHECK does.
+# ALTER TABLE ... RENAME stores the table's name in quotes, so quotes don't count either.
+def sqln: if . == null then null else gsub("[\\s\"]"; "") | ascii_downcase end;
+def definitions:
+  .[index("(") + 1:rindex(")")]
+  | reduce (split("")[]) as $c ({depth: 0, cur: "", out: []};
+      if $c == "," and .depth == 0 then .out += [.cur] | .cur = ""
+      else .cur += $c | .depth += ({"(": 1, ")": -1}[$c] // 0) end)
+  | .out + [.cur];
 def colnames: [.[] | .[1]];
 def byname: map({key: .name, value: (.sql | sqln)}) | from_entries;
 def structure($s):
@@ -61,7 +70,7 @@ def table_change($x; $y):
         name: $bi.name,
         changed: [($ai | keys[]) as $k | select(($bi | has($k)) and $ai[$k] != $bi[$k]) | {k: $k, before: $ai[$k], after: $bi[$k]}],
         added: [($bi | keys[]) as $k | select($ai | has($k) | not) | {k: $k, after: $bi[$k]}],
-        removed: [($ai | keys[]) as $k | select($bi | has($k) | not)]
+        removed: [($ai | keys[]) as $k | select($bi | has($k) | not) | {k: $k, before: $ai[$k]}]
       }
     | select(.changed != [] or .added != [] or .removed != [])
   ]
@@ -88,6 +97,13 @@ def table_change($x; $y):
                this_from_there: (if $d == null then [] else $c[$d:] end)}
           ],
           table_sql_differs: [($sf.tables | keys[]) as $t | select(($sb.tables | has($t)) and $sf.tables[$t].sql != $sb.tables[$t].sql) | $t],
+          definitions_differ: [
+            ($sf.tables | keys[]) as $t
+            | select(($sb.tables | has($t)) and $sf.tables[$t].sql != $sb.tables[$t].sql)
+            | ($sf.tables[$t].sql | definitions) as $f | ($sb.tables[$t].sql | definitions) as $c
+            | {table: $t, only_fresh: ($f - $c), only_this: ($c - $f)}
+            | select(.only_fresh != [] or .only_this != [])
+          ],
           indexes: objdiff($sf.indexes; $sb.indexes),
           triggers: objdiff($sf.triggers; $sb.triggers),
           views: objdiff($sf.views; $sb.views),

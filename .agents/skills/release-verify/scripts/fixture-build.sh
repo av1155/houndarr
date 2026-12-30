@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Build a lived-in database on an old release and export it as a reusable fixture.
-# Usage, one phase per Bash call (each fits in 10 minutes), in this order, with the same TAG and
-# the same RV_AGENT_ID for every phase (the lock is released only under the id that took it):
+# Usage, one phase per Bash call, in this order, with the same TAG and the same RV_AGENT_ID for
+# every phase (the lock is released only under the id that took it):
 #   bash fixture-build.sh start|age|outage|export [TAG [IMAGE]]   (defaults: RV_PREV_TAG, RV_PREV_IMAGE)
+# start keeps IMAGE for the later phases. age and outage can take 8 minutes: start them with
+# run_in_background.
 # start: mock under the alias fixture-mock, the old image on a new volume at port offset
 #        ${RV_FIXTURE_OFFSET:-3}, setup with RV_PASS, 9 instances: one per type, Creds (Sonarr,
 #        user rvuser and password rvfixture), Creds Empty (Radarr, the same password with an
-#        empty user name) and Disabled (Radarr, disabled). age: about 3 cycles. outage: one
+#        empty user name) and Disabled (Radarr, disabled), each with a key of its own, so that a
+#        key that ends up on another instance shows. age: about 3 cycles. outage: one
 #        Could not reach row, then recovery. export: docker stop -t 30, then an atomic tarball
 #        and manifest in $RV_FIXTURES/<TAG>-lived.{tgz,json}, under the fixture-<TAG> lock.
 # The manifest records admin_password_sha256, the sha256 of the RV_PASS the fixture was set up
@@ -43,7 +46,8 @@ if [ "$phase" = start ]; then
   fi
   bid="$(date -u +%H%M%S)"
 else
-  bid="$(cat "$build" 2> /dev/null)"
+  bid=""
+  [ ! -f "$build" ] || read -r bid img < "$build"
 fi
 net="$(rv_n "fx-$slug-$bid-net")"
 mock="$(rv_n "fx-$slug-$bid-mock")"
@@ -73,7 +77,7 @@ case "$phase" in
     rv_lock "fixture-$slug" 0 || exit 3
     # A failed start forgets the build and frees the lock, so start can run again.
     trap 'rm -f "$build"; docker stop -t 10 "$ctr" > /dev/null 2>&1; rv_unlock "fixture-$slug"' EXIT
-    echo "$bid" > "$build"
+    echo "$bid $img" > "$build"
     mkdir -p "$RV_FIXTURES"
     rv_net "$net" || exit 1
     rv_mock "$mock" "$net" fixture-mock --items 200 --seed 42 > /dev/null || exit 1
@@ -87,9 +91,9 @@ case "$phase" in
       set -- $spec
       echo "add $1: $(rv_add "$base" "$jar" "$1" "$2" "http://fixture-mock:9100/$2" "$3")"
     done
-    echo "add Creds: $(rv_add "$base" "$jar" Creds sonarr 'http://rvuser:rvfixture@fixture-mock:9100/sonarr' random)"
-    echo "add Creds Empty: $(rv_add "$base" "$jar" 'Creds Empty' radarr 'http://:rvfixture@fixture-mock:9100/radarr' random)"
-    echo "add Disabled: $(rv_add "$base" "$jar" Disabled radarr http://fixture-mock:9100/radarr random)"
+    echo "add Creds: $(rv_add "$base" "$jar" Creds sonarr 'http://rvuser:rvfixture@fixture-mock:9100/sonarr' random rv-sonarr-key-creds)"
+    echo "add Creds Empty: $(rv_add "$base" "$jar" 'Creds Empty' radarr 'http://:rvfixture@fixture-mock:9100/radarr' random rv-radarr-key-creds)"
+    echo "add Disabled: $(rv_add "$base" "$jar" Disabled radarr http://fixture-mock:9100/radarr random rv-radarr-key-off)"
     off_id="$(rv_q "$ctr" "SELECT id FROM instances WHERE name = 'Disabled'" | jq -r '.[0].id')"
     echo "toggle Disabled (id $off_id): $(rv_req POST "$base" "$jar" "/settings/instances/$off_id/toggle-enabled")"
     rv_q "$ctr" "SELECT id, name, type, enabled FROM instances ORDER BY id" | jq -c '.[]'

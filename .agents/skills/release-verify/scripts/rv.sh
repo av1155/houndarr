@@ -19,8 +19,11 @@ if [ ! -f "$RV_HOME/run.env" ]; then
   echo "rv.sh: $RV_HOME/run.env is missing (setup.md, step 2)" >&2
   return 1
 fi
+# The caller's image and evidence folder win over run.env's: a control names its own (on-control.sh).
+_rv_image="${RV_IMAGE:-}" _rv_art="${RV_ART:-}"
 set -a
 . "$RV_HOME/run.env"
+RV_IMAGE="${_rv_image:-${RV_IMAGE:-}}" RV_ART="${_rv_art:-${RV_ART:-}}"
 set +a
 
 RV_AGENT="${1:-main}"
@@ -51,25 +54,27 @@ esac
 
 : "${RV_SKILL:=$RV_WT/.agents/skills/release-verify}"
 : "${RV_ART:=$RV_HOME/art}"
+: "${RV_DOCS:=$RV_WT/website/docs}"  # the guides under test
 : "${RV_LOG:=$RV_ART/evidence.md}"
 : "${RV_IMAGE:=houndarr:rv-$RV_RUN}"
 : "${RV_FIXTURES:=$HOME/houndarr-fixtures}"
 : "${RV_LOCKS:=$HOME/.cache/houndarr-locks}"
 : "${RV_ROLE:=release-verify}"
+: "${RV_NET_RANGE:=10.217}"
 RV_TMP="$RV_HOME/tmp"
 RV_CREATED="$RV_HOME/created.txt"
 RV_BODY="$RV_TMP/body-$RV_AGENT"
 RV_PW="$RV_TMP/pw-$RV_AGENT"
 RV_SESSION="$RV_RUN-$RV_AGENT"
-export RV_BIN RV_HOME RV_AGENT RV_SKILL RV_ART RV_LOG RV_IMAGE RV_FIXTURES RV_LOCKS RV_ROLE
-export RV_TMP RV_CREATED RV_BODY RV_PW RV_SESSION
+export RV_BIN RV_HOME RV_AGENT RV_SKILL RV_ART RV_LOG RV_IMAGE RV_DOCS RV_FIXTURES RV_LOCKS RV_ROLE
+export RV_TMP RV_CREATED RV_BODY RV_PW RV_SESSION RV_NET_RANGE
 mkdir -p "$RV_TMP" "$RV_PW" "$RV_ART/logs" "$RV_ART/snap" "$RV_ART/shots" "$RV_ART/evidence"
 # Cookie jars, response bodies and run-code parameter and output files live here.
 chmod 700 "$RV_TMP"
 touch "$RV_CREATED"
 
 rv_port() { echo $((RV_PORT_BASE + $1)); }  # rv_port OFFSET
-RV_PORT_LAST=21  # the highest offset a run uses
+RV_PORT_LAST=68  # the highest offset in setup.md's port table
 
 rv_url() { echo "http://127.0.0.1:$(rv_port "$1")"; }  # rv_url OFFSET: curl and Python only
 
@@ -85,6 +90,10 @@ rv_track() {  # rv_track KIND NAME: record something this run created, for clean
   grep -qxF "$1 $2" "$RV_CREATED" 2>/dev/null || echo "$1 $2" >> "$RV_CREATED"
 }
 
+rv_image() {  # rv_image: name the image under test, so a control on another image can't pass for the result
+  echo "image $RV_IMAGE $(docker image inspect -f '{{.Id}}' "$RV_IMAGE" 2> /dev/null | cut -c8-19)"
+}
+
 rv_vol() {  # rv_vol NAME: create a named volume; refuses one that exists
   if docker volume inspect "$1" > /dev/null 2>&1; then
     echo "rv_vol: volume $1 exists; pick a new name" >&2
@@ -93,14 +102,28 @@ rv_vol() {  # rv_vol NAME: create a named volume; refuses one that exists
   docker volume create "$1" > /dev/null && rv_track volume "$1"
 }
 
-rv_net() {  # rv_net NAME [docker network create args]: create a network; refuses one that exists
-  local _rv_name="$1"
+# Docker's own address pools are shared by every session on the machine and run out at about 30
+# networks, so rv_net takes a /24 of the run's range unless the caller names a subnet.
+rv_net() {  # rv_net NAME [docker network create args]: create a network on the first free /24 of RV_NET_RANGE, or on the --subnet given; refuses one that exists
+  local _rv_name="$1" _rv_i=0 _rv_out
   shift
   if docker network inspect "$_rv_name" > /dev/null 2>&1; then
     echo "rv_net: network $_rv_name exists" >&2
     return 1
   fi
-  docker network create "$@" "$_rv_name" > /dev/null && rv_track network "$_rv_name"
+  case " $* " in
+    *' --subnet'*) docker network create "$@" "$_rv_name" > /dev/null || return 1 ;;
+    *)
+      until _rv_out="$(docker network create "$@" --subnet "$RV_NET_RANGE.$_rv_i.0/24" "$_rv_name" 2>&1)"; do
+        case "$_rv_out" in
+          *overlap*) _rv_i=$((_rv_i + 1)) ;;
+          *) echo "rv_net: $_rv_out" >&2; return 1 ;;
+        esac
+        [ "$_rv_i" -le 255 ] || { echo "rv_net: no free /24 in $RV_NET_RANGE.0.0/16" >&2; return 1; }
+      done
+      ;;
+  esac
+  rv_track network "$_rv_name"
 }
 
 rv_run() {  # rv_run NAME [docker run args] IMAGE [cmd]: docker run -d, recorded for cleanup
@@ -150,7 +173,7 @@ rv_login() {  # rv_login BASE JAR [PASSWORD]: 303
     --data-urlencode username=admin --data-urlencode "password=${3:-$RV_PASS}"
 }
 
-rv_req() {  # rv_req METHOD BASE JAR URL_PATH [curl args]: prints the status; body in $RV_BODY
+rv_req() {  # rv_req METHOD BASE JAR URL_PATH [curl args]: an htmx request, so signed out it gets 204 with HX-Redirect and no 302; prints the status; body in $RV_BODY
   local _rv_method="$1" _rv_base="$2" _rv_jar="$3" _rv_upath="$4"
   shift 4
   : > "$RV_BODY"
@@ -158,10 +181,10 @@ rv_req() {  # rv_req METHOD BASE JAR URL_PATH [curl args]: prints the status; bo
     -H "X-CSRF-Token: $(rv_csrf "$_rv_jar")" -H 'HX-Request: true' "$@" "${_rv_base}${_rv_upath}"
 }
 
-rv_add() {  # rv_add BASE JAR NAME TYPE URL ORDER: all passes on, Sleep 1, small batches
+rv_add() {  # rv_add BASE JAR NAME TYPE URL ORDER [KEY]: all passes on, Sleep 1, small batches; KEY defaults to rv-TYPE-key
   rv_req POST "$1" "$2" /settings/instances \
     --data-urlencode "name=$3" --data-urlencode "type=$4" --data-urlencode "url=$5" \
-    --data-urlencode "api_key=rv-$4-key" --data-urlencode connection_verified=true \
+    --data-urlencode "api_key=${7:-rv-$4-key}" --data-urlencode connection_verified=true \
     --data-urlencode sonarr_search_mode=episode --data-urlencode "search_order=$6" \
     --data-urlencode missing_enabled=on --data-urlencode cutoff_enabled=on \
     --data-urlencode upgrade_enabled=on --data-urlencode batch_size=5 \
@@ -198,31 +221,33 @@ rv_logs() {  # rv_logs CONTAINER LABEL: save the log to $RV_ART/logs/LABEL.log; 
   docker logs "$1" > "$RV_ART/logs/$2.log" 2>&1
 }
 
+# The waits below cap by the clock: on a busy machine a docker call can take longer than the sleep.
 rv_wait() {  # rv_wait CONTAINER TEXT CAP_SECONDS [SINCE]: wait for TEXT in this boot's log; ends if the container stops
-  local _rv_c="$1" _rv_t="$2" _rv_cap="$3" _rv_since="${4:-}" _rv_i=0
+  local _rv_c="$1" _rv_t="$2" _rv_cap="$3" _rv_since="${4:-}" _rv_t0
+  _rv_t0="$(date -u +%s)"
   set -- "$_rv_c"
   [ -z "$_rv_since" ] || set -- --since "$_rv_since" "$_rv_c"
-  while [ "$_rv_i" -lt "$_rv_cap" ]; do
-    docker logs "$@" 2>&1 | grep -qF -- "$_rv_t" && { echo "rv_wait: '$_rv_t' after ${_rv_i}s"; return 0; }
+  while :; do
+    docker logs "$@" 2>&1 | grep -qF -- "$_rv_t" && { echo "rv_wait: '$_rv_t' after $(($(date -u +%s) - _rv_t0))s"; return 0; }
     if ! rv_alive "$_rv_c" 2> /dev/null; then
       echo "rv_wait: $_rv_c stopped: $(rv_exit "$_rv_c")"
       return 1
     fi
+    [ $(($(date -u +%s) - _rv_t0)) -lt "$_rv_cap" ] || break
     sleep 2
-    _rv_i=$((_rv_i + 2))
   done
   echo "rv_wait: '$_rv_t' not seen in ${_rv_cap}s"
   return 1
 }
 
 rv_wait_exit() {  # rv_wait_exit CONTAINER CAP_SECONDS: wait until the container is no longer running
-  local _rv_i=0
-  while [ "$_rv_i" -lt "$2" ]; do
+  local _rv_end=$(($(date -u +%s) + $2))
+  while :; do
     case "$(docker inspect -f '{{.State.Status}}' "$1" 2> /dev/null)" in
       exited | dead) rv_exit "$1"; return 0 ;;
     esac
+    [ "$(date -u +%s)" -lt "$_rv_end" ] || break
     sleep 1
-    _rv_i=$((_rv_i + 1))
   done
   echo "rv_wait_exit: $1 still $(rv_exit "$1") after ${2}s"
   return 1
@@ -239,27 +264,41 @@ rv_q() { docker exec -i "$1" python - q "$2" < "$RV_BIN/rvdb.py"; }  # rv_q CONT
 
 rv_x() { docker exec -i "$1" python - x "$2" < "$RV_BIN/rvdb.py"; }  # rv_x CONTAINER SQL: write, running container
 
+# docker run -v makes a volume that does not exist, and an empty one answers for a mistyped name.
+_rv_has_vol() {
+  docker volume inspect "$1" > /dev/null 2>&1 && return 0
+  echo "no volume $1" >&2
+  return 1
+}
+
 rv_vq() {  # rv_vq VOLUME SQL: read-only query on a stopped volume
+  _rv_has_vol "$1" || return 1
   docker run --rm -i -v "$1:/data" --entrypoint python "$RV_IMAGE" - q "$2" < "$RV_BIN/rvdb.py"
 }
 
 rv_vx() {  # rv_vx VOLUME SQL: write SQL into a stopped volume, never one a running container uses
+  _rv_has_vol "$1" || return 1
   docker run --rm -i -v "$1:/data" --entrypoint python "$RV_IMAGE" - x "$2" < "$RV_BIN/rvdb.py"
 }
 
 rv_snap() {  # rv_snap VOLUME LABEL: snapshot a stopped volume to $RV_ART/snap/LABEL.json
+  _rv_has_vol "$1" || return 1
   docker run --rm -i -v "$1:/data" --entrypoint python "$RV_IMAGE" - snap < "$RV_BIN/rvdb.py" \
     > "$RV_ART/snap/$2.json"
 }
 
 rv_vcopy() {  # rv_vcopy SRC DST: copy a stopped volume into a new volume
-  rv_vol "$2" || return 1
+  { _rv_has_vol "$1" && rv_vol "$2"; } || return 1
   docker run --rm -v "$1:/from" -v "$2:/to" --entrypoint sh "$RV_IMAGE" -c 'cp -a /from/. /to/'
 }
 
-rv_vsh() { docker run --rm -v "$1:/data" --entrypoint sh "$RV_IMAGE" -c "$2"; }  # rv_vsh VOLUME 'command'
+rv_vsh() {  # rv_vsh VOLUME 'command': run a shell command on a stopped volume, mounted at /data
+  _rv_has_vol "$1" || return 1
+  docker run --rm -v "$1:/data" --entrypoint sh "$RV_IMAGE" -c "$2"
+}
 
 rv_dry() {  # rv_dry VOLUME [IMAGE]: key load, migrations and the boot purge only (purge off); no server
+  _rv_has_vol "$1" || return 1
   docker run --rm -v "$1:/data" -e HOUNDARR_LOG_RETENTION_DAYS=0 --entrypoint python "${2:-$RV_IMAGE}" -c '
 import logging
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -269,6 +308,7 @@ print("bootstrap finished")'
 }
 
 rv_keys() {  # rv_keys VOLUME [IMAGE]: decrypt every instance key with the volume's master key; prints ids and ok/FAIL only; fails unless every one of at least one decrypts
+  _rv_has_vol "$1" || return 1
   docker run --rm -v "$1:/data" --entrypoint python "${2:-$RV_IMAGE}" -c '
 import sqlite3
 from pathlib import Path
@@ -307,15 +347,6 @@ rv_rows() {  # rv_rows CONTAINER INSTANCE_ID [N]: last N log rows of one instanc
   rv_q "$1" "SELECT id, timestamp, action, reason, cycle_trigger, replace(message, char(10), '\n') AS message FROM search_log WHERE instance_id = $2 ORDER BY id DESC LIMIT ${3:-8}"
 }
 
-rv_overlap() {  # rv_overlap MOCK APP BEFORE_JSON: ids searched since BEFORE_JSON that were searched before it
-  rv_mcall "$1" GET "/__commands__/$2" > "$RV_TMP/cmds-now-$RV_AGENT.json"
-  jq -n --slurpfile a "$3" --slurpfile b "$RV_TMP/cmds-now-$RV_AGENT.json" '
-    def ids: [.[] | (.episodeIds // .movieIds // .albumIds // .bookIds // [])[]] | unique;
-    ($a[0].commands | length) as $n | ($a[0].commands | ids) as $old
-    | ($b[0].commands[$n:] | ids) as $new
-    | {before: ($old|length), after: ($new|length), overlap: ($new - ($new - $old))}'
-}
-
 rv_tag_all() {  # rv_tag_all MOCK APP LABEL [SERIES_ID]: tag every movie, or every episode of one series, with LABEL
   local _rv_ids _rv_upath="/$2/api/v3/movie"
   [ -z "${4:-}" ] || _rv_upath="/$2/api/v3/episode?seriesId=$4"
@@ -328,8 +359,16 @@ rv_tag_clear() {  # rv_tag_clear MOCK APP LABEL: keep the tag, untag every item
   rv_mcall "$1" PUT "/__tags__/$2" "$(jq -cn --arg l "$3" '{tags: [{id: 9, label: $l}], items: {}}')"
 }
 
-rv_pair_errors() {  # rv_pair_errors PATTERN LOGFILE: each matching ERROR line with its traceback's exception
-  awk -v p="$1" '$0 ~ p {n=NR; f=1; next} f && /^(httpx\.|[A-Za-z_.]+Error:)/ {print n": "$0; f=0}' "$2"
+rv_pair_errors() {  # rv_pair_errors PATTERN LOGFILE: line number of each ERROR entry matching PATTERN, with its traceback's last exception, or its own text when it has none
+  awk -v p="$1" '
+    function flush() {
+      if (n) print n ": " (last == "" ? "no traceback: " substr(msg, 1, 140) : "ends with " substr(last, 1, 160))
+      n = 0; last = ""; msg = ""
+    }
+    /^(DEBUG|INFO|WARNING|ERROR|CRITICAL):/ { flush() }
+    /^ERROR:/ && $0 ~ p { n = NR; msg = $0; next }
+    n && /^((httpx|httpcore)\.[A-Za-z]+|[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt))(:|$)/ { last = $0 }
+    END { flush() }' "$2"
 }
 
 rv_cmds_by_client() {  # rv_cmds_by_client MOCK SINCE: commands a shared mock received, counted by client IP
@@ -337,13 +376,17 @@ rv_cmds_by_client() {  # rv_cmds_by_client MOCK SINCE: commands a shared mock re
     | awk '{split($3, a, ":"); print a[1]}' | sort | uniq -c
 }
 
-rv_rec() {  # rv_rec LABEL COMMAND...: run COMMAND, keep it and its output in $RV_ART/logs/LABEL.txt, print the output
+# The file holds the arguments as the shell expanded them, so never pass rv_rec a secret.
+rv_rec() {  # rv_rec LABEL COMMAND...: run COMMAND, keep it, its output and exit code in $RV_ART/logs/LABEL.txt, print the output; a shell function's body is kept too
   local _rv_f="$RV_ART/logs/$1.txt" _rv_rc
   shift
   {
     printf '$'
     printf ' %s' "$@"
     printf '\n# %s\n' "$(rv_now)"
+    if typeset -f "$1" > /dev/null 2>&1; then
+      typeset -f "$1" | sed 's/^/#   /'
+    fi
   } > "$_rv_f"
   "$@" > "$_rv_f.out" 2>&1
   _rv_rc=$?
@@ -354,7 +397,14 @@ rv_rec() {  # rv_rec LABEL COMMAND...: run COMMAND, keep it and its output in $R
   return "$_rv_rc"
 }
 
-rv_lock() {  # rv_lock NAME [MINUTES]: take ~/.cache/houndarr-locks/NAME, polling each minute up to MINUTES (keep MINUTES <= 9)
+rv_stopped() {  # rv_stopped: true once the main session wrote $RV_ART/P0_STOP; a long script then starts nothing new
+  [ -e "$RV_ART/P0_STOP" ] || return 1
+  echo "P0_STOP is set: $(cat "$RV_ART/P0_STOP")"
+}
+
+rv_status() { echo "$(rv_now) $RV_AGENT $*" >> "$RV_ART/logs/lanes.status"; }  # rv_status TEXT: one line the main session can follow
+
+rv_lock() {  # rv_lock NAME [MINUTES]: take ~/.cache/houndarr-locks/NAME, polling each minute up to MINUTES (2 at most in a foreground call)
   local _rv_d="$RV_LOCKS/$1" _rv_m="${2:-0}" _rv_i=0
   mkdir -p "$RV_LOCKS"
   while ! mkdir "$_rv_d" 2> /dev/null; do
@@ -367,6 +417,15 @@ rv_lock() {  # rv_lock NAME [MINUTES]: take ~/.cache/houndarr-locks/NAME, pollin
   done
   echo "$RV_RUN $RV_AGENT role=$RV_ROLE sha=$(git -C "$RV_WT" rev-parse --short HEAD 2> /dev/null) $(rv_now)" > "$_rv_d/owner"
   echo "rv_lock: took $1 at $(rv_now)"
+}
+
+rv_take() {  # rv_take NAME CAP_SECONDS: rv_lock tried every 10 s, for a lock others hold only briefly (150 at most in a foreground call)
+  local _rv_end=$(($(date -u +%s) + $2)) _rv_said
+  until _rv_said="$(rv_lock "$1")"; do
+    [ "$(date -u +%s)" -lt "$_rv_end" ] || { echo "$_rv_said"; return 1; }
+    sleep 10
+  done
+  echo "$_rv_said"
 }
 
 rv_unlock() {  # rv_unlock NAME: release a lock this run and agent hold; never anyone else's
@@ -387,6 +446,8 @@ rv_end_children() {  # rv_end_children: for a script's EXIT trap: stop what the 
   done
 }
 
+# What created.txt records beside Docker objects (a cluster, an ssh tunnel, a lab machine) is only
+# listed: the script that made it, or its owner, takes it down (setup.md, Cleanup).
 rv_cleanup() {  # rv_cleanup [--do]: list, or with --do remove, what created.txt records and a phone left up
   local _rv_kind _rv_name
   for _rv_kind in container network volume image; do
@@ -404,6 +465,13 @@ rv_cleanup() {  # rv_cleanup [--do]: list, or with --do remove, what created.txt
         esac && echo "removed  $_rv_kind $_rv_name" || echo "FAILED   $_rv_kind $_rv_name"
       fi
     done
+  done
+  awk 'NF && $1 !~ /^(container|network|volume|image)$/' "$RV_CREATED" | while read -r _rv_kind _rv_name; do
+    if [ "$_rv_kind" = tunnel ] && [ ! -S "$_rv_name" ]; then
+      echo "gone     $_rv_kind $_rv_name"
+    else
+      echo "by hand  $_rv_kind $_rv_name"
+    fi
   done
   [ "${1:-}" = --do ] && set -- down || set -- list
   bash "$RV_BIN/phone.sh" "$1"
@@ -442,6 +510,12 @@ rv_selftest() {  # rv_selftest: print the run's parameters and check worktree, D
   _rv_ip="$(ipconfig getifaddr en0 2> /dev/null)"
   [ "$_rv_ip" = "$RV_LAN_IP" ] && echo "ok       LAN IP $_rv_ip" \
     || { echo "PROBLEM  LAN IP is '${_rv_ip:-none}', run.env says $RV_LAN_IP"; _rv_bad=$((_rv_bad + 1)); }
+  case "$RV_LAN_IP" in
+    "$RV_NET_RANGE".*)
+      echo "PROBLEM  the LAN uses $RV_NET_RANGE.0.0/16, where rv_net puts its networks: set RV_NET_RANGE in run.env"
+      _rv_bad=$((_rv_bad + 1))
+      ;;
+  esac
   _rv_off=0
   while [ "$_rv_off" -le "$RV_PORT_LAST" ]; do
     _rv_p="$(rv_port "$_rv_off")"
@@ -449,8 +523,8 @@ rv_selftest() {  # rv_selftest: print the run's parameters and check worktree, D
     [ -z "$_rv_l" ] || echo "busy     port $_rv_p (offset $_rv_off): $(printf '%s\n' "$_rv_l" | awk 'NR == 2 {print $1, $2}')"
     _rv_off=$((_rv_off + 1))
   done
-  for _rv_t in "$RV_IMAGE" "$RV_PREV_IMAGE" "${RV_OLDER_IMAGE:-}" "${RV_LONG_IMAGE:-}" "${RV_TRAEFIK_IMAGE:-}"; do
-    [ -n "$_rv_t" ] || continue
+  # Every image key of run.env, so the setup scenarios' pulls are asked for once, before the run.
+  env | sed -n -E 's/^R[VP]_([A-Z0-9_]+_)?IMAGE=(.+)$/\2/p' | sort -u | while read -r _rv_t; do
     docker image inspect "$_rv_t" > /dev/null 2>&1 && echo "ok       image $_rv_t" || echo "missing  image $_rv_t"
   done
   echo "locks:   $(/bin/ls "$RV_LOCKS" 2> /dev/null | tr '\n' ' ')"

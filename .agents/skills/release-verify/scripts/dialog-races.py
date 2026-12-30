@@ -14,7 +14,8 @@ named, all three run, in this order:
                       the dialog after the late result lands.
   cancelled-save      Test, click Save Changes, cancel the dialog while the save is pending,
                       open the other instance's dialog and type in its Name; read that dialog
-                      after the late save lands.
+                      after the late save lands, with what the save swapped into the page and
+                      whether it replaced the slow instance's row.
   toggle-during-save  Test, click Save Changes, and while the save is pending flip the slow
                       instance's Enable or Disable button in a second tab; read the table after
                       the late save lands. The slow instance ends disabled when it started
@@ -55,6 +56,34 @@ UI = """
   verified: (document.getElementById('instance-connection-verified') || {}).value,
   openDialogs: document.querySelectorAll('dialog[open]').length,
 })
+"""
+
+# An open dialog looks the same when the late answer never reached the page, so this records what
+# the save swapped, marks the row it should replace, and keeps every toast.
+WATCH = """
+(id) => {
+  window.__rvSwaps = [];
+  window.__rvToasts = [];
+  document.getElementById('instance-row-' + id).setAttribute('data-rv-old', '1');
+  document.body.addEventListener('htmx:afterSwap', e => {
+    const c = e.detail.requestConfig;
+    if (!c || c.verb.toLowerCase() !== 'post') return;
+    window.__rvSwaps.push({
+      target: e.detail.target.id,
+      http: e.detail.xhr.status,
+      formInOpenDialog: !!c.elt.closest('dialog[open]'),
+    });
+  });
+  const last = new WeakMap();
+  setInterval(() => document.querySelectorAll('.toast').forEach(t => {
+    const text = (t.querySelector('.toast__label') || {}).textContent || '';
+    const key = t.hidden ? '' : text.trim();
+    if (last.get(t) !== key) {
+      last.set(t, key);
+      if (key) window.__rvToasts.push(key);
+    }
+  }), 40);
+}
 """
 
 
@@ -160,6 +189,7 @@ def _cancelled_save(page: Page, args: argparse.Namespace, shots: Path) -> dict[s
     out["test"] = _test(page, form)
     if out["test"]["ui"]["saveDisabled"]:
         raise RuntimeError("Save stayed disabled after Test Connection on the slow instance")
+    page.evaluate(WATCH, args.slow_id)
     with page.expect_response(_is_save(args.slow_id), timeout=30000) as saved:
         out["save_clicked"] = _utc()
         page.locator("#instance-submit-btn").click(timeout=5000)
@@ -176,6 +206,7 @@ def _cancelled_save(page: Page, args: argparse.Namespace, shots: Path) -> dict[s
         out["other_name_before"] = name.input_value()
         name.fill("typed by rv")
         out["typed_at"] = _utc()
+        out["swaps_before_answer"] = page.evaluate("window.__rvSwaps")
     out["late_save"] = {"at": _utc(), "http": saved.value.status}
     page.wait_for_timeout(1500)
     dialogs = page.locator("dialog[open]")
@@ -187,6 +218,11 @@ def _cancelled_save(page: Page, args: argparse.Namespace, shots: Path) -> dict[s
         "title": page.evaluate(
             "((document.getElementById('add-instance-modal-title') || {}).innerText || '').trim()"
         ),
+        "subtitle": page.locator("#add-instance-modal-subtitle").inner_text().strip(),
+        "swaps": page.evaluate("window.__rvSwaps"),
+        "rows": page.locator(f"#instance-row-{args.slow_id}").count(),
+        "old_rows_left": page.locator(f"#instance-row-{args.slow_id}[data-rv-old]").count(),
+        "toasts": page.evaluate("window.__rvToasts"),
     }
     page.screenshot(path=str(shots / f"{args.shot_prefix}-cancelled-save.png"))
     if dialogs.count():

@@ -1,0 +1,39 @@
+# Every way the docs say Houndarr can be installed or connected, and the scenario that runs it.
+# kind	name (as methods-check.py reads it from the docs)	scenario	what it can't run here, if anything
+install	docker-compose	install-docker
+install	docker	install-docker
+install	unraid	install-docker	Unraid itself; its own scripts read the template and give the docker command
+install	from-source	install-docker
+install	kubernetes	install-k8s
+install	helm	install-k8s
+proxy	Nginx	proxies
+proxy	Caddy	proxies
+proxy	Traefik (Docker labels)	proxies
+proxy	Give the proxy a fixed address	proxies
+proxy	A proxy outside Docker	proxies
+proxy	Behind a CDN	proxies	a real CDN; an Nginx that adds to the header stands in
+proxy	Nginx Proxy Manager	proxies
+mention	SWAG	proxies
+mention	Nginx Proxy Manager	proxies
+sso	authentik	sso
+sso	authelia	sso
+sso	oauth2-proxy	sso
+sso	nginx	sso
+mention	Podman	install-docker
+mention	Proxmox	install-docker	Proxmox itself; the settings its containers need run on plain Docker
+mention	LXC	install-docker	an LXC container; the settings it needs run on plain Docker
+mention	Synology	install-docker	a Synology NAS, which only its owner can lend; past the page's data folder step it is the Compose file
+mention	Flux	install-k8s
+mention	k3s	install-k8s	k3s without a machine in run.env; the manifests and the chart run on kind
+mention	Homepage	integrations
+mention	Homarr	integrations	Homarr itself; the link its tile makes runs
+mention	Organizr	integrations	Organizr itself; the window and the frame it makes run
+app	Radarr	integrations
+app	Sonarr	real-sonarr
+app	Lidarr	integrations
+app	Readarr	integrations
+app	Whisparr v2	integrations
+app	Whisparr v3	integrations
+app	Bookshelf	integrations
+app	Chaptarr	integrations
+app	Faustvii's Readarr	integrations	the fork itself while run.env names no image for it; it is the Readarr API the others share

@@ -6,7 +6,7 @@
 #   OFFSET       port offset of the Houndarr this starts, with one instance on a mock of its own
 #   PROXY_OFFSET port offset the browser opens. Give each call its own: Safari keeps a page's
 #                scripts for good, so the control's would stay in use on the same address
-#   --control    take the two lines out of the image's app.js that see to both cases; the run then
+#   --control    take the three lines out of the image's app.js that see to both cases; the run then
 #                has to show both faults, which proves the check can fail
 #   --udid UDID  Safari on that booted simulated iPhone, whose simulator lock the caller holds,
 #                instead of this Mac's, which opens on the screen for about 20 seconds under the
@@ -80,10 +80,11 @@ if [ "$label" = left-page-control ]; then
   mine="$RV_TMP/left-page-app.js"
   docker run --rm --entrypoint cat "$RV_IMAGE" "$inside" > "$mine.orig" || inconclusive "app.js"
   grep -vF -e "if (isRedirected) window.location.reload();" \
+    -e "return timesLeft === leftBefore ?" \
     -e "addEventListener('pagehide', hideToasts" "$mine.orig" > "$mine"
   diff "$mine.orig" "$mine" > "$RV_ART/logs/$result.diff"
-  [ "$(grep -c '^<' "$RV_ART/logs/$result.diff")" = 2 ] \
-    || inconclusive "app.js no longer holds the two lines this takes out"
+  [ "$(grep -c '^<' "$RV_ART/logs/$result.diff")" = 3 ] \
+    || inconclusive "app.js no longer holds the three lines this takes out"
   mount=(-v "$mine:$inside:ro")
 fi
 

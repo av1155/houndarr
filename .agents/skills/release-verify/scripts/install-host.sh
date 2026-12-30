@@ -26,8 +26,9 @@
 #          images and packages there, so ask the user first
 # Port offsets 22 to 26 (one per group; the control opens none) and 27 (podman): each host's own 8877,
 # for a visitor on this machine. Output: $RV_ART/logs/inst-<host>-<case>.txt. Everything made here is
-# in created.txt. However a call ends, it removes its hosts here and cleans a lab machine; one it
-# can no longer reach is a FAIL line that says what to run.
+# in created.txt. When a call ends, it removes its hosts here and cleans a lab machine; one it can
+# no longer reach is a FAIL line that says what to run. A call that gets killed may leave hosts here
+# for cleanup.sh --do.
 # Last line install-host: PASS|FAIL|NOT RUN. Exit: 0 PASS or NOT RUN, 1 FAIL. A PASS can hold NOT RUN
 # lines of single cases; read them.
 

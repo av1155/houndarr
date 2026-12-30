@@ -132,6 +132,8 @@ rp_log() {  # rp_log CONTAINER LABEL: save a proxy's log without private keys: N
 }
 
 rp_end() {  # rp_end: the exit trap
+  # A second signal, as when the whole process group gets one, would end the cleanup.
+  trap '' INT TERM
   local c
   trap - EXIT
   rp_where=""

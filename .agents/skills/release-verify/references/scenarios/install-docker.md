@@ -79,7 +79,7 @@ The template lives in its own repository and changes outside a release. When it 
 `install-host.sh dind`, or `dind <group>...` for some of the five. Expect `install-host: PASS` and `install-cases <case>: PASS` for each case. Worth reading:
 
 - `nonroot`: the refusal exits 1 with `ERROR: /data is not writable by UID 1000.` (from `entrypoint.sh`) and names the `chown` that repairs it. The process then holds no capability.
-- `backup`: the archive holds the database and the master key only. A `-wal` file beside them means that Houndarr ran during the copy, or that the stop cut off a write: run the group again before you call it a defect.
+- `backup`: the archive holds the database and the master key only. A `-wal` file beside them fails the case, and after a stop that ended with exit 0 that is a defect: the database file lacks the newest changes (#1085). Only a stop that Docker cut off is a reason to run the group again.
 - `unraid-fields`: the case runs one container at debug level and counts its log, never printing it: no password, API key, master key or database statement in it, with planted ones found by the same search. It also shows the retention of 30, 7 and 0 days on rows aged 10, 40 and 400.
 
 A failing group runs again alone first. If it fails again, open a shell on a fresh host the way the script does and repeat the documented command by hand before calling it a defect.
@@ -93,7 +93,7 @@ A failing group runs again alone first. If it fails again, open a shell on a fre
 `install-host.sh podman`: a machine with systemd in a container, and an ordinary user on it. Expect `install-host: PASS`:
 
 - `run`: the Quick Start's command with `podman` in place of `docker` and a folder made first, the page's update, the process at 1000:1000 inside.
-- `backup-podman`: a `-wal` file in the archive is no fault here, since the copy starts after the stop.
+- `backup-podman`: it doesn't look for a `-wal` file, which would mean the same as in step 3's `backup`.
 - After a logout the Quick Start's container is off, as the page says. By the page's steps it answers after a logout and after a reboot with nobody signed in.
 
 The mock is reached at `http://host.containers.internal:9100`, Podman's name for the host. Since 5.3 that is 169.254.1.2, which Houndarr refuses under every other name (`services/url_validation.py`), so this is that exception's live test. When a `podman restart` finds its port still taken, the script restarts a plain web server 20 times; only when that fails the same way too is it Podman's own fault, a NOTE with the count.
@@ -132,7 +132,7 @@ Without cases, `lab` runs all of them; `move-in` takes the folder step 3's `back
 
 ## Cleanup
 
-A call removes its Docker hosts however it ends, and `cleanup.sh --do` the network. A lab machine is cleaned the same way: a case that still runs there is ended first. When the machine doesn't answer, a FAIL line `not cleaned` says what to run once it does. The images stay on it until the user no longer needs the machine.
+A call removes its Docker hosts when it ends, and `cleanup.sh --do` the network. A call that gets killed, as TaskStop does after a second or two, can leave some of the hosts up: they are in `created.txt`, so `cleanup.sh --do` removes them too. A lab machine is cleaned the same way: a case that still runs there is ended first. When the machine doesn't answer, a FAIL line `not cleaned` says what to run once it does. The images stay on it until the user no longer needs the machine.
 
 ## Known limits
 

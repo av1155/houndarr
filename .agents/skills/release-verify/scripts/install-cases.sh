@@ -1186,6 +1186,8 @@ halt() { # halt: end a case that still runs, as one does when the connection it 
 }
 
 case_clean() { # everything this script made on the host, except its own folder
+  # First, so that a signal in the middle doesn't make finish remove a container by its name alone.
+  KEEP=1
   KIND=run
   halt
   for one in "$HERE"/w/*/houndarr/docker-compose.yml "$W"/visit/*/*/docker-compose.yml; do
@@ -1201,7 +1203,6 @@ case_clean() { # everything this script made on the host, except its own folder
   [ ! -f "$HERE/tagged" ] || $E image rm "$FLOAT" "$REPO:rv-old" "$REPO:rv-new" > /dev/null 2>&1
   [ ! -d "$W" ] || asroot "$HERE" rm -rf "$W"
   KIND=""
-  KEEP=1
 }
 
 trap finish EXIT

@@ -189,8 +189,8 @@ out_rows 1 "SELECT COUNT(*) n FROM search_log WHERE id > $(cat "$RV_TMP/out-mark
 out_rules '[{"match": "/radarr/", "status": 401, "body": "{\"message\":\"Unauthorized\"}"}]'
 docker network connect --alias out-faults "$net" "$faults"; echo "reconnected at $(rv_now)"
 out_rows 1 "SELECT COUNT(*) n FROM search_log WHERE id > $(cat "$RV_TMP/out-mark") AND instance_id = 2 AND message LIKE 'upgrade pool fetch failed%'"
-rv_rows "$c" 2 3; rv_rows "$c" 4 3
-sleep 31; for i in 2 4; do echo "Settings row $i: $(out_pill "$i")"; done
+rv_rows "$c" 2 3
+sleep 31; rv_rows "$c" 4 3; for i in 2 4; do echo "Settings row $i: $(out_pill "$i")"; done
 rv_req GET "$base" "$jar" /api/status > /dev/null; jq -c '[.instances[] | select(.active_error != null) | .id]' "$RV_BODY"
 ```
 
@@ -201,11 +201,10 @@ Expect: Creds Radarr's newest row is that cycle's error, `upgrade pool fetch fai
 ```bash
 m="$(out_max)"; out_tag 503
 out_rows 1 "SELECT COUNT(*) n FROM search_log WHERE id > $m AND instance_id = 3 AND action = 'error'"
-docker network disconnect "$net" "$tagged" || exit 1
+out_max > "$RV_TMP/out-mark"; docker network disconnect "$net" "$tagged" || exit 1
 ```
 
 ```bash
-out_max > "$RV_TMP/out-mark"
 T="$(rv_now)"; docker restart -t 30 "$c" > /dev/null; rv_wait "$c" 'Application startup complete' 120 "$T"
 out_rows 1 "SELECT COUNT(*) n FROM search_log WHERE id > $(cat "$RV_TMP/out-mark") AND instance_id = 3 AND message LIKE 'Could not reach %'"
 ```
@@ -322,7 +321,7 @@ Expect, each time with `line_break` 0, 0 log lines without a level and the rule'
 | 404, the search | `HTTP 404 from /sonarr/api/v3/command`, once per item it tried |
 | blocked address | `refusing redirect to blocked target 'http://rvuser:[secure]@127.0.0.1:9/login'` |
 
-A refused list logs one ERROR with the same text, a refused search one WARNING per item. The banner and the Logs entry show the same line, without an address. `private` and `broken` 0. The last case is the test of the mask before the insert: its rule holds the password in clear, so the raw text did reach Houndarr. After the rules are cleared, `'Queue' is healthy again`.
+A refused list logs one ERROR with the same text, a refused search one WARNING per item. After a refused list the banner and the Logs entry show the same line, without an address. After the refused searches only the Logs entry does, and `bannerRows` is empty: the cycle goes on and ends with `upgrade hourly limit reached (5/hr)`, and the dashboard marks an instance only while its newest row is an error. `private` and `broken` 0. The last case is the test of the mask before the insert: its rule holds the password in clear, so the raw text did reach Houndarr. After the rules are cleared, `'Queue' is healthy again`.
 
 The connection test builds its text from the failed request, so try it with an `@` inside the password:
 

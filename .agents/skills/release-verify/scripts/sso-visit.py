@@ -840,10 +840,13 @@ def mode(args: argparse.Namespace) -> None:
 
 def direct_refused(container: str, header: str) -> None:
     got = ask_one(container, "/settings", (header, "mallory"))
+    page = words(got.body)
+    # 1.14.0 and older answer with the second text.
+    texts = ("HOUNDARR_TRUSTED_PROXIES", "access through an authenticating reverse proxy")
     say(
-        got.status == 403 and "access through an authenticating reverse proxy" in words(got.body),
+        got.status == 403 and any(text in page for text in texts),
         f"a made-up header straight to port 8877 from {container}",
-        f"{got.status} {words(got.body)[:60]}",
+        f"{got.status} {page[:60]}",
     )
 
 

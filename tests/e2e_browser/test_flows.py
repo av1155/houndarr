@@ -10,10 +10,14 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Thread
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import Locator, Page, Request, Route, expect
@@ -44,6 +48,13 @@ def _wait_for_htmx_idle(page: Page) -> None:
     expect(
         page.locator(".htmx-request, .htmx-settling, .htmx-swapping, .htmx-added")
     ).to_have_count(0)
+
+
+def _wait_until_restored_settings_react(page: Page) -> None:
+    """htmx wires a page Back restored after it shows it; a click before that does nothing."""
+    page.wait_for_function(
+        "() => 'htmx-internal-data' in document.querySelector('[data-open-add-instance-modal]')"
+    )
 
 
 def _expect_dialog_ready(page: Page, form: Locator) -> None:
@@ -1680,6 +1691,23 @@ def test_admin_factory_reset_keeps_focus_in_the_password_field(
 
 
 @pytest.mark.integration
+def test_admin_factory_reset_opens_with_whole_buttons_on_a_small_phone(
+    logged_in_page: Page, houndarr_url: str
+) -> None:
+    """An iPhone SE leaves 549 px beside Safari's address bar, and the prompt was 35 px longer."""
+    page = logged_in_page
+    page.set_viewport_size({"width": 375, "height": 549})
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    page.locator('button[data-confirm-reset="factory"]').click()
+
+    dialog = page.locator("#confirm-dialog")
+    expect(dialog.locator("#confirm-phrase-input")).to_be_focused()
+    for button in (dialog.get_by_role("button", name="Cancel"), dialog.locator("#confirm-go")):
+        expect(button).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize(("width", "height"), [(844, 390), (667, 375), (320, 568)])
 def test_admin_factory_reset_scrolls_in_a_low_window(
     logged_in_page: Page, houndarr_url: str, width: int, height: int
@@ -2490,6 +2518,7 @@ def test_error_toast_handed_over_after_history_restore(
         page.go_back()
         page.wait_for_url(re.compile(r"/settings$"))
         expect(page.locator("#add-instance-modal > .toast")).to_have_count(1)
+        _wait_until_restored_settings_react(page)
 
         _fail_test_connection_in_add_modal(page, mock_sonarr_url)
         _close_add_modal_and_expect_page_toast(page)
@@ -2749,6 +2778,7 @@ def test_tooltips_show_after_history_restores(logged_in_page: Page) -> None:
     _nav_to(page, "Settings", "settings")
     hover_first_tooltip()
     _back_forward_back_onto_settings(page)
+    _wait_until_restored_settings_react(page)
     hover_first_tooltip()
     expect(page.locator("#app-tooltip")).to_have_count(1)
 
@@ -3592,6 +3622,12 @@ def test_dashboard_hourly_budget_adds_only_limits_that_apply(
             "3 / 1",
             "Missing limit off, cutoff limit 1, upgrade limit off.",
         ),
+        "Only searches without limit": (
+            {"missing_enabled": False, "cutoff_enabled": True, "cutoff_hourly_cap": 0},
+            "Unlimited",
+            None,
+        ),
+        "Nothing on": ({"missing_enabled": False}, "Off", None),
     }
     instances = [
         _status_instance(9031 + i, name) | {"searches_last_hour": 3} | fields
@@ -5202,3 +5238,367 @@ def test_fields_are_large_enough_for_ios_on_a_touch_screen(
     # A larger text size set in the browser still counts.
     page.evaluate("() => { document.documentElement.style.fontSize = '24px'; }")
     assert fields.first.evaluate("e => getComputedStyle(e).fontSize") == "21px"
+
+
+@pytest.mark.integration
+def test_edit_opens_at_the_top_after_an_earlier_visit(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str
+) -> None:
+    """The dialog came back where the last visit had scrolled to, past the first fields."""
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    name = f"E2E Scroll {uuid.uuid4().hex[:8]}"
+    form = _add_instance_and_open_edit(page, mock_sonarr_url, name)
+    form.locator("#instance-submit-btn").scroll_into_view_if_needed()
+    content = page.locator("#add-instance-modal-content")
+    assert content.evaluate("el => el.scrollTop") > 0
+    _close_instance_dialog(page)
+
+    row = page.locator("#instance-tbody tr").filter(has_text=name)
+    form = _open_edit(page, row)
+
+    expect(form.locator('input[name="name"]')).to_be_in_viewport()
+    assert content.evaluate("el => el.scrollTop") == 0
+
+
+class _SignInProxy(ThreadingHTTPServer):
+    """A proxy in front of Houndarr whose sign-in lives on another host name by default.
+
+    Once ``session_over`` is set, everything but the provider's page is
+    answered with a redirect to it, as Authelia and oauth2-proxy do.
+    """
+
+    def __init__(self, houndarr_url: str) -> None:
+        self.houndarr = urlsplit(houndarr_url).netloc
+        self.session_over = Event()
+        super().__init__(("127.0.0.1", 0), _SignInProxyHandler)
+        self.url = f"http://127.0.0.1:{self.server_port}"
+        self.sign_in_url = f"http://localhost:{self.server_port}/provider"
+
+
+class _SignInProxyHandler(BaseHTTPRequestHandler):
+    server: _SignInProxy
+
+    def _answer(self) -> None:
+        if self.path == "/provider":
+            self._send(200, [("Content-Type", "text/html")], b"<h1>Sign in to continue</h1>")
+        elif self.server.session_over.is_set():
+            self._send(302, [("Location", self.server.sign_in_url)], b"")
+        else:
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            upstream = HTTPConnection(self.server.houndarr, timeout=10)
+            upstream.request(self.command, self.path, body, dict(self.headers))
+            answer = upstream.getresponse()
+            dropped = {"content-length", "transfer-encoding", "connection"}
+            headers = [(k, v) for k, v in answer.getheaders() if k.lower() not in dropped]
+            self._send(answer.status, headers, answer.read())
+            upstream.close()
+
+    do_GET = do_POST = do_OPTIONS = _answer  # noqa: N815
+
+    def _send(self, status: int, headers: list[tuple[str, str]], body: bytes) -> None:
+        self.send_response(status)
+        for name, value in [*headers, ("Content-Length", str(len(body)))]:
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args: object) -> None:
+        return
+
+
+@pytest.fixture()
+def sign_in_proxy(page: Page, houndarr_url: str) -> Generator[_SignInProxy]:
+    """Open Settings through a sign-in proxy whose session is still good."""
+    from tests.e2e_browser.conftest import ADMIN_PASS, ADMIN_USER
+
+    proxy = _SignInProxy(houndarr_url)
+    Thread(target=proxy.serve_forever, daemon=True).start()
+    try:
+        page.goto(f"{proxy.url}/login")
+        page.get_by_role("textbox", name="Username").fill(ADMIN_USER)
+        page.get_by_role("textbox", name="Password").fill(ADMIN_PASS)
+        page.get_by_role("button", name="Sign In").click()
+        page.wait_for_url(f"{proxy.url}/")
+        page.goto(f"{proxy.url}/settings")
+        yield proxy
+    finally:
+        # A page still open would keep asking a server that is gone.
+        page.goto("about:blank")
+        proxy.shutdown()
+        proxy.server_close()
+
+
+_BLOCKED_REQUEST_NOISE = [
+    r"Failed to load resource",
+    r"blocked by CORS policy",
+    r"Cross-Origin Request Blocked",
+    r"Cross-origin redirection to",
+    r"Preflight response is not successful",
+    r"is not allowed by Access-Control-Allow-Origin",
+    r"access control checks",
+    r"net::ERR_FAILED",
+    r"htmx:(afterRequest|sendError)",
+]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1"], ids=["other-host", "same-host"])
+def test_menu_click_after_the_provider_session_ended_leads_to_its_sign_in(
+    page: Page, sign_in_proxy: _SignInProxy, console_guard, host: str
+) -> None:
+    """The click did nothing, or put a sign-in page on the same host under the menu."""
+    for p in [*_BLOCKED_REQUEST_NOISE, r"Response Status Error Code 200"]:
+        console_guard.allow(p)
+    sign_in_proxy.sign_in_url = f"http://{host}:{sign_in_proxy.server_port}/provider"
+    sign_in_proxy.session_over.set()
+
+    page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+
+    expect(page).to_have_url(sign_in_proxy.sign_in_url)
+    expect(page.get_by_role("heading", name="Sign in to continue")).to_be_visible()
+    expect(page.locator(".pill-nav")).to_have_count(0)
+
+
+@pytest.mark.integration
+def test_menu_click_after_a_failed_back_still_leads_to_the_sign_in(
+    page: Page, sign_in_proxy: _SignInProxy, console_guard
+) -> None:
+    """The restore that got no answer counted as pending for good, and silenced every click."""
+    for p in [*_BLOCKED_REQUEST_NOISE, r"htmx:historyCacheMissLoadError"]:
+        console_guard.allow(p)
+    _nav_to(page, "Logs", "logs")
+    page.evaluate("() => localStorage.removeItem('htmx-history-cache')")
+    failed = _failed_requests(page)
+    sign_in_proxy.session_over.set()
+    page.go_back()
+    _poll(page, lambda: bool(failed), "the restore was not refused")
+
+    page.locator(".pill-nav").get_by_role("link", name="Dashboard", exact=True).click()
+
+    expect(page).to_have_url(sign_in_proxy.sign_in_url)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("action", ["change", "open-dialog"])
+def test_action_after_the_provider_session_ended_says_so(
+    page: Page, sign_in_proxy: _SignInProxy, console_guard, action: str
+) -> None:
+    """The message used to blame Houndarr, which was running."""
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    _open_admin_dropdown(page)
+    sign_in_proxy.session_over.set()
+
+    if action == "change":
+        _flip_switch(page, "Automatically check for new releases")
+    else:
+        page.get_by_role("button", name=re.compile(r"add\s*instance", re.I)).first.click()
+
+    expect(page.locator("#toast")).to_contain_text(
+        "Your sign-in has ended. Reload the page to sign in again."
+    )
+    expect(page).to_have_url(f"{sign_in_proxy.url}/settings")
+
+
+@pytest.mark.integration
+def test_menu_click_without_an_answer_keeps_the_page_and_says_so(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    page.route(re.compile(r"/logs$"), lambda route: route.abort("failed"))
+
+    page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+
+    expect(page.locator("#toast")).to_contain_text("Could not reach Houndarr")
+    expect(page).to_have_url(f"{houndarr_url}/settings")
+    expect(page.locator('[data-page-key="settings"]')).to_have_count(1)
+
+
+@pytest.mark.integration
+def test_menu_click_that_is_refused_shows_that_page(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """A proxy may answer a click with 401 and a full load with its sign-in."""
+    for p in [*_BLOCKED_REQUEST_NOISE, r"Response Status Error Code 401"]:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+
+    def refuse(route: Route) -> None:
+        is_click = route.request.headers.get("hx-request") == "true"
+        status, body = (401, "Unauthorized") if is_click else (200, "<h1>Sign in to continue</h1>")
+        route.fulfill(status=status, content_type="text/html", body=body)
+
+    page.route(re.compile(r"/logs$"), refuse)
+
+    page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+
+    expect(page.get_by_role("heading", name="Sign in to continue")).to_be_visible()
+
+
+@pytest.mark.integration
+def test_menu_click_during_a_server_error_keeps_the_page_and_says_so(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """Loading the error page as well could take long, and in Firefox and Safari it still
+    replaced the page that Back had shown meanwhile."""
+    for p in [*_BLOCKED_REQUEST_NOISE, r"Response Status Error Code 502"]:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(houndarr_url)
+    _nav_to(page, "Settings", "settings")
+    page.route(
+        re.compile(r"/logs$"),
+        lambda route: route.fulfill(
+            status=502, content_type="text/html", body="<h1>502 Bad Gateway</h1>"
+        ),
+    )
+
+    page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+
+    expect(page.locator("#toast")).to_contain_text("Request failed (HTTP 502)")
+    expect(page).to_have_url(f"{houndarr_url}/settings")
+    page.go_back()
+    expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)
+    _nav_to(page, "Settings", "settings")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("action", ["menu click", "change"])
+def test_a_page_left_during_the_check_for_an_answer_shows_no_message(
+    logged_in_page: Page, houndarr_url: str, console_guard, action: str
+) -> None:
+    """Safari ends the requests of a page that is left, and Back brought the message with it."""
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    checks: list[Route] = []
+
+    def cut_off(route: Route) -> None:
+        if route.request.headers.get("hx-request") == "true":
+            route.abort("failed")
+        else:
+            checks.append(route)
+
+    page.route(re.compile(r"/(logs|settings|settings/.*)$"), cut_off)
+    if action == "menu click":
+        page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+    else:
+        _flip_switch(page, "Automatically check for new releases")
+    check = _wait_for_held(page, checks)
+    _leave_and_come_back(page)
+    check.abort("failed")
+    page.wait_for_timeout(500)
+
+    # A message would stay for over three seconds.
+    expect(page.locator("#toast")).to_be_hidden(timeout=500)
+
+
+@pytest.mark.integration
+def test_a_save_retried_during_the_check_for_an_answer_shows_no_message(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """The message about the lost save would say it failed right after the retry saved."""
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    form = _open_tested_add_form(page, mock_sonarr_url, f"E2E Resaved {uuid.uuid4().hex[:8]}")
+    checks: list[Route] = []
+    page.route(re.compile(r"/settings$"), checks.append)
+    page.route(_ADD_SAVE, lambda route: route.abort("failed"), times=1)
+    _submit_form(form)
+    check = _wait_for_held(page, checks)
+
+    _submit_form(form)
+    expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+    check.abort("failed")
+    page.wait_for_timeout(500)
+
+    # A message would stay for over three seconds.
+    expect(page.locator("#toast")).to_be_hidden(timeout=500)
+
+
+@pytest.mark.integration
+def test_a_dialog_opened_during_the_check_for_an_answer_shows_no_message(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """The message about the lost first click would lie over the dialog the second one opened."""
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    checks: list[Route] = []
+    page.route(re.compile(r"/settings$"), checks.append)
+    page.route(
+        re.compile(r"/settings/instances/add-form$"),
+        lambda route: route.abort("failed"),
+        times=1,
+    )
+    add_button = page.get_by_role("button", name=re.compile(r"add\s*instance", re.I)).first
+    add_button.click()
+    check = _wait_for_held(page, checks)
+
+    add_button.click()
+    expect(page.locator("dialog#add-instance-modal[open] form")).to_be_visible()
+    check.abort("failed")
+    page.wait_for_timeout(500)
+
+    # A message would stay for over three seconds, and in the open dialog.
+    toasts = page.locator("#toast:visible, #add-instance-modal > .toast:visible")
+    assert toasts.count() == 0, toasts.all_inner_texts()
+
+
+@pytest.mark.integration
+def test_a_lost_reset_is_reported_after_another_action_in_the_same_dialog(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """Reset settings and Clear logs share one form, so the second is no retry of the first."""
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    checks: list[Route] = []
+    page.route(re.compile(r"/settings$"), checks.append)
+    page.route(re.compile(r"/admin/reset-instances$"), lambda route: route.abort("failed"))
+    page.locator("[data-confirm-reset='instances']").click()
+    page.locator("#confirm-go").click()
+    check = _wait_for_held(page, checks)
+
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    page.locator("[data-confirm-reset='logs']").click()
+    with page.expect_response(re.compile(r"/admin/clear-logs$")):
+        page.locator("#confirm-go").click()
+    check.abort("failed")
+
+    expect(page.locator("#toast")).to_contain_text("Could not reach Houndarr")
+
+
+@pytest.mark.integration
+def test_late_error_of_an_earlier_menu_click_leaves_the_newer_page(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    for p in [*_BLOCKED_REQUEST_NOISE, r"Response Status Error Code 504"]:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(houndarr_url)
+    held_logs = _hold_requests(page, re.compile(r"/logs$"), restore=False)
+
+    page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+    logs = _wait_for_held(page, held_logs)
+    page.locator(".pill-nav").get_by_role("link", name="Settings", exact=True).click()
+    settings = page.locator('#app-content [data-page-key="settings"]')
+    expect(settings).to_have_count(1)
+    with page.expect_response(re.compile(r"/logs$")):
+        logs.fulfill(status=504, content_type="text/html", body="<h1>504 Gateway Timeout</h1>")
+    page.wait_for_timeout(500)
+
+    expect(page).to_have_url(f"{houndarr_url}/settings")
+    expect(settings).to_have_count(1)

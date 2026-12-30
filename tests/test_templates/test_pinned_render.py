@@ -458,7 +458,7 @@ class TestLogRowsRender:
         assert "1 in hot retry window" in html
         assert "1 waiting on post-release grace" in html
         assert "1 hit hourly limit" in html
-        assert "No dispatches needed" in html
+        assert "Nothing to search this time." in html
 
     def test_skip_only_summary_all_grace_hold(self, render) -> None:
         rows = self._skip_only_rows(

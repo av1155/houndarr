@@ -6,11 +6,14 @@ import logging
 import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from typing import cast
 
 import aiosqlite
 from aiosqlitepool import SQLiteConnectionPool
 from aiosqlitepool.protocols import Connection as PoolConnection
+
+from houndarr import __version__
 
 logger = logging.getLogger(__name__)
 
@@ -400,6 +403,27 @@ async def close_all_pools() -> None:
             logger.exception("Error closing SQLite connection")
 
 
+async def close_database() -> None:
+    """Close every pool as the process ends, and leave all changes in the database file.
+
+    SQLite moves them there from the -wal file when the last connection
+    closes.  A pool closes all of its connections at once, and each can take
+    another one for the last.  A factory reset calls close_all_pools()
+    instead: a request served during this extra step would open a new pool
+    on the files the reset deletes next.
+    """
+    await close_all_pools()
+    if not Path(f"{_db_path}-wal").exists():
+        return
+    try:
+        # mode=rw: a database deleted meanwhile must not come back empty.
+        uri = f"{Path(_db_path).absolute().as_uri()}?mode=rw"
+        async with aiosqlite.connect(uri, uri=True) as conn:
+            await conn.execute("PRAGMA wal_checkpoint")
+    except Exception:
+        logger.exception("Error moving the last changes into the database file")
+
+
 @asynccontextmanager
 async def get_db() -> AsyncIterator[aiosqlite.Connection]:
     """Borrow a pooled connection with the configured PRAGMAs applied.
@@ -469,6 +493,12 @@ async def _init_db_migrations(db: aiosqlite.Connection) -> None:
         # Without it, the second boot's self-heal applies the frozen v23
         # bounds to values a later release may allow.
         await db.execute(_V23_RESET_MARKER_SQL)
+        # A new install has no older release to show the changes from.
+        await db.execute(
+            "INSERT INTO settings (key, value) VALUES ('changelog_last_seen_version', ?)"
+            " ON CONFLICT(key) DO NOTHING",
+            (__version__,),
+        )
         await _ensure_v3_indexes(db)
         await db.commit()
         logger.info("Database initialized at schema version %d", SCHEMA_VERSION)

@@ -378,6 +378,7 @@ async def test_the_dashboard_counts_a_finished_item_as_an_upgrade_cooldown(
     await _finish(_RADARR, data, data.leaves[0], "missing", "upgrade")
 
     async with get_db() as conn:
+        await conn.execute("UPDATE instances SET upgrade_enabled = 1 WHERE id = 2")
         async with conn.execute("SELECT * FROM instances WHERE id = 2") as cur:
             rows = list(await cur.fetchall())
         counts = (await gather_cooldown_data(conn, rows))[2]

@@ -481,12 +481,13 @@ async def test_other_http_400_points_at_the_url(type_value: str, api: str, app: 
 
 
 @pytest.mark.asyncio()
-async def test_readarr_is_not_sent_to_a_setting_it_lacks() -> None:
-    """Readarr has no Allowed Hosts, so another server refused the hostname."""
+async def test_a_fork_added_as_readarr_is_told_about_allowed_hosts() -> None:
+    """Chaptarr is added as Readarr and has the setting; Readarr itself does not."""
     message = await _failed_test_message("readarr", "/api/v1", answer=_INVALID_HOSTNAME)
     assert message == (
-        "Connection failed: HTTP 400. Check the URL, including http or https, "
-        "and any reverse proxy in front of Readarr."
+        'Connection failed: HTTP 400. The app refused the hostname "arr.example". '
+        "If it has Allowed Hosts under Settings > General, as Chaptarr does, add it there, "
+        "then restart the app."
     )
 
 

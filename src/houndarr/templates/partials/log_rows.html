@@ -60,9 +60,9 @@
 {%- if ns.capped -%}{%- set _ = parts.append(ns.capped ~ ' hit hourly limit') -%}{%- endif -%}
 {%- if ns.queued -%}{%- set _ = parts.append(ns.queued ~ ' already in download queue') -%}{%- endif -%}
 {%- if ns.other -%}{%- set _ = parts.append(ns.other ~ ' other') -%}{%- endif %}
- <span class="cycle__summary-reason">{{ parts | join(', ') }}</span>. No dispatches needed.
+ <span class="cycle__summary-reason">{{ parts | join(', ') }}</span>. Nothing to search this time.
 {%- else -%}
-<strong>{{ instance_name }}</strong> checked the queue. No dispatches needed.
+<strong>{{ instance_name }}</strong> found nothing to search.
 {%- endif -%}
 {%- endmacro -%}
 

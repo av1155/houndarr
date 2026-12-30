@@ -354,6 +354,22 @@ class TestTypeMismatchMessage:
         check = ConnectionCheck(reachable=True, app_name="Whisparr", version="3.0.0")
         assert type_mismatch_message(check, InstanceType.whisparr_v3) is None
 
+    @pytest.mark.parametrize(
+        "selected",
+        [t for t in InstanceType if t not in (InstanceType.whisparr_v2, InstanceType.whisparr_v3)],
+    )
+    @pytest.mark.parametrize(
+        ("version", "running"),
+        [("2.3.0.455", "Whisparr v2"), ("3.6.5.1886", "Whisparr v3"), (None, "Whisparr")],
+    )
+    def test_whisparr_is_refused_for_every_other_type(
+        self, selected: InstanceType, version: str | None, running: str
+    ) -> None:
+        check = ConnectionCheck(reachable=True, app_name="Whisparr", version=version)
+        assert type_mismatch_message(check, selected) == (
+            f"Type mismatch: this URL is running {running}, not {selected.value.capitalize()}."
+        )
+
     def test_missing_app_name_returns_none(self) -> None:
         check = ConnectionCheck(reachable=True, app_name=None, version=None)
         assert type_mismatch_message(check, InstanceType.sonarr) is None

@@ -188,6 +188,22 @@ def test_cli_runs_one_worker_whatever_web_concurrency_says(
     assert logged == ([warning] if warns else [])
 
 
+@pytest.mark.usefixtures("uvicorn_kwargs")
+@pytest.mark.parametrize(("value", "used"), [(None, "32"), ("16", "16")])
+def test_cli_leaves_room_for_the_port_beside_slow_name_lookups(
+    value: str | None, used: str, tmp_path: Path
+) -> None:
+    """With libuv's default of 4, a silent DNS server kept the page away for 40 s (#1085)."""
+    os.environ.pop("UV_THREADPOOL_SIZE", None)
+    if value is not None:
+        os.environ["UV_THREADPOOL_SIZE"] = value
+
+    result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert os.environ["UV_THREADPOOL_SIZE"] == used
+
+
 @pytest.mark.usefixtures("restore_logging")
 @pytest.mark.parametrize(
     ("log_level", "expected"),

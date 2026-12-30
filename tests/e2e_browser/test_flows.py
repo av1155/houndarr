@@ -5441,26 +5441,32 @@ def test_menu_click_that_is_refused_shows_that_page(
 
 
 @pytest.mark.integration
-def test_menu_click_during_a_server_error_keeps_the_page_and_says_so(
-    logged_in_page: Page, houndarr_url: str, console_guard
+@pytest.mark.parametrize(
+    ("status", "body", "message"),
+    [
+        (502, "<h1>502 Bad Gateway</h1>", "Request failed (HTTP 502)"),
+        (404, "404 page not found", "Could not reach Houndarr"),
+    ],
+    ids=["server error", "proxy without the app"],
+)
+def test_menu_click_during_an_outage_keeps_the_page_and_says_so(
+    logged_in_page: Page, houndarr_url: str, console_guard, status: int, body: str, message: str
 ) -> None:
     """Loading the error page as well could take long, and in Firefox and Safari it still
-    replaced the page that Back had shown meanwhile."""
-    for p in [*_BLOCKED_REQUEST_NOISE, r"Response Status Error Code 502"]:
+    replaced the page that Back had shown meanwhile. Traefik answers 404 while the app restarts."""
+    for p in [*_BLOCKED_REQUEST_NOISE, rf"Response Status Error Code {status}"]:
         console_guard.allow(p)
     page = logged_in_page
     page.goto(houndarr_url)
     _nav_to(page, "Settings", "settings")
     page.route(
         re.compile(r"/logs$"),
-        lambda route: route.fulfill(
-            status=502, content_type="text/html", body="<h1>502 Bad Gateway</h1>"
-        ),
+        lambda route: route.fulfill(status=status, content_type="text/html", body=body),
     )
 
     page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
 
-    expect(page.locator("#toast")).to_contain_text("Request failed (HTTP 502)")
+    expect(page.locator("#toast")).to_contain_text(message)
     expect(page).to_have_url(f"{houndarr_url}/settings")
     page.go_back()
     expect(page.locator('#app-content [data-page-key="dashboard"]')).to_have_count(1)

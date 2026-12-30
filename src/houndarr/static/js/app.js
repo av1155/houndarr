@@ -277,10 +277,12 @@ window.__houndarrAppController = new AbortController();
 
   // A refusal, such as a proxy's 401, shows as the page it is, which can be a sign-in. A server
   // error keeps the page: its own can take long, and only Chromium drops that load on Back.
+  // Every menu address exists, so a 404 comes from a proxy without Houndarr: Traefik in a restart.
   document.body.addEventListener('htmx:responseError', function (evt) {
     const { pathInfo, xhr } = evt.detail;
     if (xhr !== lastPageChange || window.__houndarrPendingRestore) return;
-    if (xhr.status >= 500) showToast(requestFailedMessage(xhr));
+    if (xhr.status === 404) showToast(UNREACHABLE_MESSAGE);
+    else if (xhr.status >= 500) showToast(requestFailedMessage(xhr));
     else window.location.assign(pathInfo.finalRequestPath);
   }, { signal });
 

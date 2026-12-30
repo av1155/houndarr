@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Action needed for some reverse proxies:** list your proxy's IP address in `HOUNDARR_TRUSTED_PROXIES`, or signing in can fail. You can skip this unless it connects from `127.0.0.1`, you set `FORWARDED_ALLOW_IPS` (now ignored), or you have several proxies, such as Cloudflare and Nginx. With Houndarr's own sign-in, list all of them, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#trusted-proxies) shows. (#1056)
-- **Action needed for some proxy sign-ins:** if `HOUNDARR_TRUSTED_PROXIES` holds a whole Docker network, as in our old examples, list only your proxy's IP address. Otherwise, anyone who reaches port 8877 may be able to sign in under any name. If the proxy runs in Docker, stop publishing that port too, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#give-the-proxy-a-fixed-address) shows. (#1086)
+- **Action required for some reverse proxies:** list your proxy's IP address in `HOUNDARR_TRUSTED_PROXIES`, or signing in can fail. You can skip this unless it connects from `127.0.0.1`, you set `FORWARDED_ALLOW_IPS` (now ignored), or you have several proxies, such as Cloudflare and Nginx. With Houndarr's own sign-in, list all of them, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#trusted-proxies) shows. (#1056)
+- **Action required for some proxy sign-ins:** if `HOUNDARR_TRUSTED_PROXIES` holds a whole Docker network, as in our old examples, list only your proxy's IP address. Otherwise, anyone who reaches port 8877 may be able to sign in under any name. If the proxy runs in Docker, stop publishing that port too, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#give-the-proxy-a-fixed-address) shows. (#1086)
 - The container log now sums up each type of search, and the total at the end counts all of them. If you use a tool that reads this log, check that it still works. (#992, #993)
 - The help texts in the app are now written in plain words. (#1083)
 

@@ -65,6 +65,8 @@ helm upgrade houndarr oci://ghcr.io/av1155/charts/houndarr \
 
 `--reset-then-reuse-values` keeps your overrides and picks up defaults that the new chart version adds. Plain `--reuse-values` also reuses the old chart's defaults, so new keys stay unset.
 
+With `securityMode=nonroot`, an install from before 1.15.0 also needs [one command for the master key](./kubernetes#updating).
+
 :::danger
 [Back up the `/data` PVC](./kubernetes#backup-and-restore) before upgrading. It contains the Fernet encryption master key (`houndarr.masterkey`). Loss of the master key makes all stored *arr API keys unrecoverable.
 :::
@@ -103,7 +105,7 @@ spec:
       trustedProxies: "10.244.0.0/16" # your pod network; see Common overrides
     ingress:
       enabled: true
-      className: nginx
+      className: nginx # list yours with: kubectl get ingressclass
       host: houndarr.example.com
       tls:
         enabled: true

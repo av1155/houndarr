@@ -330,8 +330,8 @@ When using TLS, uncomment the security env vars in the StatefulSet:
 Every pod in that network then counts as your proxy. A pod that connects to
 Houndarr directly gets unlimited password tries, and with
 [proxy sign-in](/docs/guides/sso-proxy-auth) it can sign in under any name.
-This policy lets only the ingress controller in. Add Homepage's namespace if
-it reads the widget.
+This policy lets only the ingress controller's namespace in. Add Homepage's
+namespace if it reads the widget.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -357,8 +357,23 @@ as the one in k3s does.
 If all visitors still share one sign-in limit, the Service in front of your
 ingress controller hides their addresses, which is the default in k3s. Set
 [`externalTrafficPolicy: Local`](https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip)
-on that Service; for the Traefik that comes with k3s, do it in a
-[HelmChartConfig](https://docs.k3s.io/networking/networking-services#traefik-ingress-controller).
+on that Service. For the Traefik that comes with k3s, save this on the server as
+`/var/lib/rancher/k3s/server/manifests/traefik-config.yaml`, or add the setting
+to the [HelmChartConfig](https://docs.k3s.io/networking/networking-services#traefik-ingress-controller)
+you already have:
+
+```yaml
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local
+```
 
 See [Environment Variables](/docs/reference/environment-variables) and
 [Security Overview](/docs/security/overview) for details.
@@ -389,6 +404,13 @@ kubectl rollout status -n houndarr statefulset/houndarr
 
 If you replaced `latest` with a version such as `vX.Y.Z`, change it in
 `houndarr.yaml` and run `kubectl apply -f houndarr.yaml`.
+
+In a non-root install from before 1.15.0, the pod's group can read the master
+key, and the update doesn't change that. Fix it once:
+
+```bash
+kubectl exec -n houndarr houndarr-0 -- chmod 600 /data/houndarr.masterkey
+```
 
 ## Backup and restore
 

@@ -18,7 +18,8 @@ is for development.
   downloads 3.14 when it is missing
 - [uv](https://docs.astral.sh/uv/) (preferred) or pip
 - Node.js 22.14 or later
-- pnpm 11 or later (via `corepack enable`; Node.js 25 and later need
+- pnpm 11 or later (via `corepack enable`, with `sudo` when Node.js is
+  installed for the whole system; Node.js 25 and later need
   `npm install -g corepack` first)
 
 ## Setup
@@ -49,7 +50,7 @@ The dev server listens on `http://localhost:8877`.
 In place of `uv sync`:
 
 ```bash
-python3 -m venv .venv
+python3.14 -m venv .venv # or python3.13
 .venv/bin/pip install -e .
 ```
 

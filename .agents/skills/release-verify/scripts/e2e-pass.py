@@ -75,6 +75,7 @@ class Site:
     ) -> tuple[int, dict[str, str], str]:
         if self.https:
             context = ssl.create_default_context(cafile=self.ca)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             conn: http.client.HTTPConnection = http.client.HTTPSConnection(
                 *self.addr, timeout=30, context=context
             )

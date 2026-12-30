@@ -229,14 +229,19 @@ window.__houndarrAppController = new AbortController();
   const lastChangeFrom = new WeakMap();
   const senderOf = (elt) => elt.closest('form') || elt;
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
-    const { elt, xhr } = evt.detail;
-    if (isPageChange(evt.detail)) lastPageChange = xhr;
-    else if (isMutation(evt.detail)) lastChangeFrom.set(senderOf(elt), xhr);
+    if (isPageChange(evt.detail)) lastPageChange = evt.detail.xhr;
+    else if (isMutation(evt.detail)) lastChangeFrom.set(senderOf(evt.detail.elt), evt.detail);
   }, { signal });
 
-  async function toastNoAnswer(isRetried = () => false) {
+  // The Admin prompts share one form, so a retry is known by its address too.
+  function isRetried({ elt, xhr, requestConfig }) {
+    const last = lastChangeFrom.get(senderOf(elt));
+    return Boolean(last) && last.xhr !== xhr && last.requestConfig.path === requestConfig.path;
+  }
+
+  async function toastNoAnswer(isOutdated = () => false) {
     const signedOut = await isSentElsewhere(window.location.href);
-    if (signedOut === null || isRetried()) return;
+    if (signedOut === null || isOutdated()) return;
     showToast(signedOut ? SIGNED_OUT_MESSAGE : UNREACHABLE_MESSAGE);
   }
 
@@ -244,9 +249,8 @@ window.__houndarrAppController = new AbortController();
 
   document.body.addEventListener('htmx:sendError', async function (evt) {
     if (isMutation(evt.detail)) {
-      const { elt, xhr } = evt.detail;
       // A retry sent during the check tells how it went itself.
-      toastNoAnswer(() => (lastChangeFrom.get(senderOf(elt)) ?? xhr) !== xhr);
+      toastNoAnswer(() => isRetried(evt.detail));
       return;
     }
     if (!isPageChange(evt.detail)) return;

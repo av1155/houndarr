@@ -5498,6 +5498,32 @@ def test_a_save_retried_during_the_check_for_an_answer_shows_no_message(
 
 
 @pytest.mark.integration
+def test_a_lost_reset_is_reported_after_another_action_in_the_same_dialog(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """Reset settings and Clear logs share one form, so the second is no retry of the first."""
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    checks: list[Route] = []
+    page.route(re.compile(r"/settings$"), checks.append)
+    page.route(re.compile(r"/admin/reset-instances$"), lambda route: route.abort("failed"))
+    page.locator("[data-confirm-reset='instances']").click()
+    page.locator("#confirm-go").click()
+    check = _wait_for_held(page, checks)
+
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    page.locator("[data-confirm-reset='logs']").click()
+    with page.expect_response(re.compile(r"/admin/clear-logs$")):
+        page.locator("#confirm-go").click()
+    check.abort("failed")
+
+    expect(page.locator("#toast")).to_contain_text("Could not reach Houndarr")
+
+
+@pytest.mark.integration
 def test_late_error_of_an_earlier_menu_click_leaves_the_newer_page(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:

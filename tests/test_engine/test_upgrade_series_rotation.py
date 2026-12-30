@@ -347,6 +347,31 @@ async def test_an_item_that_is_not_searched_costs_its_series_no_turn(
         assert max(counts) - min(counts) <= 1, f"a series lost its turn: {turns}"
 
 
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("refused_series", [1, 5])
+@_each_app
+@respx.mock
+async def test_a_series_whose_searches_all_fail_does_not_hold_up_its_group(
+    seeded_instances: None, itype: InstanceType, refused_series: int
+) -> None:
+    refused: set[int] = set()
+    respx.post(host="mock-arr", path__regex="/command$").mock(
+        # None hands the request on to the mock.
+        side_effect=lambda r: (
+            httpx.Response(500) if refused & set(json.loads(r.content)["episodeIds"]) else None
+        )
+    )
+    data = _serve(itype, [10] * 5)
+    refused |= {leaf["id"] for leaf in data.leaves if leaf["seriesId"] == refused_series}
+    instance = await _start(itype, SearchOrder.chronological, upgrade_hourly_cap=0)
+
+    for _ in range(40):
+        assert await run_upgrade_cycle(instance) == 1
+
+    turns = Counter(_series_of(data)[i] for i in await _searched_ids())
+    assert turns == Counter({series: 10 for series in range(1, 6) if series != refused_series})
+
+
 async def _find_by_missing_search(instance: Instance, episode_id: int) -> None:
     """Leave what a missing search and the import after it leave behind."""
     is_sonarr = instance.core.type == InstanceType.sonarr

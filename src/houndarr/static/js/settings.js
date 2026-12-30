@@ -696,7 +696,9 @@ function initSettingsPage() {
     // app.js toasts failed mutations only, since the dashboard polls; opening this dialog is a click.
     function endModalOpen(evt) {
       if (pendingModalShow && evt.detail.target === addInstanceModalContent) {
-        if (evt.type === 'htmx:sendError') window.houndarrToastNoAnswer();
+        // A second click can open the dialog before the check for an answer ends.
+        const isOpening = () => pendingModalShow || addInstanceModal.open;
+        if (evt.type === 'htmx:sendError') window.houndarrToastNoAnswer(isOpening);
         else window.houndarrShowToast(window.houndarrRequestFailedMessage(evt.detail.xhr));
       }
       pendingModalShow = false;

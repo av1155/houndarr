@@ -1712,8 +1712,8 @@ def _in_series_turns(dated: list[tuple[str, Any]], last_turn: dict[int, int]) ->
 
     Items with the same last search go to the series with the lowest
     *last_turn*, which is read again for every item.  The caller raises it
-    once a search is sent, so an item that is skipped or fails costs its
-    series nothing.
+    once a search is sent, and from a series' second failed search on, so a
+    skipped item or a single failure costs its series nothing.
 
     Args:
         dated: ``(last search, item)`` pairs, by id.
@@ -1885,6 +1885,7 @@ async def _run_upgrade_pass(
     item_offset: int | None = None
     turns = count(1)
     last_turn: dict[int, int] = {}
+    failed_series: set[int] = set()
     if instance.schedule.search_order == SearchOrder.random:
         random.shuffle(pool)  # nosec B311
     else:
@@ -2061,6 +2062,12 @@ async def _run_upgrade_pass(
                 item_label=candidate.label,
                 message=msg,
             )
+            if is_series_slice:
+                # One bad item costs its series nothing; a series that keeps
+                # failing would use up the scan budget of every cycle.
+                if item.series_id in failed_series:
+                    last_turn[item.series_id] = next(turns)
+                failed_series.add(item.series_id)
             continue
 
         await record_search_ref(ref, "upgrade")

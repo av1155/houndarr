@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
+from time import sleep
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -5261,16 +5262,21 @@ def test_edit_opens_at_the_top_after_an_earlier_visit(
     assert content.evaluate("el => el.scrollTop") == 0
 
 
+_SLOW_ERROR_SECONDS = 1.5
+
+
 class _SignInProxy(ThreadingHTTPServer):
     """A proxy in front of Houndarr whose sign-in lives on another host name by default.
 
     Once ``session_over`` is set, everything but the provider's page is
-    answered with a redirect to it, as Authelia and oauth2-proxy do.
+    answered with a redirect to it, as Authelia and oauth2-proxy do. Once
+    ``logs_down`` is set, the Logs page gets a 502, a full load of it slowly.
     """
 
     def __init__(self, houndarr_url: str) -> None:
         self.houndarr = urlsplit(houndarr_url).netloc
         self.session_over = Event()
+        self.logs_down = Event()
         super().__init__(("127.0.0.1", 0), _SignInProxyHandler)
         self.url = f"http://127.0.0.1:{self.server_port}"
         self.sign_in_url = f"http://localhost:{self.server_port}/provider"
@@ -5284,6 +5290,11 @@ class _SignInProxyHandler(BaseHTTPRequestHandler):
             self._send(200, [("Content-Type", "text/html")], b"<h1>Sign in to continue</h1>")
         elif self.server.session_over.is_set():
             self._send(302, [("Location", self.server.sign_in_url)], b"")
+        elif self.server.logs_down.is_set() and self.path == "/logs":
+            if self.headers.get("HX-Request") != "true":
+                sleep(_SLOW_ERROR_SECONDS)
+            with suppress(ConnectionError):  # the browser may have dropped the load
+                self._send(502, [("Content-Type", "text/html")], b"<h1>502 Bad Gateway</h1>")
         else:
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             upstream = HTTPConnection(self.server.houndarr, timeout=10)
@@ -5437,6 +5448,32 @@ def test_menu_click_that_gets_an_error_shows_that_page(
     page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
 
     expect(page.get_by_role("heading", name="502 Bad Gateway")).to_be_visible()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("step", ["back", "menu click"])
+def test_a_slow_error_page_does_not_replace_the_page_opened_since(
+    page: Page, sign_in_proxy: _SignInProxy, console_guard, step: str
+) -> None:
+    """Firefox and Safari went on loading the 502 page after Back had shown another one."""
+    for p in [*_BLOCKED_REQUEST_NOISE, r"Response Status Error Code 502"]:
+        console_guard.allow(p)
+    _nav_to(page, "Dashboard", "dashboard")
+    sign_in_proxy.logs_down.set()
+    # Playwright can wait for the load that is under way, so the page takes the step by itself.
+    page.evaluate(
+        """isBack => document.body.addEventListener('htmx:responseError', () => setTimeout(() => {
+            if (isBack) history.back();
+            else document.querySelector('.pill-nav a[href="/settings"]').click();
+        }, 300), { once: true })""",
+        step == "back",
+    )
+
+    page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+    page.wait_for_timeout(1000 * (_SLOW_ERROR_SECONDS + 1))
+
+    expect(page).to_have_url(f"{sign_in_proxy.url}/settings")
+    expect(page.locator('#app-content [data-page-key="settings"]')).to_have_count(1)
 
 
 @pytest.mark.integration

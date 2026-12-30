@@ -198,6 +198,22 @@ async def test_close_all_pools_closes_a_pool_opened_while_it_runs(
     _assert_workers_stopped(opened)
 
 
+async def test_close_all_pools_leaves_every_change_in_the_database_file(tmp_path: Path) -> None:
+    """A backup copies ``houndarr.db`` alone.  Two connections that close at once left the
+    changes in ``houndarr.db-wal`` in one of six runs."""
+    for run in range(40):
+        path = tmp_path / f"houndarr-{run}.db"
+        set_db_path(str(path))
+        async with get_db() as first, get_db() as second:
+            await first.execute("CREATE TABLE changes (id INTEGER)")
+            await first.commit()
+            await second.execute("SELECT id FROM changes")
+
+        await close_all_pools()
+
+        assert [p.name for p in tmp_path.glob(f"{path.name}*")] == [path.name]
+
+
 @pytest.mark.parametrize("ticks", [0, 1, 2, 3, 4])
 async def test_overlapping_close_all_pools_calls_both_return(
     opened: list[aiosqlite.Connection], tmp_path: Path, ticks: int

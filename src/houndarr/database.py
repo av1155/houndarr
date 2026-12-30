@@ -6,6 +6,7 @@ import logging
 import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from typing import cast
 
 import aiosqlite
@@ -377,16 +378,37 @@ def _get_or_create_pool() -> SQLiteConnectionPool:
     return pool
 
 
+async def _empty_wal(path: str) -> None:
+    """Move the changes a closed pool left in the -wal file into the database file.
+
+    SQLite does so when the last connection closes.  A pool closes all of its
+    connections at once, and each can take another one for the last.
+    """
+    if not Path(f"{path}-wal").exists():
+        return
+    try:
+        # mode=rw: a database deleted meanwhile must not come back empty.
+        uri = f"{Path(path).absolute().as_uri()}?mode=rw"
+        async with aiosqlite.connect(uri, uri=True) as conn:
+            await conn.execute("PRAGMA wal_checkpoint")
+    except Exception:
+        logger.exception("Error moving the last changes into the database file")
+
+
 async def close_all_pools() -> None:
     """Close every per-path pool, then any connection no pool handed out.
 
     The process can only exit, and the database files can only be deleted,
     once this has closed every connection.  The loop also closes a pool that
     a concurrent ``get_db()`` opens before the last pool has closed.
-    ``get_db()`` still works after the call and opens a new pool.
+    Last, what a -wal file still holds moves into its database file, so a
+    copy of that file alone is complete.  ``get_db()`` still works after the
+    call and opens a new pool.
     """
+    paths = []
     while _pools:
-        _, pool = _pools.popitem()
+        path, pool = _pools.popitem()
+        paths.append(path)
         try:
             await pool.close()
         except Exception:
@@ -400,6 +422,8 @@ async def close_all_pools() -> None:
             await conn.close()
         except Exception:
             logger.exception("Error closing SQLite connection")
+    for path in paths:
+        await _empty_wal(path)
 
 
 @asynccontextmanager

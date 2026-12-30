@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When Sonarr or another app refuses a request, the dashboard and the logs now show one short line instead of a long error text. (#992)
 - A slow DNS server no longer freezes every page during a connection test. (#1060)
 - Stopping the container no longer hangs when an app or your DNS server doesn't answer. (#1054, #1060)
+- A backup of `houndarr.db` made after stopping Houndarr now always holds the latest changes. (#1085)
 - When your DNS server doesn't answer, Houndarr's page no longer stays away for up to 40 seconds after a start. (#1085)
 - A password longer than 72 characters now gets a clear message instead of an error. (#1053)
 - Sending a password from a Settings page that loaded only partly no longer puts it in the address bar. If you ever saw it there, change your password. (#1055)

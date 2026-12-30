@@ -50,6 +50,13 @@ def _wait_for_htmx_idle(page: Page) -> None:
     ).to_have_count(0)
 
 
+def _wait_until_restored_settings_react(page: Page) -> None:
+    """htmx wires a page Back restored after it shows it; a click before that does nothing."""
+    page.wait_for_function(
+        "() => 'htmx-internal-data' in document.querySelector('[data-open-add-instance-modal]')"
+    )
+
+
 def _expect_dialog_ready(page: Page, form: Locator) -> None:
     """Wait for the instance dialog's form and for htmx to wire its controls.
 
@@ -2511,6 +2518,7 @@ def test_error_toast_handed_over_after_history_restore(
         page.go_back()
         page.wait_for_url(re.compile(r"/settings$"))
         expect(page.locator("#add-instance-modal > .toast")).to_have_count(1)
+        _wait_until_restored_settings_react(page)
 
         _fail_test_connection_in_add_modal(page, mock_sonarr_url)
         _close_add_modal_and_expect_page_toast(page)
@@ -2770,6 +2778,7 @@ def test_tooltips_show_after_history_restores(logged_in_page: Page) -> None:
     _nav_to(page, "Settings", "settings")
     hover_first_tooltip()
     _back_forward_back_onto_settings(page)
+    _wait_until_restored_settings_react(page)
     hover_first_tooltip()
     expect(page.locator("#app-tooltip")).to_have_count(1)
 

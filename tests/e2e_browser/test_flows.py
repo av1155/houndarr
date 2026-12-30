@@ -5431,6 +5431,39 @@ def test_menu_click_that_gets_an_error_shows_that_page(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("action", ["menu click", "change"])
+def test_a_page_left_during_the_check_for_an_answer_shows_no_message(
+    logged_in_page: Page, houndarr_url: str, console_guard, action: str
+) -> None:
+    """Safari ends the requests of a page that is left, and Back brought the message with it."""
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    _open_admin_dropdown(page)
+    checks: list[Route] = []
+
+    def cut_off(route: Route) -> None:
+        if route.request.headers.get("hx-request") == "true":
+            route.abort("failed")
+        else:
+            checks.append(route)
+
+    page.route(re.compile(r"/(logs|settings|settings/.*)$"), cut_off)
+    if action == "menu click":
+        page.locator(".pill-nav").get_by_role("link", name="Logs", exact=True).click()
+    else:
+        _flip_switch(page, "Automatically check for new releases")
+    check = _wait_for_held(page, checks)
+    _leave_and_come_back(page)
+    check.abort("failed")
+    page.wait_for_timeout(500)
+
+    # A message would stay for over three seconds.
+    expect(page.locator("#toast")).to_be_hidden(timeout=500)
+
+
+@pytest.mark.integration
 def test_late_error_of_an_earlier_menu_click_leaves_the_newer_page(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:

@@ -201,18 +201,28 @@ window.__houndarrAppController = new AbortController();
   const SIGNED_OUT_MESSAGE = 'Your sign-in has ended. Reload the page to sign in again.';
   const REDIRECT_CHECK_MS = 3000;
 
+  let timesLeft = 0;
+  window.addEventListener('pagehide', function () {
+    timesLeft += 1;
+  }, { signal });
+
   // A sign-in proxy answers a request without a session with a redirect to its own host. The
   // browser refuses to follow that for a script, which then looks the same as no answer at all.
+  // Null when the page was left meanwhile: that cuts this check off too, and a message about it
+  // would greet whoever comes back.
   async function isSentElsewhere(path) {
+    const leftBefore = timesLeft;
+    let isElsewhere = false;
     try {
       const answer = await fetch(path, {
         redirect: 'manual',
         signal: AbortSignal.timeout(REDIRECT_CHECK_MS),
       });
-      return answer.type === 'opaqueredirect';
+      isElsewhere = answer.type === 'opaqueredirect';
     } catch {
-      return false;
+      // No answer at all.
     }
+    return timesLeft === leftBefore ? isElsewhere : null;
   }
 
   let lastPageChange = null;
@@ -222,6 +232,7 @@ window.__houndarrAppController = new AbortController();
 
   async function toastNoAnswer() {
     const signedOut = await isSentElsewhere(window.location.href);
+    if (signedOut === null) return;
     showToast(signedOut ? SIGNED_OUT_MESSAGE : UNREACHABLE_MESSAGE);
   }
 
@@ -238,7 +249,7 @@ window.__houndarrAppController = new AbortController();
     const signedOut = await isSentElsewhere(path);
     // Another click or the back button since then has the last word.
     if (evt.detail.xhr !== lastPageChange || window.location.href !== from) return;
-    if (window.__houndarrPendingRestore) return;
+    if (window.__houndarrPendingRestore || signedOut === null) return;
     if (signedOut) window.location.assign(path);
     else showToast(UNREACHABLE_MESSAGE);
   }, { signal });

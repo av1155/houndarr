@@ -5498,6 +5498,36 @@ def test_a_save_retried_during_the_check_for_an_answer_shows_no_message(
 
 
 @pytest.mark.integration
+def test_a_dialog_opened_during_the_check_for_an_answer_shows_no_message(
+    logged_in_page: Page, houndarr_url: str, console_guard
+) -> None:
+    """The message about the lost first click would lie over the dialog the second one opened."""
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    checks: list[Route] = []
+    page.route(re.compile(r"/settings$"), checks.append)
+    page.route(
+        re.compile(r"/settings/instances/add-form$"),
+        lambda route: route.abort("failed"),
+        times=1,
+    )
+    add_button = page.get_by_role("button", name=re.compile(r"add\s*instance", re.I)).first
+    add_button.click()
+    check = _wait_for_held(page, checks)
+
+    add_button.click()
+    expect(page.locator("dialog#add-instance-modal[open] form")).to_be_visible()
+    check.abort("failed")
+    page.wait_for_timeout(500)
+
+    # A message would stay for over three seconds, and in the open dialog.
+    toasts = page.locator("#toast:visible, #add-instance-modal > .toast:visible")
+    assert toasts.count() == 0, toasts.all_inner_texts()
+
+
+@pytest.mark.integration
 def test_a_lost_reset_is_reported_after_another_action_in_the_same_dialog(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:

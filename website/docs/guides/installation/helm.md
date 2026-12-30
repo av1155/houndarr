@@ -65,6 +65,8 @@ helm upgrade houndarr oci://ghcr.io/av1155/charts/houndarr \
 
 `--reset-then-reuse-values` keeps your overrides and picks up defaults that the new chart version adds. Plain `--reuse-values` also reuses the old chart's defaults, so new keys stay unset.
 
+Kubernetes doesn't replace a pod that never became ready. If yours didn't, delete it after the upgrade: `kubectl delete pod -n houndarr houndarr-0`.
+
 To switch to `securityMode=nonroot`, first run the steps of [Migrating from PUID/PGID](./kubernetes#non-root-alternative-with-securitycontext), with `helm upgrade` in place of the last one. An install that was non-root before 1.15.0 needs [one command for the master key](./kubernetes#updating) after the update.
 
 :::danger

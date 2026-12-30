@@ -225,7 +225,8 @@ networks:
 `houndarr.conf` is the [Nginx example](#example-nginx). Another proxy
 takes the same `networks:` lines. Let it forward to `houndarr:8877`: if
 it goes through the server's own address, Houndarr sees Docker's gateway
-in place of the proxy.
+in place of the proxy. If the proxy serves other apps too, put them on
+this network as well.
 
 Any private range that no other network uses will do. Docker hands out
 addresses from the start of the range, so pick one near the end.
@@ -235,7 +236,9 @@ in Houndarr's file write `external: true` in place of the `ipam:` lines.
 
 Houndarr is in this network only. If it reaches Sonarr or another app by
 container name, add the network they share, such as `default`, but keep
-the proxy out of that one.
+the proxy out of that one. With Traefik, also give Houndarr the label
+`traefik.docker.network=proxy`. Without it Traefik picks one of the two
+networks at random, and Houndarr can stop answering after a restart.
 
 Docker can't give a range to a network you already have: Compose stops
 the proxy and then fails. Run `docker compose down` for every app on

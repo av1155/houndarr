@@ -526,7 +526,8 @@ function initDashboardPage() {
     // "am I about to get banned by my indexer" signal: #1 research-
     // identified trust anxiety and Huntarr's single most-praised
     // widget pre-incident.  Reads "Unlimited" when missing searches are
-    // on with hourly_cap=0, since the denominator is meaningless.
+    // on with hourly_cap=0 or no search that is on has a limit, since the
+    // denominator is meaningless, and "Off" when no search is on.
     function renderBudgetBar(inst) {
       if (!inst.enabled || inst.active_error) {
         return '';
@@ -537,31 +538,35 @@ function initDashboardPage() {
       // the dashboard never under-reports the effective cap before the
       // first post-upgrade poll lands.
       const missingOn = inst.missing_enabled !== false;
-      if (missingOn && hourlyCap <= 0) {
-        // hourly_cap=0 means the user disabled the ceiling.  We still
-        // emit the budget slot so two cards in the same grid row stay
-        // the same height (the cooldown box above has flex:1 1 auto
-        // and would otherwise swell to absorb the missing bar).
-        const tip = 'Hourly Cap is 0, so missing searches have no hourly limit.';
-        return `
-<div class="dash-card__budget dash-card__budget--unlimited" data-tip="${escapeHtml(tip)}">
-  <dt class="dash-card__budget-label">Hourly budget</dt>
-  <dd class="dash-card__budget-value">Unlimited</dd>
-  <div class="dash-card__budget-bar" aria-hidden="true">
-    <span class="dash-card__budget-fill"></span>
-  </div>
-</div>`;
-      }
       // Mirrors _UPGRADE_HOURLY_CAP_HARD_CAP in engine/search_loop.py.
       const upgradeCap = Math.min(5, toNumber(inst.upgrade_hourly_cap));
       const effectiveCap =
         (missingOn ? hourlyCap : 0)
         + (inst.cutoff_enabled ? toNumber(inst.cutoff_hourly_cap) : 0)
         + (inst.upgrade_enabled ? upgradeCap : 0);
+      const missingUncapped = missingOn && hourlyCap <= 0;
+      if (missingUncapped || effectiveCap <= 0) {
+        // We still emit the budget slot so two cards in the same grid
+        // row stay the same height (the cooldown box above has
+        // flex:1 1 auto and would otherwise swell to absorb the
+        // missing bar).
+        const anyOn = missingOn || inst.cutoff_enabled || inst.upgrade_enabled;
+        let tip = 'Every search is switched off for this instance.';
+        if (missingUncapped) tip = 'Hourly Cap is 0, so missing searches have no hourly limit.';
+        else if (anyOn) tip = 'None of the searches that are on has an hourly limit.';
+        return `
+<div class="dash-card__budget dash-card__budget--unlimited" data-tip="${escapeHtml(tip)}">
+  <dt class="dash-card__budget-label">Hourly budget</dt>
+  <dd class="dash-card__budget-value">${anyOn ? 'Unlimited' : 'Off'}</dd>
+  <div class="dash-card__budget-bar" aria-hidden="true">
+    <span class="dash-card__budget-fill"></span>
+  </div>
+</div>`;
+      }
       const used = Math.max(0, toNumber(inst.searches_last_hour));
-      const pct = effectiveCap > 0 ? Math.min(100, (used / effectiveCap) * 100) : 0;
+      const pct = Math.min(100, (used / effectiveCap) * 100);
       const level = pct >= 80 ? 'danger' : pct >= 50 ? 'warning' : 'eligible';
-      const atCap = effectiveCap > 0 && used >= effectiveCap;
+      const atCap = used >= effectiveCap;
       // Short sentence shown in the shared tooltip on hover; aria
       // label keeps the detailed breakdown for screen readers.
       const tip = 'First number: searches in the last hour. Second number: the hourly limits of all searches that are on, added together. A search with no limit adds nothing to it.';

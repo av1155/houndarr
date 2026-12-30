@@ -262,6 +262,27 @@ async def test_an_item_still_on_its_list_keeps_its_kind_while_in_the_upgrade_poo
 
 
 @pytest.mark.asyncio()
+async def test_upgrade_cooldowns_wait_for_the_pass_to_be_switched_on_again(
+    seeded_instance: None,
+) -> None:
+    """Off, no upgrade list is read, so only an item that is wanted again loses its row."""
+    for item_id in (300, 301, 302):
+        await _seed_cooldown(1, item_id, "episode", "upgrade")
+    await _seed_cooldown(1, 303, "episode", "missing")
+    sets = ReconcileSets(
+        missing=frozenset({("episode", 301)}),
+        cutoff=frozenset({("episode", 302)}),
+        upgrade=frozenset(),
+    )
+
+    removed = await reconcile_cooldowns(1, sets, upgrade_enabled=False)
+
+    assert removed == 3
+    async with get_db() as conn, conn.execute("SELECT item_id FROM cooldowns") as cur:
+        assert [int(r["item_id"]) for r in await cur.fetchall()] == [300]
+
+
+@pytest.mark.asyncio()
 async def test_batched_move_and_delete_log_one_line(
     seeded_instance: None, caplog: pytest.LogCaptureFixture
 ) -> None:

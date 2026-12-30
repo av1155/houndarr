@@ -27,9 +27,9 @@ async def _seed_widget_status_rows() -> None:
             """
             INSERT INTO instances (
                 id, name, type, url, encrypted_api_key, enabled,
-                monitored_total, unreleased_count
+                upgrade_enabled, monitored_total, unreleased_count
             )
-            VALUES (1, 'Widget Sonarr', 'sonarr', 'http://sonarr:8989', '', 1, 10, 1)
+            VALUES (1, 'Widget Sonarr', 'sonarr', 'http://sonarr:8989', '', 1, 1, 10, 1)
             """
         )
         await conn.executemany(

@@ -7,8 +7,8 @@ Five functions cover the full surface:
 - :func:`fetch_active_cooldown_searched_at`: the active-window read of the
   missing and cutoff passes, which returns the stored timestamp and passes
   over a row only the upgrade pass waits on.
-- :func:`fetch_last_searches`: the date of every item's last search, for
-  the upgrade pass to take the oldest first.
+- :func:`fetch_last_searches`: the date and the pass of every item's last
+  search, for the upgrade pass to take the oldest first.
 - :func:`upsert_cooldown`: the ``INSERT ... ON CONFLICT ... DO
   UPDATE`` that records a freshly-searched item.
 - :func:`delete_cooldowns_for_instance`: the admin "reset cooldowns"
@@ -151,25 +151,47 @@ async def fetch_active_cooldown_searched_at(ref: ItemRef, cooldown_days: int) ->
     return str(row["searched_at"]) if row else None
 
 
-async def fetch_last_searches(instance_id: int) -> dict[tuple[str, int], str]:
-    """Return ``searched_at`` of every cooldown row of an instance, expired ones too.
+async def fetch_last_searches(instance_id: int) -> dict[tuple[str, int], tuple[str, str]]:
+    """Return the last search of every cooldown row of an instance, expired ones too.
+
+    The reconciler moves the row of a missing or cutoff search to the
+    upgrade pass, so the log says which pass sent the search.  A row whose
+    log entry is gone (retention, or Clear all logs) says it itself.
 
     Args:
         instance_id: Owning instance primary key.
 
     Returns:
-        Map of ``(item_type, item_id)`` to the date of the item's last
-        search.  An item without a row was never searched, or its row was
-        deleted since.
+        Map of ``(item_type, item_id)`` to the date of the item's last search
+        and its ``search_kind``.  An item without a row was never searched,
+        or its row was deleted since.
     """
     async with (
         get_db() as db,
         db.execute(
-            "SELECT item_type, item_id, searched_at FROM cooldowns WHERE instance_id = ?",
+            """
+            SELECT c.item_type, c.item_id, c.searched_at,
+                   COALESCE(
+                       (SELECT sl.search_kind
+                          FROM search_log sl
+                         WHERE sl.instance_id = c.instance_id
+                           AND sl.item_id     = c.item_id
+                           AND sl.item_type   = c.item_type
+                           AND sl.action      = 'searched'
+                         ORDER BY sl.timestamp DESC, sl.id DESC
+                         LIMIT 1),
+                       c.search_kind
+                   ) AS search_kind
+              FROM cooldowns c
+             WHERE c.instance_id = ?
+            """,
             (instance_id,),
         ) as cur,
     ):
-        return {(row["item_type"], row["item_id"]): row["searched_at"] async for row in cur}
+        return {
+            (row["item_type"], row["item_id"]): (row["searched_at"], row["search_kind"])
+            async for row in cur
+        }
 
 
 async def upsert_cooldown(ref: ItemRef, search_kind: str) -> None:

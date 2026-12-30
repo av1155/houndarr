@@ -10,8 +10,9 @@ import Image from '@theme/IdealImage';
 
 Use Homepage's `customapi` widget when you want Houndarr on the same
 dashboard as the rest of your stack. The widget reads Houndarr's
-key-gated `/api/v1/widget` endpoint and displays the same library-health
-rollup that the Houndarr dashboard uses.
+key-gated `/api/v1/widget` endpoint. It displays the same eligible,
+gated and unreleased totals as the Houndarr dashboard, and how many
+searches ran in the last seven days.
 
 <Image
   img={require('@site/static/img/screenshots/houndarr-homepage-widget.png')}
@@ -111,7 +112,7 @@ listed in the [Widget API reference](/docs/reference/widget-api).
 |---------|-------|
 | Homepage shows a connection error | Make sure `widget.url` is reachable from the Homepage server or container. The browser-facing `href` can use a different host. |
 | The curl test returns `401` | The `X-Api-Key` header is missing, invalid, regenerated, or revoked. Use the saved current key or generate a new one. |
-| The curl test returns `429` | Too many failed key attempts came from the same client IP. Wait 60 seconds and retry with the current key. |
+| The curl test returns `429` | This key is wrong too, after several wrong ones from the same address. The current key works right away. |
 | Totals are zero | Confirm Houndarr has enabled, healthy instances and that its dashboard shows library data. |
 
 ## Proxy auth mode
@@ -120,6 +121,7 @@ listed in the [Widget API reference](/docs/reference/widget-api).
 proxy auth modes. Homepage does not need a browser session, proxy-auth
 header, or CSRF token. It only needs the `X-Api-Key` header.
 
-See [API keys](/docs/reference/api-keys) for the key lifecycle and
-[SSO Proxy Auth](/docs/guides/sso-proxy-auth#api-key-endpoints-in-proxy-mode)
-for the proxy-mode trust model.
+If `widget.url` is your public address, the identity provider stops
+Homepage first; let the widget's path through as shown in
+[SSO Proxy Auth](/docs/guides/sso-proxy-auth#api-key-endpoints-in-proxy-mode).
+See [API keys](/docs/reference/api-keys) for the key lifecycle.

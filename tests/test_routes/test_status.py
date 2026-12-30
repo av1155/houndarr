@@ -314,6 +314,15 @@ async def _seed_cooldown(
         await conn.commit()
 
 
+async def _switch_on_cutoff_and_upgrade(instance_id: int) -> None:
+    async with get_db() as conn:
+        await conn.execute(
+            "UPDATE instances SET cutoff_enabled = 1, upgrade_enabled = 1 WHERE id = ?",
+            (instance_id,),
+        )
+        await conn.commit()
+
+
 def test_status_envelope_shape(app: TestClient) -> None:
     _login(app)
     _create_instance(app)
@@ -851,15 +860,7 @@ def test_status_v2_unlocking_next_keys_window_by_kind(app: TestClient) -> None:
     iid = _create_instance(app)
 
     # Enable cutoff + upgrade on the seeded instance so their windows matter.
-    async def _enable_passes() -> None:
-        async with get_db() as conn:
-            await conn.execute(
-                "UPDATE instances SET cutoff_enabled = 1, upgrade_enabled = 1 WHERE id = ?",
-                (iid,),
-            )
-            await conn.commit()
-
-    asyncio.run(_enable_passes())
+    asyncio.run(_switch_on_cutoff_and_upgrade(iid))
     now = datetime.now(UTC)
     searched_at = (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     # Seed three rows (one per kind) at the same searched_at so only the
@@ -896,6 +897,7 @@ def test_status_v2_unlocking_next_keys_window_by_kind(app: TestClient) -> None:
 def test_status_v2_cooldown_breakdown_splits_by_kind(app: TestClient) -> None:
     _login(app)
     iid = _create_instance(app)
+    asyncio.run(_switch_on_cutoff_and_upgrade(iid))
     # seed a searched row of each kind per item, then cooldown rows for each
     now = datetime.now(UTC)
     asyncio.run(
@@ -960,6 +962,7 @@ def test_status_counts_only_cooldowns_inside_their_window(app: TestClient) -> No
     """The engine searches an item again once its pass's window passes, so it is not gated."""
     _login(app)
     iid = _create_instance(app)
+    asyncio.run(_switch_on_cutoff_and_upgrade(iid))
     # Defaults: cooldown_days=14, cutoff_cooldown_days=21, upgrade_cooldown_days=90.
     for item_id, kind, days_ago in [
         (601, "missing", 13.0),
@@ -976,6 +979,20 @@ def test_status_counts_only_cooldowns_inside_their_window(app: TestClient) -> No
     assert body["cooldown_breakdown"] == {"missing": 1, "cutoff": 1, "upgrade": 1}
     assert body["cooldown_total"] == 3
     assert {r["item_id"] for r in body["unlocking_next"]} == {601, 603, 605}
+
+
+def test_status_leaves_out_upgrade_cooldowns_while_upgrade_search_is_off(app: TestClient) -> None:
+    """They are kept for when it is switched on again, and hold nothing back until then."""
+    _login(app)
+    iid = _create_instance(app)
+    for item_id, kind in [(611, "missing"), (612, "upgrade")]:
+        asyncio.run(_seed_cooldown(iid, item_id, "episode", days_ago=1.0, search_kind=kind))
+
+    body = app.get("/api/status").json()["instances"][0]
+
+    assert body["cooldown_breakdown"] == {"missing": 1, "cutoff": 0, "upgrade": 0}
+    assert body["cooldown_total"] == 1
+    assert [r["item_id"] for r in body["unlocking_next"]] == [611]
 
 
 def test_status_counts_a_cooldown_whose_time_does_not_parse(app: TestClient) -> None:

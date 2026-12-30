@@ -262,10 +262,10 @@
           </select>
           <p class="mt-1 text-xs text-slate-500"
              data-whisparr_v2-only="true"
-             {% if not is_edit or instance.core.type.value != 'whisparr_v2' %}style="display:none;"{% endif %}>Sonarr-based, focuses on studios.<br>Docker: <code class="text-slate-400">hotio/whisparr:latest</code></p>
+             {% if not is_edit or instance.core.type.value != 'whisparr_v2' %}style="display:none;"{% endif %}>Sonarr-based, focuses on studios.<br>Docker: <code class="text-slate-400">ghcr.io/hotio/whisparr:latest</code></p>
           <p class="mt-1 text-xs text-slate-500"
              data-whisparr_v3-only="true"
-             {% if not is_edit or instance.core.type.value != 'whisparr_v3' %}style="display:none;"{% endif %}>Radarr-based, focuses on scenes.<br>Docker: <code class="text-slate-400">hotio/whisparr:v3</code></p>
+             {% if not is_edit or instance.core.type.value != 'whisparr_v3' %}style="display:none;"{% endif %}>Radarr-based, focuses on scenes.<br>Docker: <code class="text-slate-400">ghcr.io/hotio/whisparr:v3</code></p>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-400 mb-1.5 uppercase tracking-wide" for="{{ form_id }}-url">URL</label>

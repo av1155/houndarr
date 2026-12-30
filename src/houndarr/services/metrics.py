@@ -182,7 +182,9 @@ SELECT
        AND sl.action = 'searched'
      ORDER BY sl.timestamp DESC LIMIT 1) AS item_label
 FROM cooldowns c
+JOIN instances i ON i.id = c.instance_id
 WHERE c.instance_id IN ({placeholders})
+  AND (c.search_kind IS NOT 'upgrade' OR i.upgrade_enabled)
 """
 
 EMPTY_METRICS: dict[str, Any] = {
@@ -697,7 +699,8 @@ async def gather_cooldown_data(
     for the row (``missing`` -> ``cooldown_days``, ``cutoff`` ->
     ``cutoff_cooldown_days``, ``upgrade`` -> ``upgrade_cooldown_days``),
     so upgrade-kind rows keep the long 90-day default instead of
-    collapsing to the 14-day missing-pass minimum.
+    collapsing to the 14-day missing-pass minimum.  While upgrade search
+    is off its rows hold nothing back and are left out.
 
     ``unlocking_next`` surfaces three of those rows that represent
     the schedule: the soonest to unlock, the median, and the latest.

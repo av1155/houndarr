@@ -561,6 +561,8 @@ class AppSettings:
             List of error messages.  Empty means the configuration is valid.
         """
         errors: list[str] = []
+        # Reports an entry that can't be used now, not at the first sign-in.
+        self.trusted_proxy_set()
         url_base_error = _url_base_error(self.url_base)
         if url_base_error:
             errors.append(url_base_error)
@@ -596,7 +598,7 @@ class AppSettings:
             elif not self.trusted_proxy_set():
                 errors.append(
                     "HOUNDARR_TRUSTED_PROXIES has no entry that can be used; list the proxy's IP "
-                    "address or subnet, such as 172.18.0.5 or 172.18.0.0/16, not its name"
+                    "address, such as 172.18.0.5, not its name"
                 )
         return errors
 

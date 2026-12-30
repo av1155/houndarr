@@ -174,6 +174,9 @@ once per cycle. Two cycle-level info rows can appear:
   passes, passes without labels still run, the cycle then logs an
   error, and the next cycle tries again.
 
+On Sonarr and Whisparr v2, the upgrade pass drops filtered series before
+it picks the ones for a cycle, so it writes no rows for them.
+
 See [Instance Settings > Tag filter](/docs/reference/instance-settings#tag-filter)
 for the field reference and the per-app tag-source mapping.
 

@@ -168,8 +168,8 @@ class SonarrClient(ArrClient):
     async def get_episodes(self, series_id: int) -> list[LibraryEpisode]:
         """Return all episodes for a series with file and cutoff metadata.
 
-        Calls ``GET /api/v3/episode`` with ``seriesId``,
-        ``includeEpisodeFile=true``, and ``includeSeries=true``.
+        On app versions that leave the series out of the episode list,
+        the title is empty and there are no tags.
 
         Args:
             series_id: Sonarr series ID.
@@ -177,13 +177,8 @@ class SonarrClient(ArrClient):
         Returns:
             List of :class:`LibraryEpisode` dataclasses.
         """
-        records = await self._get(
-            "/api/v3/episode",
-            seriesId=series_id,
-            includeEpisodeFile="true",
-            includeSeries="true",
-        )
-        return [_parse_library_episode(SonarrLibraryEpisode.model_validate(r)) for r in records]
+        episodes = await self._get_series_episodes(series_id, SonarrLibraryEpisode)
+        return [_parse_library_episode(e) for e in episodes]
 
 
 # Parsing helpers

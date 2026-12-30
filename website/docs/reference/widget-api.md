@@ -93,8 +93,8 @@ Expected header on the `401` response:
 WWW-Authenticate: ApiKey
 ```
 
-After repeated failed key attempts, wait for the lockout window named
-by the response header before retrying:
+After several wrong keys from the same address, Houndarr answers further
+wrong ones with `429` and this header. The current key works right away:
 
 ```http
 Retry-After: 60

@@ -13,43 +13,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Action needed for some reverse proxies:** list your proxy's IP address in `HOUNDARR_TRUSTED_PROXIES`, or signing in can fail. You're affected if it connects from `127.0.0.1`, if you set `FORWARDED_ALLOW_IPS` (now ignored), or if you use several proxies (list all) with Houndarr's own sign-in. Everyone else can skip this, and the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#trusted-proxies) shows how to fill in the list. (#1056)
+- **Action needed for some reverse proxies:** list your proxy's IP address in `HOUNDARR_TRUSTED_PROXIES`, or signing in can fail. You can skip this unless it connects from `127.0.0.1`, you set `FORWARDED_ALLOW_IPS` (now ignored), or you have several proxies, such as Cloudflare and Nginx. With Houndarr's own sign-in, list all of them, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#trusted-proxies) shows. (#1056)
+- **Action needed for some proxy sign-ins:** if `HOUNDARR_TRUSTED_PROXIES` holds a whole Docker network, as in our old examples, list only your proxy's IP address. Otherwise, anyone who reaches port 8877 may be able to sign in under any name. If the proxy runs in Docker, stop publishing that port too, as the [reverse proxy guide](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#give-the-proxy-a-fixed-address) shows. (#1086)
 - The container log now sums up each type of search, and the total at the end counts all of them. If you use a tool that reads this log, check that it still works. (#992, #993)
 - The help texts in the app are now written in plain words. (#1083)
 
 ### Fixed
 
-- With upgrade search on, Houndarr no longer passes over some Sonarr and Whisparr v2 series for weeks. (#1043)
-- In Chronological order, upgrade searches no longer stall when a tag filter skips most of the library. (#1042)
+- With upgrade search on, Houndarr no longer passes over some Sonarr and Whisparr v2 series. (#1043)
+- Upgrade searches no longer stall when a tag filter skips most of the library. (#1042, #1085)
+- Upgrade search now also works with Sonarr before 4.0.10 and Whisparr v2 before 2.2.0. It never found anything there. (#1085)
 - Upgrade search now waits for its cooldown, 90 days by default, before it searches a freshly imported item again. This only works when upgrade search uses the same mode, such as season or artist, as the search that found the item. (#1040)
 - Switching to season, artist or author search while Houndarr is refreshing its data no longer makes it send the same search twice. (#1041)
+- Turning upgrade search off, or resetting the instance settings, no longer makes Houndarr repeat recent upgrade searches once it is on again. (#1085)
+- On Sonarr, a season numbered by year, such as 2003, no longer keeps a season of another show from being searched. (#1085)
 - On Readarr, tag filters now work for upgrade searches. An include filter skipped every book, and an exclude filter skipped none. (#1026)
 - On Whisparr v3, missing and cutoff searches in Chronological order now go oldest to newest, and scenes without a date no longer use up searches. (#1027, #1037)
 - On Whisparr v3, missing search now leaves out items without a year, as Whisparr does, so Wanted on the dashboard may go down. (#1037)
 - Coming back to Houndarr with the browser's Back button no longer leaves buttons dead or, in Safari, shows a false connection error. (#1068, #1078)
-- After you've been signed out, the next click now opens the sign-in page instead of squeezing the form into the current one. (#1078)
+- With Houndarr's own sign-in, a click after you've been signed out now opens the sign-in page instead of squeezing it into the current one. (#1078)
 - On phones, dialogs and buttons in Settings and long instance names now fit the screen, and iPhones no longer zoom in on text fields. (#1066, #1078)
 - On phones, the message after a refused password change is no longer hidden below the screen. (#1069)
+- An instance's settings now always open at the top. (#1085)
 - In Settings, the Tab key now stays inside an open pop-up, and the cursor no longer jumps between fields in the Factory reset dialog. (#999, #1078)
 - When an app answers a connection test with an error, the message now says what to check, for example Sonarr's Allowed Hosts setting. (#1028)
-- When Sonarr or another app refuses a request, the dashboard and the logs now show one short line instead of a long error text. (#992)
+- The connection test no longer accepts a Whisparr address as Radarr or Sonarr. If yours is set up that way, change its type the next time you edit it. (#1085)
+- When Sonarr or another app refuses a request, the dashboard, Logs page and container log now show one short line instead of a long error. (#992, #1085)
 - A slow DNS server no longer freezes every page during a connection test. (#1060)
 - Stopping the container no longer hangs when an app or your DNS server doesn't answer. (#1054, #1060)
+- A backup of `houndarr.db` made after stopping Houndarr now always holds the latest changes. (#1085)
+- When your DNS server doesn't answer, Houndarr's page no longer stays away for up to 40 seconds after a start. (#1085)
 - A password longer than 72 characters now gets a clear message instead of an error. (#1053)
-- Sending a password from a Settings page that loaded only partly no longer puts it in the address bar. If you ever saw it there, change your password. (#1055)
 - The Cutoff label on the dashboard no longer shows the wrong cooldown when you point at it. (#1002)
+- On the dashboard, Hourly budget no longer shows a wrong limit when missing search is off or Upgrade Hourly Cap is above 5. (#1083, #1085)
 - Every issue number in What's new is now a link, even when an entry has several. (#994)
 - Setting `WEB_CONCURRENCY` no longer makes Houndarr search more often than your settings allow, or fail to start. The variable is now ignored, so you can remove it. (#991)
+- `PUID` values such as 33 or 65534 no longer keep the container from starting, and `PGID` 100 now works with `PUID` 1000. (#1086)
+- The Helm chart now installs with Flux's default settings, and works when you change only `service.port` or `HOUNDARR_PORT`. Its non-root mode now runs in namespaces with the restricted Pod Security Standard. (#1086)
 - With proxy sign-in, a proxy that connects from `127.0.0.1` now works once you list it as trusted. (#1056)
 - With proxy sign-in, names with accents or in other alphabets now show correctly and can confirm a factory reset. (#1057)
 - With proxy sign-in, Houndarr now stops at startup when a proxy setting can't work, instead of turning everyone away. The container log says what to fix. (#1058)
+- With proxy sign-in, a menu click after your provider has signed you out now opens its sign-in page. Before, nothing happened. (#1085)
+- With proxy sign-in, What's new no longer opens by itself on a new install. (#1085)
 
 ### Security
 
 - A visitor who isn't signed in can no longer freeze Houndarr or fill its memory by sending a specially made or very large form. Update soon if strangers can reach your sign-in page. [CVE-2026-155725](https://osv.dev/vulnerability/CVE-2026-155725), [CVE-2026-149228](https://osv.dev/vulnerability/CVE-2026-149228) (#1024, #1059)
-- Behind a reverse proxy, a visitor can no longer get unlimited sign-in tries by faking their IP address. For full protection, list only your proxies in `HOUNDARR_TRUSTED_PROXIES`, not a whole Docker or home network. (#1056)
-- With proxy sign-in, another program on the same machine can no longer sign in under any name, unless you trust its address, such as `127.0.0.1`. This affected installs without Docker, with host networking, or sharing another container's network. (#1056)
+- Behind most reverse proxies, a visitor can no longer get unlimited sign-in tries by faking their IP address. For full protection, list only your proxies in `HOUNDARR_TRUSTED_PROXIES`, not a whole Docker or home network, and with Nginx Proxy Manager add [one more setting](https://av1155.github.io/houndarr/docs/guides/reverse-proxy#nginx-proxy-manager). (#1056)
+- With proxy sign-in, another program on the same machine can no longer sign in under any name, unless you trust its address, such as `127.0.0.1`. This affected installs without Docker, with host networking, or sharing another container's network. With `FORWARDED_ALLOW_IPS=*`, anyone who reached port 8877 could do it. (#1056)
+- Sending a password from a Settings page that loaded only partly no longer puts it in the address bar, browser history and proxy log. If you ever saw it there, change your password. (#1055)
 - With proxy sign-in, a visitor who is turned away can no longer write fake lines into the container log. (#1061)
+- The container image fixes two security holes in its base system. Only someone who could already run commands inside the container could have used them. [CVE-2026-136270](https://osv.dev/vulnerability/CVE-2026-136270), [CVE-2026-150246](https://osv.dev/vulnerability/DEBIAN-CVE-2026-150246) (#1004)
 
 ---
 

@@ -22,7 +22,7 @@ from houndarr.cache_headers import CacheControlMiddleware
 from houndarr.config import get_settings, unresolved_timezone
 from houndarr.crypto import ensure_master_key
 from houndarr.database import (
-    close_all_pools,
+    close_database,
     get_db,
     init_db_migrations,
     init_db_schema,
@@ -205,7 +205,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
         except Exception:
             logger.exception("Error stopping background work")
         finally:
-            await close_all_pools()
+            await close_database()
 
 
 async def _stop_background_work(app: FastAPI) -> None:

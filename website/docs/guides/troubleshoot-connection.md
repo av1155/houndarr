@@ -48,13 +48,22 @@ Checks:
 5. Default internal ports: Sonarr 8989, Radarr 7878, Lidarr 8686,
    Readarr 8787, Whisparr v2 and v3 both 6969.
 6. When the *arr instance runs directly on the container host
-   rather than in the same stack, use
+   rather than in the same stack, use the host's own address, such as
+   `http://192.168.1.10:<port>`, or
    `http://host.docker.internal:<port>` (Docker) or
-   `http://host.containers.internal:<port>` (Podman). Both are
-   runtime-provided aliases for the host and use the published
-   port on the host side.
-7. Check that the URL does not have a trailing slash.
-8. When **Test Connection** names an HTTP status, the *arr or a proxy
+   `http://host.containers.internal:<port>` (Podman). All three use
+   the published port on the host side. On Linux, Docker knows
+   `host.docker.internal` only when you add it to the Houndarr
+   service in your `docker-compose.yml`:
+
+   ```yaml
+   extra_hosts:
+     - "host.docker.internal:host-gateway"
+   ```
+
+   With `docker run`, add
+   `--add-host host.docker.internal:host-gateway`.
+7. When **Test Connection** names an HTTP status, the *arr or a proxy
    in front of it answered with an error.
    [I see errors in the logs](#i-see-errors-in-the-logs) explains the
    usual ones.
@@ -93,14 +102,13 @@ Checks:
 Common causes:
 
 - HTTP 400, such as `missing list fetch failed: HTTP 400 from <path>`:
-  usually the **Allowed Hosts** setting in Sonarr, Radarr, Lidarr or
-  Whisparr. Once it is filled in, the app refuses a hostname that is
+  usually the **Allowed Hosts** setting in Sonarr, Radarr, Lidarr,
+  Whisparr or Chaptarr. Once it is filled in, the app refuses a hostname that is
   not on the list, even with a valid API key. Under
   **Settings > General** in the app, add the hostname from the instance
   URL, such as `sonarr` for `http://sonarr:8989`, then restart the app.
   Behind a reverse proxy, add the hostname the proxy passes on instead.
-  Readarr has no such setting. An `http://` URL to an HTTPS port can
-  also give HTTP 400.
+  The original Readarr and Bookshelf have no such setting. An `http://` URL to an HTTPS port can also give HTTP 400.
 - HTTP 401 or 403, such as
   `missing list fetch failed: HTTP 401 from <path>`: the API key is
   wrong, your *arr instance rotated the key, or a reverse proxy in

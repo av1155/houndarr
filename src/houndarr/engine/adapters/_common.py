@@ -9,6 +9,8 @@ Inhabitants:
 
 - :func:`fetch_movie_upgrade_pool`: shared library-filter for the two
   movie adapters (Radarr, Whisparr v3).
+- :func:`series_slice`: shared choice of the series one upgrade cycle
+  reads (Sonarr, Whisparr v2).
 - :class:`ContextOverride` + :func:`build_wanted_candidate`: shared
   candidate constructor for the missing and cutoff passes.  Two-mode
   adapters (Sonarr / Whisparr v2 season-context, Lidarr artist-context,
@@ -19,7 +21,7 @@ Inhabitants:
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
@@ -28,6 +30,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from houndarr.clients._wire_models import ArrSeries
 from houndarr.clients.base import (
     ArrClient,
     InstanceSnapshot,
@@ -42,6 +45,7 @@ from houndarr.engine.candidates import (
     _is_unreleased_dt,
 )
 from houndarr.errors import ClientError
+from houndarr.services.instances import Instance
 
 
 class _UpgradeFilterable(Protocol):
@@ -89,6 +93,32 @@ async def fetch_movie_upgrade_pool[T: _UpgradeFilterable](
     """
     library = await library_fetcher()
     return [m for m in library if m.monitored and m.has_file and m.cutoff_met]
+
+
+def series_slice(
+    all_series: Sequence[ArrSeries],
+    instance: Instance,
+    tags_allowed: Callable[[Collection[int]], bool] | None,
+) -> list[ArrSeries]:
+    """Return the monitored series whose episodes feed this cycle's upgrade pool.
+
+    Takes ``upgrade_series_window_size`` consecutive series by id, from
+    ``upgrade_series_offset`` on and past the end of the list to its
+    start, each at most once.  The engine moves the offset on.
+
+    Series the pass's tag filter rules out leave the list first: a slice
+    made of them would cost a cycle without a search.
+    """
+    series = sorted(
+        (s for s in all_series if s.monitored and (not tags_allowed or tags_allowed(s.tags or ()))),
+        key=lambda s: s.id or 0,
+    )
+    if not series:
+        return []
+    # A stored 0 is impossible per the CHECK constraint; clamp it anyway.
+    window = min(max(1, instance.upgrade.upgrade_series_window_size), len(series))
+    offset = instance.upgrade.upgrade_series_offset % len(series)
+    return (series[offset:] + series[:offset])[:window]
 
 
 _RECONCILE_PAGE_SIZE = 250

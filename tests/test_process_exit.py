@@ -12,6 +12,7 @@ import logging
 import os
 import queue
 import re
+import shutil
 import signal
 import socket
 import sqlite3
@@ -33,6 +34,7 @@ from fastapi import FastAPI
 
 from houndarr import app as app_module
 from houndarr import database
+from houndarr.bootstrap import bootstrap_non_web
 from houndarr.config import AppSettings
 from houndarr.crypto import MasterKeyError, encrypt, ensure_master_key
 from houndarr.database import close_all_pools, close_database, get_db, init_db, set_db_path
@@ -212,6 +214,32 @@ async def test_a_stop_leaves_every_change_in_the_database_file(tmp_path: Path) -
         await close_database()
 
         assert [p.name for p in tmp_path.glob(f"{path.name}*")] == [path.name]
+
+
+@pytest.mark.parametrize("process", ["server", "bootstrap"])
+async def test_each_process_ends_with_the_last_changes_in_the_database_file(
+    process: str, test_settings: AppSettings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """SQLite leaves them in ``houndarr.db-wal`` while another program holds the database open."""
+    # bootstrap_non_web exports this variable; monkeypatch takes it back after the test.
+    monkeypatch.setenv("HOUNDARR_DATA_DIR", test_settings.data_dir)
+    await asyncio.to_thread(bootstrap_non_web, data_dir=test_settings.data_dir)
+    with closing(sqlite3.connect(test_settings.db_path)) as other_program:
+        other_program.execute("INSERT INTO settings (key, value) VALUES ('last_change', '1')")
+        other_program.commit()
+
+        if process == "server":
+            app = app_module.create_app()
+            async with app.router.lifespan_context(app):
+                pass
+        else:
+            await asyncio.to_thread(bootstrap_non_web, data_dir=test_settings.data_dir)
+
+        backup = shutil.copy(test_settings.db_path, tmp_path / "backup.db")
+
+    with closing(sqlite3.connect(backup)) as conn:
+        saved = conn.execute("SELECT value FROM settings WHERE key = 'last_change'").fetchone()
+    assert saved == ("1",)
 
 
 async def test_close_all_pools_ends_with_the_last_connection_it_closes(

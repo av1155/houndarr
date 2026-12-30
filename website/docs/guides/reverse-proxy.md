@@ -204,6 +204,7 @@ services:
 
   houndarr:
     image: ghcr.io/av1155/houndarr:latest
+    container_name: houndarr
     restart: unless-stopped
     volumes:
       - ./data:/data
@@ -244,7 +245,10 @@ ports:
   - "127.0.0.1:8877:8877"
 ```
 
-The proxy then forwards to `http://127.0.0.1:8877`.
+The proxy then forwards to `http://127.0.0.1:8877`. Any other program
+on that machine can do the same: with
+[proxy sign-in](/docs/guides/sso-proxy-auth) it can sign in under any
+name, and with Houndarr's own it gets unlimited tries.
 
 ### Behind a CDN
 

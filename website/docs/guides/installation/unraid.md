@@ -109,9 +109,11 @@ the whole Docker network doesn't belong here.
 
 The proxy needs an IP that stays the same:
 
-1. Under **Settings > Docker**, in the advanced view, set **Preserve
-   user defined networks** to **Yes**. Then create a network in the
-   Unraid terminal:
+1. Under **Settings > Docker**, set **Enable Docker** to **No** and
+   apply, because the next setting is locked while Docker runs. In the
+   advanced view, set **Preserve user defined networks** to **Yes**,
+   enable Docker again and apply. Then create a network in the Unraid
+   terminal:
 
    ```bash
    docker network create --subnet 172.30.0.0/24 proxy

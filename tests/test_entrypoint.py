@@ -2,17 +2,19 @@
 
 The script's commands are stand-ins on PATH, so no Docker is needed. They know some of
 the users and groups the image ships with, and refuse a user number that is taken, the
-way usermod does.
+way usermod does.  The Dockerfile's health check runs with a stand-in curl.
 """
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
-_ENTRYPOINT = Path(__file__).resolve().parents[1] / "entrypoint.sh"
+_REPO = Path(__file__).resolve().parents[1]
+_ENTRYPOINT = _REPO / "entrypoint.sh"
 
 # The file "appuser" holds the uid and gid of the image's own user.
 _COMMANDS = {
@@ -90,3 +92,27 @@ def test_puid_zero_stays_root(tmp_path: Path) -> None:
     warning, started = _start(tmp_path, PUID="0", PGID="0")
     assert warning.startswith("WARNING: Running as root (PUID=0).")
     assert started == "houndarr runs as 0:0"
+
+
+@pytest.mark.parametrize(
+    ("env", "port"),
+    [({}, 8877), ({"HOUNDARR_PORT": "9000"}, 9000), ({"HOUNDARR_PORT": ""}, 8877)],
+    ids=["default", "own-port", "empty"],
+)
+def test_the_health_check_asks_the_port_houndarr_listens_on(
+    tmp_path: Path, env: dict[str, str], port: int
+) -> None:
+    dockerfile = (_REPO / "Dockerfile").read_text(encoding="utf-8")
+    check = re.search(r"^HEALTHCHECK .*\\\n\s+CMD (.+)$", dockerfile, re.M)
+    assert check
+    curl = tmp_path / "curl"
+    curl.write_text('#!/bin/sh\nfor last; do :; done; echo "$last"\n')
+    curl.chmod(0o755)
+
+    result = subprocess.run(
+        ["/bin/sh", "-c", check[1]],
+        env={"PATH": str(tmp_path), **env},
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout == f"http://localhost:{port}/api/health\n"

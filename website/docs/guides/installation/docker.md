@@ -79,6 +79,8 @@ doesn't create it and stops with
 
 The [`docker run` command](/docs/guides/installation/docker-compose#using-docker-run)
 works with `podman` in place of `docker`, once the data folder exists.
+On systems with SELinux, such as Fedora and RHEL, add `:Z` to the folder:
+`-v /path/to/data:/data:Z`.
 
 Rootless Podman stops the container when you log out and leaves it off
 after a reboot. To keep Houndarr running, use `--restart always` in

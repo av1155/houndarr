@@ -17,7 +17,9 @@ Ingress:
 
 {{- if not .Values.env.secureCookies }}
   ⚠  For HTTPS deployments, set env.secureCookies=true and env.trustedProxies
-     to your Ingress controller's pod CIDR.
+     to your Ingress controller's pod CIDR. Every pod in it is then trusted;
+     how to keep the others out:
+     https://av1155.github.io/houndarr/docs/guides/installation/kubernetes#ingress
 {{- end }}
 {{- else }}
 

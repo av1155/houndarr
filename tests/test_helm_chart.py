@@ -306,6 +306,15 @@ _PORT_FROM_SECRET = (
             9000,
             id="houndarr-port-unread",
         ),
+        pytest.param(
+            (
+                *("--set", "service.port=80", "--set", "extraEnv[0].name=HOUNDARR_PORT"),
+                *("--set-string", "extraEnv[0].value="),
+            ),
+            8877,
+            80,
+            id="houndarr-port-empty",
+        ),
     ],
 )
 def test_container_port_is_the_port_houndarr_listens_on(

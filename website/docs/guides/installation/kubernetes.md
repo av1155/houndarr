@@ -405,8 +405,10 @@ kubectl rollout status -n houndarr statefulset/houndarr
 If you replaced `latest` with a version such as `vX.Y.Z`, change it in
 `houndarr.yaml` and run `kubectl apply -f houndarr.yaml`.
 
-In a non-root install from before 1.15.0, the pod's group can read the master
-key, and the update doesn't change that. Fix it once:
+In a non-root install from before 1.15.0, every new pod lets its group read the
+master key. Add `fsGroupChangePolicy: OnRootMismatch` below `fsGroup: 1000` in
+`houndarr.yaml` and apply it (the Helm chart does this itself). Then close the
+key once:
 
 ```bash
 kubectl exec -n houndarr houndarr-0 -- chmod 600 /data/houndarr.masterkey

@@ -50,7 +50,7 @@ to name it.
 {{- $port := 8877 -}}
 {{- range .Values.extraEnv -}}
 {{- if eq .name "HOUNDARR_PORT" -}}
-{{- $port = .value | default $.Values.service.port -}}
+{{- $port = hasKey . "valueFrom" | ternary $.Values.service.port (.value | default 8877) -}}
 {{- end -}}
 {{- end -}}
 {{- $port -}}

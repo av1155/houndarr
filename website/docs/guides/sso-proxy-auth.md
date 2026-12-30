@@ -186,7 +186,9 @@ oauth2-proxy works as a Traefik ForwardAuth middleware, the same way as
 Authentik or Authelia. Add
 [your provider's settings](https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/),
 such as the client ID and secret, and who may sign in. Everyone you let
-in has full control of Houndarr, so don't allow every email address.
+in has full control of Houndarr, so don't allow every email address. It
+also needs a cookie secret: `--cookie-secret=` with the output of
+`openssl rand -hex 16`.
 
 ```yaml
 services:

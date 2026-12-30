@@ -226,13 +226,17 @@ window.__houndarrAppController = new AbortController();
   }
 
   let lastPageChange = null;
+  const lastChangeFrom = new WeakMap();
+  const senderOf = (elt) => elt.closest('form') || elt;
   document.body.addEventListener('htmx:beforeRequest', function (evt) {
-    if (isPageChange(evt.detail)) lastPageChange = evt.detail.xhr;
+    const { elt, xhr } = evt.detail;
+    if (isPageChange(evt.detail)) lastPageChange = xhr;
+    else if (isMutation(evt.detail)) lastChangeFrom.set(senderOf(elt), xhr);
   }, { signal });
 
-  async function toastNoAnswer() {
+  async function toastNoAnswer(isRetried = () => false) {
     const signedOut = await isSentElsewhere(window.location.href);
-    if (signedOut === null) return;
+    if (signedOut === null || isRetried()) return;
     showToast(signedOut ? SIGNED_OUT_MESSAGE : UNREACHABLE_MESSAGE);
   }
 
@@ -240,7 +244,9 @@ window.__houndarrAppController = new AbortController();
 
   document.body.addEventListener('htmx:sendError', async function (evt) {
     if (isMutation(evt.detail)) {
-      toastNoAnswer();
+      const { elt, xhr } = evt.detail;
+      // A retry sent during the check tells how it went itself.
+      toastNoAnswer(() => (lastChangeFrom.get(senderOf(elt)) ?? xhr) !== xhr);
       return;
     }
     if (!isPageChange(evt.detail)) return;

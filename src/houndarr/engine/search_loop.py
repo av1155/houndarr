@@ -13,9 +13,12 @@ import json
 import logging
 import math
 import random
-from collections.abc import Awaitable, Callable, Collection
+from collections import defaultdict, deque
+from collections.abc import Awaitable, Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import count, groupby
+from operator import itemgetter
 from typing import Any
 from uuid import uuid4
 
@@ -1704,6 +1707,32 @@ async def _run_search_pass(
 # Upgrade pass (dedicated, does NOT reuse _run_search_pass)
 
 
+def _in_series_turns(dated: list[tuple[str, Any]], last_turn: dict[int, int]) -> Iterator[Any]:
+    """Yield never searched items first, then the oldest search, taking turns between series.
+
+    Items with the same last search go to the series with the lowest
+    *last_turn*, which is read again for every item.  The caller raises it
+    once a search is sent, so an item that is skipped or fails costs its
+    series nothing.
+
+    Args:
+        dated: ``(last search, item)`` pairs, by id.
+        last_turn: Number of each series' last turn; a series without one goes first.
+
+    Yields:
+        The items of *dated*.
+    """
+    for _, tied in groupby(sorted(dated, key=itemgetter(0)), key=itemgetter(0)):
+        waiting: dict[int, deque[Any]] = defaultdict(deque)
+        for _, item in tied:
+            waiting[item.series_id].append(item)
+        while waiting:
+            series_id = min(waiting, key=lambda s: last_turn.get(s, 0))
+            yield waiting[series_id].popleft()
+            if not waiting[series_id]:
+                del waiting[series_id]
+
+
 async def _run_upgrade_pass(
     instance: Instance,
     adapter: AppAdapterProto,
@@ -1852,8 +1881,10 @@ async def _run_upgrade_pass(
     # Random mode shuffles the pool.  Chronological mode sorts it by id and
     # starts at the stored offset, so coverage is guaranteed over time; a
     # slice of series goes by last search instead and keeps no offset.
-    rotated = pool
+    rotated: Iterable[Any] = pool
     item_offset: int | None = None
+    turns = count(1)
+    last_turn: dict[int, int] = {}
     if instance.schedule.search_order == SearchOrder.random:
         random.shuffle(pool)  # nosec B311
     else:
@@ -1871,30 +1902,26 @@ async def _run_upgrade_pass(
         if is_series_slice:
             # The next cycle brings other series, so a position in this slice
             # says nothing about that one.  Never searched first, then the
-            # oldest search, needs no position.  Among items that tie, as all
-            # the never searched ones do, each series offers one before any
-            # offers a second; by id alone one series would be searched to its
-            # end before the next one got a turn (issue #1085).  The series
-            # this pass searched longest ago goes first.  Searches of the other
-            # passes don't count: a weekly show whose new episodes they find
-            # would lose every tie.
+            # oldest search, needs no position.  Items that tie, as all the
+            # never searched ones do, go to the series this pass searched
+            # longest ago; by id alone one series would be searched to its end
+            # before the next one got a turn (issue #1085).  Searches of the
+            # other passes don't count: a weekly show whose new episodes they
+            # find would lose every tie.
             searches = await last_searches(instance.core.id)
 
-            dated: list[tuple[str, int, Any]] = []
+            dated: list[tuple[str, Any]] = []
             series_searched_at: dict[int, str] = {}
-            series_ties: dict[tuple[int, str], dict[int, int]] = {}
             for item in pool:
                 candidate = adapter.adapt_upgrade(item, instance)
                 last, kind = searches.get((candidate.item_type, candidate.item_id), ("", ""))
-                ties = series_ties.setdefault((item.series_id, last), {})
-                # The episodes of a season share one id, and so one turn.
-                turn = ties.setdefault(candidate.item_id, len(ties))
-                dated.append((last, turn, item))
+                dated.append((last, item))
                 if kind == SearchKind.upgrade:
                     newest = series_searched_at.get(item.series_id, "")
                     series_searched_at[item.series_id] = max(newest, last)
-            dated.sort(key=lambda d: (d[0], d[1], series_searched_at.get(d[2].series_id, "")))
-            rotated = [item for _, _, item in dated]
+            for series_id in sorted(series_searched_at, key=series_searched_at.__getitem__):
+                last_turn[series_id] = next(turns)
+            rotated = _in_series_turns(dated, last_turn)
         else:
             item_offset = instance.upgrade.upgrade_item_offset % len(pool)
             rotated = pool[item_offset:] + pool[:item_offset]
@@ -2047,6 +2074,8 @@ async def _run_upgrade_pass(
         )
         searched += 1
         searches_this_hour += 1
+        if is_series_slice:
+            last_turn[item.series_id] = next(turns)
         logger.info(
             "[%s] upgrade searched %s %s",
             instance.core.name,

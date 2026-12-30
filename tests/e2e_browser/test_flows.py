@@ -5473,6 +5473,31 @@ def test_a_page_left_during_the_check_for_an_answer_shows_no_message(
 
 
 @pytest.mark.integration
+def test_a_save_retried_during_the_check_for_an_answer_shows_no_message(
+    logged_in_page: Page, houndarr_url: str, mock_sonarr_url: str, console_guard
+) -> None:
+    """The message about the lost save would say it failed right after the retry saved."""
+    for p in _BLOCKED_REQUEST_NOISE:
+        console_guard.allow(p)
+    page = logged_in_page
+    page.goto(f"{houndarr_url}/settings")
+    form = _open_tested_add_form(page, mock_sonarr_url, f"E2E Resaved {uuid.uuid4().hex[:8]}")
+    checks: list[Route] = []
+    page.route(re.compile(r"/settings$"), checks.append)
+    page.route(_ADD_SAVE, lambda route: route.abort("failed"), times=1)
+    _submit_form(form)
+    check = _wait_for_held(page, checks)
+
+    _submit_form(form)
+    expect(page.locator("dialog#add-instance-modal[open]")).to_have_count(0)
+    check.abort("failed")
+    page.wait_for_timeout(500)
+
+    # A message would stay for over three seconds.
+    expect(page.locator("#toast")).to_be_hidden(timeout=500)
+
+
+@pytest.mark.integration
 def test_late_error_of_an_earlier_menu_click_leaves_the_newer_page(
     logged_in_page: Page, houndarr_url: str, console_guard
 ) -> None:

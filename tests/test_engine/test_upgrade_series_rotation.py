@@ -14,6 +14,7 @@ filter rules out cost a cycle without a search (issue #1085).
 
 from __future__ import annotations
 
+import json
 import math
 from collections import Counter
 from dataclasses import replace
@@ -35,6 +36,7 @@ from houndarr.services.instances import (
     TagFilterPolicy,
     WhisparrV2SearchMode,
 )
+from tests.conftest import serve_download_queue
 from tests.mock_arr.server import SeedConfig, create_app
 from tests.mock_arr.store import AppData
 
@@ -112,8 +114,20 @@ async def _let_pass(minutes: int) -> None:
         await conn.commit()
 
 
+def _split_into_seasons(data: AppData) -> dict[str, Any]:
+    """Give each episode a season of its own, and return the settings that search by season."""
+    for leaf in data.leaves:
+        leaf["seasonNumber"] = leaf["absoluteEpisodeNumber"]
+    return _SEASON_MODES
+
+
 def _series_of(data: AppData) -> dict[int, int]:
-    return {leaf["id"]: leaf["seriesId"] for leaf in data.leaves}
+    """Map the ids of episodes, and of seasons searched as a whole, to their series."""
+    return {
+        item_id: leaf["seriesId"]
+        for leaf in data.leaves
+        for item_id in (leaf["id"], _season_item_id(leaf["seriesId"], leaf["seasonNumber"]))
+    }
 
 
 async def _searched_ids() -> list[int]:
@@ -269,11 +283,7 @@ async def test_the_series_of_a_group_take_turns(
     seeded_instances: None, itype: InstanceType, grouped: bool, batch: int
 ) -> None:
     data = _serve(itype, [3] * 10)
-    modes: dict[str, Any] = {}
-    if grouped:
-        for leaf in data.leaves:
-            leaf["seasonNumber"] = leaf["absoluteEpisodeNumber"]
-        modes = _SEASON_MODES
+    modes = _split_into_seasons(data) if grouped else {}
     instance = await _start(
         itype,
         SearchOrder.chronological,
@@ -282,10 +292,6 @@ async def test_the_series_of_a_group_take_turns(
         **modes,
     )
     series_of = _series_of(data)
-    series_of |= {
-        _season_item_id(leaf["seriesId"], leaf["seasonNumber"]): leaf["seriesId"]
-        for leaf in data.leaves
-    }
 
     # Two groups of five series, visited in turn until all 15 items of each are searched.
     for _ in range(2 * math.ceil(15 / batch)):
@@ -297,6 +303,48 @@ async def test_the_series_of_a_group_take_turns(
 
     assert turns == Counter(dict.fromkeys(range(1, 11), 3))
     assert set(Counter(await _searched_ids()).values()) == {1}
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("batch", [1, 3])
+@pytest.mark.parametrize("grouped", [False, True], ids=["episode", "season"])
+@pytest.mark.parametrize("stuck", ["queued", "refused"])
+@_each_app
+@respx.mock
+async def test_an_item_that_is_not_searched_costs_its_series_no_turn(
+    seeded_instances: None, itype: InstanceType, stuck: str, grouped: bool, batch: int
+) -> None:
+    refused: list[dict[str, Any]] = []
+    respx.post(host="mock-arr", path__regex="/command$").mock(
+        # None hands the request on to the mock.
+        side_effect=lambda r: httpx.Response(500) if json.loads(r.content) in refused else None
+    )
+    data = _serve(itype, [3] * 5)
+    modes = _split_into_seasons(data) if grouped else {}
+    first = next(leaf for leaf in data.leaves if leaf["seriesId"] == 2)
+    if stuck == "queued":
+        serve_download_queue([{"episodeId": first["id"]}])
+    else:
+        refused += [
+            {"name": "EpisodeSearch", "episodeIds": [first["id"]]},
+            {"name": "SeasonSearch", "seriesId": 2, "seasonNumber": 1},
+        ]
+    instance = await _start(
+        itype,
+        SearchOrder.chronological,
+        upgrade_batch_size=batch,
+        upgrade_hourly_cap=0,
+        **modes,
+    )
+    series_of = _series_of(data)
+
+    # Two searches for each of the five series.
+    searches = 0
+    while searches < 10:
+        searches += await run_upgrade_cycle(instance)
+        turns = Counter(series_of[i] for i in await _searched_ids())
+        counts = [turns[series] for series in range(1, 6)]
+        assert max(counts) - min(counts) <= 1, f"a series lost its turn: {turns}"
 
 
 async def _find_by_missing_search(instance: Instance, episode_id: int) -> None:

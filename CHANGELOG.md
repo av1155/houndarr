@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [1.15.0] - 2026-12-31
+
 ### Added
 
 - On Sonarr, Lidarr and Readarr, cutoff search can now look for a whole season, artist or author at once, just like missing and upgrade search. Turn it on with Cutoff Search Mode in the instance's settings. (#1002)
